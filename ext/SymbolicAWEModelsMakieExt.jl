@@ -18,6 +18,7 @@ using KiteUtils: SysLog
 using SymbolicAWEModels
 using SymbolicAWEModels: wing_body, point_wing, wing_node, tube_anchors_b, tube_rest,
     tube_columns, quaternion_to_rotation_matrix, body_position_slot
+using SymbolicAWEModels.KiteGeometry: rotate_v_around_k
 using VortexStepMethod
 using GeometryBasics
 
@@ -2367,16 +2368,6 @@ function zoom_body_frame!(scene, cam, sam, distance=nothing)
 end
 
 """
-    rotate_about(v, axis, angle) -> Vec3f
-
-Rotate `v` about the unit `axis` by `angle` radians (Rodrigues formula).
-"""
-function rotate_about(v, axis, angle)
-    c, s = cos(angle), sin(angle)
-    return Vec3f(v .* c .+ cross(axis, v) .* s .+ axis .* (dot(axis, v) * (1 - c)))
-end
-
-"""
     tilt_body_view(cam_dir, up, right, (tilt_h, tilt_v)) -> (cam_dir, up)
 
 Rotate the body-frame view direction by `tilt_h` degrees about the up axis
@@ -2388,9 +2379,9 @@ function tilt_body_view(cam_dir, up, right, tilt)
     tilt_h, tilt_v = tilt
     (tilt_h == 0 && tilt_v == 0) && return cam_dir, up
     th, tv = deg2rad(tilt_h), deg2rad(tilt_v)
-    right_h = rotate_about(right, up, th)
-    cam_dir = rotate_about(rotate_about(cam_dir, up, th), right_h, tv)
-    up = rotate_about(up, right_h, tv)
+    right_h = rotate_v_around_k(right, up, th)
+    cam_dir = rotate_v_around_k(rotate_v_around_k(cam_dir, up, th), right_h, tv)
+    up = rotate_v_around_k(up, right_h, tv)
     return normalize(cam_dir), normalize(up)
 end
 
