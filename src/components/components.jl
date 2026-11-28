@@ -329,7 +329,7 @@ end
 """
     segment_load_terms(s, src_pos, src_vel, dst_pos, dst_vel, unit_stiffness,
                        unit_damping, compression_frac, compression_damping_frac,
-                       l0, diameter, density, cd_tether, wind_source;
+                       rest_length, diameter, density, cd_tether, wind_source;
                        with_drag=true, nonlinear=false, rest_len_rate=0.0)
 
 Every load term a segment produces, as a named tuple: the geometry (`segment_vec`,
@@ -341,16 +341,16 @@ With `nonlinear` the `unit_stiffness` is a callable force law of strain
 `with_drag = false` the tether drag is dropped entirely, so
 `cd_tether`/`wind_source` are unused.
 
-`rest_len_rate` is `d(l0)/dt` for a segment whose rest length is a state — a pulley
-leg or a winched tether member. The damper resists the rate of change of the extension
-`len - l0`, so `spring_vel` is the endpoint closing speed plus `rest_len_rate`; zero
-there would leave the rest-length degree of freedom undamped while its segments'
-dampers still drive it, which lets the damping inject energy.
+`rest_len_rate` is `d(rest_length)/dt` for a segment whose rest length is a state — a
+pulley leg or a winched tether member. The damper resists the rate of change of the
+extension `len - rest_length`, so `spring_vel` is the endpoint closing speed plus
+`rest_len_rate`; zero there would leave the rest-length degree of freedom undamped while
+its segments' dampers still drive it, which lets the damping inject energy.
 """
 function segment_load_terms(s, src_pos, src_vel, dst_pos, dst_vel,
                             unit_stiffness, unit_damping, compression_frac,
                             compression_damping_frac,
-                            l0, diameter, density, cd_tether,
+                            rest_length, diameter, density, cd_tether,
                             wind_source::AbstractWindSource;
                             with_drag = true, nonlinear = false,
                             rest_len_rate = 0.0)
@@ -358,11 +358,12 @@ function segment_load_terms(s, src_pos, src_vel, dst_pos, dst_vel,
         segment_geometry(src_pos, dst_pos, src_vel, dst_vel)
     spring_vel = closing_vel + rest_len_rate
     spring = nonlinear ?
-        segment_nonlinear_force(len, l0, spring_vel, unit_stiffness, unit_damping) :
-        segment_spring_force(len, l0, spring_vel, unit_stiffness, unit_damping,
+        segment_nonlinear_force(len, rest_length, spring_vel, unit_stiffness,
+                                unit_damping) :
+        segment_spring_force(len, rest_length, spring_vel, unit_stiffness, unit_damping,
                              compression_frac, compression_damping_frac)
     spring_vec = spring .* unit_vec
-    half_mass = segment_half_mass(l0, diameter, density)
+    half_mass = segment_half_mass(rest_length, diameter, density)
     half_drag = zeros(Num, 3)
     if with_drag
         seg_pos_z = 0.5 * (src_pos[3] + dst_pos[3])

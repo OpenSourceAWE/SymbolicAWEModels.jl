@@ -1380,9 +1380,9 @@ end
     retarget_tether_rest_lengths!(readers, segment_roles)
 
 Point an unwinched tether segment's rest-length reader at its tether's length
-instead of the segment's own `l0`, matching `segment_eqs!`'s `l0 = tether_len /
-n_segs` for a tether with no winch to integrate that length. The reader is found by
-the path it reads, which names the segment and so is unique.
+instead of the segment's own `rest_length`, matching `segment_eqs!`'s
+`l0 = tether_len / n_segs` for a tether with no winch to integrate that length. The
+reader is found by the path it reads, which names the segment and so is unique.
 """
 function retarget_tether_rest_lengths!(readers, segment_roles)
     for (idx, role) in enumerate(segment_roles)
