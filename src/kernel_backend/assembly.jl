@@ -68,10 +68,12 @@ const STATION_INPUTS = [:aero_moment_in, :node_moment_in, :node_force_in,
     PointRole(kind, pulley_idx, segment_idx, winch_idx, body_idx, element_idx)
 
 How one point is realised: `kind` is `:particle`, `:tether_node` (a particle damped
-against the frame of a tether with no kite), `:anchor`, `:pulley`, `:winch`, `:wing_node`, `:ride` or
-`:hermite`. A `:pulley` point carries the pulley it splits and one of that pulley's
-segments (whose material gives the rope mass); a `:winch` point carries its winch; a
-`:ride` point carries the body it is anchored to.
+against the frame of a tether with no kite), `:anchor`, `:pulley`, `:winch`,
+`:wing_node`, `:ride` or `:hermite`. A `:pulley` point carries the pulley it splits
+and one of that pulley's segments (whose material gives the rope mass); a `:winch`
+point carries its winch; a `:wing_node` point, a node of a wing or an inner point of
+the tether flying it, carries that wing; a `:ride` point carries the body it is
+anchored to.
 `element_idx` is the Timoshenko tube a `:hermite` point rides, or the station of a
 `:twist_node`.
 """

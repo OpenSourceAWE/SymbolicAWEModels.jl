@@ -198,9 +198,10 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
 
     data_path_before = get_data_path()
     root = mktempdir()
-    @testset "$(nameof(typeof(backend))) leaves rigid flight on the small-earth frame \
-              undamped" for backend in (KernelBackend(), MonolithBackend())
-        sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4)
+    @testset "$(nameof(typeof(backend))) leaves rigid flight and its tether on the \
+              small-earth frame undamped" for backend in (KernelBackend(), MonolithBackend())
+        sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4;
+                               tether_damping = 2.0)
         wing = sam.state.wings[1]
         @test norm(wing.ω_b) > 0.3
         @test maximum(abs, damping_rate(sam)) < 1e-9

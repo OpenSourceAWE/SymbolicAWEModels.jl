@@ -428,7 +428,9 @@ drives the per-point aero and wing-frame fitting.
 - `extra_mass::Float64=0.0`: User-provided mass of the point [kg].
 - `apparent_mass::Float64=0.0`: Entrained-air mass of the point [kg], which resists
   acceleration but carries no weight.
-- `body_frame_damping::Union{Float64,KVec3}=zeros(KVec3)`: Per-axis damping for body frame.
+- `body_frame_damping::Union{Float64,KVec3}=zeros(KVec3)`: Per-axis damping [1/s]
+  against the small-earth frame of the wing the point is a node of, or of the tether
+  it is an inner point of ([`tether_damping`](@ref)).
 - `world_frame_damping::Union{Float64,KVec3}=zeros(KVec3)`: Per-axis damping for world frame.
 - `fix_sphere::Bool=false`: If true, constrains the point to a sphere.
 - `fix_static::Bool=false`: If true, dynamically freezes the point.
