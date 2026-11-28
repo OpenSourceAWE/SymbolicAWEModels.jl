@@ -201,13 +201,13 @@ function build_live_polars!(mode::AeroPressure, sam, wing_idx;
     contour = [VortexStepMethod.section_surface(panel.section_aero, 0.0, 0.0)
                for panel in panels]
     contour_x = [collect(SimFloat, c[1]) for c in contour]
-    contour_y = [collect(SimFloat, c[2]) for c in contour]
+    contour_y() = [collect(SimFloat, c[2]) for c in contour]
     node_buffer() = [zeros(SimFloat, length(x)) for x in contour_x]
     mode.live = LivePolarState(source, control, control_offset,
         station_panel, panel_blend,
         [zeros(SimFloat, n_basis) for _ in 1:n_stations],
         [zeros(SimFloat, n_basis) for _ in 1:n_panels],
-        contour_x, contour_y, deepcopy(contour_y),
+        contour_x, contour_y(), contour_y(),
         [AirfoilAero.contour_shape_matrix(x, source.basis.n_weights)
          for x in contour_x],
         [argmin(x) for x in contour_x], node_buffer(), node_buffer())

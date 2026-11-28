@@ -156,7 +156,7 @@ end
         for (name, x) in ((:b1, 0.0), (:b2, 1.0))
             row = sam.definition.bodies[name]
             row.Q_KA2ENU = [1.0, 0.0, 0.0, 0.0]
-            SymbolicAWEModels.set_origin_ENU!(row, [x, 0.0, 0.0])
+            row.pos_ENU = [x, 0.0, 0.0]
             set_run_value!(sam, :bodies, name, :vel_w, zeros(3))
             set_run_value!(sam, :bodies, name, :ω_b, zeros(3))
         end
@@ -326,7 +326,7 @@ end
         Q_rot = Float64[cos(π / 12), 0.0, 0.0, sin(π / 12)]
         origin = body_value(sam, :b2, :origin_ENU)
         b2.Q_KA2ENU = Q_rot
-        SymbolicAWEModels.set_origin_ENU!(b2, origin)
+        b2.pos_ENU = origin
         b2.extra_mass = 2.5
         test_init!(sam; prn=false)
         @test body_value(sam, :b2, :total_mass) ≈ 2.5

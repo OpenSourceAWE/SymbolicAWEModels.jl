@@ -322,8 +322,11 @@ KiteGeometry.wing_spec(model::WingModel) = KiteGeometry.WingSpec(;
 """Per-unit-mass inertia [m²] as a 3×3 matrix, given as its three rows or as `[Ixx, Iyy,
 Izz, Ixy, Ixz, Iyz]`; `nothing` for none."""
 unit_inertia_tensor(::Nothing) = nothing
-unit_inertia_tensor(inertia::AbstractVector) = first(inertia) isa AbstractVector ?
-    reduce(vcat, permutedims.(inertia)) : ObjAdapter.unit_inertia_matrix(inertia)
+function unit_inertia_tensor(inertia::AbstractVector)
+    first(inertia) isa AbstractVector && return reduce(vcat, permutedims.(inertia))
+    Ixx, Iyy, Izz, Ixy, Ixz, Iyz = inertia
+    return [Ixx Ixy Ixz; Ixy Iyy Iyz; Ixz Iyz Izz]
+end
 
 """
     register_definition_models()

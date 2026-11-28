@@ -18,7 +18,7 @@ one of `:EA`, `:GA`, `:GJ`, `:EIy`, `:EIz`.
 """
 function timoshenko_rigidity(tube_idx, params, field::Symbol, arg)
     rigidity = getproperty(params.tubes[tube_idx], field)
-    return run_value(params.reg.sam, :tubes, tube_idx, field) isa Real ? rigidity :
+    return run_value(params.sam, :tubes, tube_idx, field) isa Real ? rigidity :
         rigidity(arg)
 end
 

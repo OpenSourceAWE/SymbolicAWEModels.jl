@@ -93,36 +93,6 @@ Base.getproperty(reader::PathReader, name::Symbol) =
     return walk
 end
 
-"""
-    ParamEntry
-
-One flattened parameter: the symbolic `param`, a `read(sam)` callable that
-returns its live value, a `kind` (`:scalar`, `:array`, or `:callable`), and the
-`path` it was read from (a `(name,)` tuple for computed leaves). The `path` lets a
-backend resolve a runtime address per instance (see `ParamView`).
-"""
-struct ParamEntry
-    param::Any
-    read::Any
-    kind::Symbol
-    path::Any
-end
-
-"""
-    ParamRegistry
-
-Single source of truth for the flattened parameters. Built during equation
-generation; the `params` view records one [`ParamEntry`](@ref) per distinct field
-it reads (memoised by cache key). After compilation it drives `sync_params!`.
-"""
-mutable struct ParamRegistry
-    "the run the parameters are read from"
-    sam::SymbolicAWEModel
-    entries::Vector{ParamEntry}
-    cache::Dict{Any, Any}
-end
-ParamRegistry(sam::SymbolicAWEModel) = ParamRegistry(sam, ParamEntry[], Dict{Any, Any}())
-
 # ---- parameter constructors (value baked in as default) ----
 
 """Numeric scalar parameter named `name` (default `value`)."""
@@ -182,14 +152,15 @@ leaf_param!(reg::ParamRegistry, path::Tuple, reader, value) =
     register_leaf!(reg, path, param_name(path), reader, value, path)
 
 """
-    param_computed!(reg, name, reader)
+    param_computed!(params, name, reader)
 
-Escape hatch for a value that is not a plain field read — `reader(sam)` computes it
-(e.g. a [`WindFactorReader`](@ref) building a callable wind-factor from the atmospheric
-model). `reader` must be a named struct (serialisable), not a closure over the run.
+Record in the `params` view the parameter `name` of a value that is not a plain field
+read, which `reader(sam)` computes (e.g. a [`WindFactorReader`](@ref) building a callable
+wind-factor from the atmospheric model). `reader` must be a named struct (serialisable),
+not a closure over the run.
 """
-param_computed!(reg::ParamRegistry, name::Symbol, reader) =
-    register_leaf!(reg, name, name, reader, reader(reg.sam), (name,))
+param_computed!(params, name::Symbol, reader) =
+    register_leaf!(params.reg, name, name, reader, reader(params.sam), (name,))
 
 # ==================== BUILD-TIME VIEW ==================== #
 
@@ -201,25 +172,29 @@ param_descend(x) = x isa Rows || x isa AbstractAeroModel ||
 param_name(path::Tuple) = Symbol("p_", join(path, "_"))
 
 """
-Top-level `params` view wrapping a [`ParamRegistry`](@ref): `params.segments[i].rest_length`
-reads `run_value(sam, :segments, i, :rest_length)` and records the parameter that stands
-for it (build-time only).
+Top-level `params` view of the run `sam`, recording into a [`ParamRegistry`](@ref):
+`params.segments[i].rest_length` reads `run_value(sam, :segments, i, :rest_length)` and
+records the parameter that stands for it (build-time only).
 """
 struct ParamView
     reg::ParamRegistry
+    sam::SymbolicAWEModel
 end
 
 """A partial path into the run on its way to a parameter."""
 struct PathView
     reg::ParamRegistry
+    sam::SymbolicAWEModel
     path::Tuple
 end
 
 Base.getproperty(view::ParamView, sym::Symbol) =
-    sym === :reg ? getfield(view, :reg) : PathView(getfield(view, :reg), (sym,))
+    sym in (:reg, :sam) ? getfield(view, sym) :
+    PathView(getfield(view, :reg), getfield(view, :sam), (sym,))
 
 Base.getindex(view::PathView, idx::Integer) =
-    PathView(getfield(view, :reg), (getfield(view, :path)..., Int(idx)))
+    PathView(getfield(view, :reg), getfield(view, :sam),
+             (getfield(view, :path)..., Int(idx)))
 
 """
     param_unknowns(params)
@@ -231,13 +206,13 @@ declared.
 param_unknowns(params::ParamView) = Any[entry.param for entry in params.reg.entries]
 
 function Base.getproperty(view::PathView, sym::Symbol)
-    (sym === :reg || sym === :path) && return getfield(view, sym)
-    reg = getfield(view, :reg)
-    path = canonical_path(reg.sam, (getfield(view, :path)..., sym))
+    sym in (:reg, :sam, :path) && return getfield(view, sym)
+    reg, sam = getfield(view, :reg), getfield(view, :sam)
+    path = canonical_path(sam, (getfield(view, :path)..., sym))
     cached = get(reg.cache, path, nothing)
     cached === nothing || return cached
-    value = read_path(reg.sam, path)
-    param_descend(value) && return PathView(reg, path)
+    value = read_path(sam, path)
+    param_descend(value) && return PathView(reg, sam, path)
     return leaf_param!(reg, path, leaf_reader(path, value), value)
 end
 

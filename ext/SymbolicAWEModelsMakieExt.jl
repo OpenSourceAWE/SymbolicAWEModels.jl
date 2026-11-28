@@ -3125,7 +3125,6 @@ end
 
 """
     record(lg::SysLog, sam::SymbolicAWEModel, filename::String; framerate=30, kwargs...)
-    record(lg::SysLog, sys::SystemDefinition, filename::String; kwargs...)
 
 Record a SysLog animation to a video or GIF file. The output format is
 determined by the file extension (`.mp4`, `.gif`, `.mkv`, `.webm`).
@@ -3133,7 +3132,7 @@ determined by the file extension (`.mp4`, `.gif`, `.mkv`, `.webm`).
 # Arguments
 - `lg::SysLog`: The simulation log to record
 - `sam::SymbolicAWEModel`: A run of the system that wrote the log, which the replay sets
-  to each frame; or the structure `sys` it was built on
+  to each frame
 - `filename::String`: Output filename (e.g., `"sim.mp4"`, `"sim.gif"`)
 
 # Keyword Arguments
@@ -3193,7 +3192,6 @@ end
 """
     record(logs::Vector{<:SysLog}, sams::Vector{<:SymbolicAWEModel},
            filename::String; framerate=30, ghost_color=..., vector_scale=0.2, kwargs...)
-    record(logs::Vector{<:SysLog}, syss::Vector{<:SystemDefinition}, filename; kwargs...)
 
 Record a multi-system SysLog animation to a video or GIF file, with `sams[1]` as
 the primary and the rest as grey ghosts (see [`plot`](@ref plot(::Vector))).
@@ -3202,8 +3200,7 @@ The output format is determined by the file extension
 
 # Arguments
 - `logs::Vector{<:SysLog}`: Simulation logs; `logs[1]` is the primary.
-- `sams::Vector{<:SymbolicAWEModel}`: Runs of the systems (must match logs length); or
-  the structures `syss` they were built on.
+- `sams::Vector{<:SymbolicAWEModel}`: Runs of the systems (must match logs length).
 - `filename::String`: Output filename (e.g., `"sim.mp4"`, `"sim.gif"`).
 
 # Keyword Arguments
@@ -3616,14 +3613,13 @@ end
 """
     replay(lg::SysLog, sam::SymbolicAWEModel; replay_speed=1.0, autoplay=false,
            loop=false, kwargs...)
-    replay(lg::SysLog, sys::SystemDefinition; kwargs...)
 
 Replay a SysLog with interactive 3D visualization and playback controls.
 
 # Arguments
 - `lg::SysLog`: The simulation log to replay
 - `sam::SymbolicAWEModel`: A run of the system that wrote the log, which the replay sets
-  to each frame; or the structure `sys` it was built on
+  to each frame
 
 # Keyword Arguments
 # - `replay_speed::Real=1.0`: Replay speed factor (1.0 = real-time, 2.0 = 2x speed, etc.)
@@ -3714,7 +3710,6 @@ end
 
 """
     replay(logs::Vector{<:SysLog}, sams::Vector{<:SymbolicAWEModel}; ghost_color=..., ...)
-    replay(logs::Vector{<:SysLog}, syss::Vector{<:SystemDefinition}; kwargs...)
 
 Replay several SysLogs together, with the first one as the primary system and the
 rest overlaid as grey ghosts.
@@ -3900,14 +3895,12 @@ end
 
 """
     plot_body_frame(sam::SymbolicAWEModel; extra_points=nothing, dir=:front)
-    plot_body_frame(sys::SystemDefinition; kwargs...)
 
 Plot wing points in 2D body frame coordinates: all wing-node points, a particle wing's
 where they are now in its frame.
 
 # Arguments
-- `sam::SymbolicAWEModel`: The run to plot; or a structure `sys`, drawn as a run of it
-  starts
+- `sam::SymbolicAWEModel`: The run to plot
 - `extra_points`: Optional vector of (x,y,z) tuples to overlay
 - `dir::Symbol`: Viewing direction (:side, :front, or :top, default :front)
 
@@ -4117,13 +4110,11 @@ end
 
 """
     plot_aoa(sam::SymbolicAWEModel; wing_idx=1, figsize=(800, 400))
-    plot_aoa(sys::SystemDefinition; kwargs...)
 
 Plot the angle of attack distribution along the wing span.
 
 # Arguments
-- `sam::SymbolicAWEModel`: The run whose wing has a VSM solver; or a structure `sys`,
-  drawn as a run of it starts
+- `sam::SymbolicAWEModel`: The run whose wing has a VSM solver
 - `wing_idx::Int`: Index of the wing to plot (default: 1)
 - `figsize`: Figure size tuple (default: (800, 400))
 
@@ -4164,25 +4155,5 @@ if workload_enabled(SymbolicAWEModels)
         end
     end
 end
-
-# ==================== STRUCTURES ==================== #
-
-# A structure is drawn at the pose a run of it starts from.
-SymbolicAWEModels.record(lg::SysLog, sys::SystemDefinition, filename::String; kwargs...) =
-    SymbolicAWEModels.record(lg, SymbolicAWEModel(nothing, sys), filename; kwargs...)
-SymbolicAWEModels.record(logs::Vector{<:SysLog}, syss::Vector{<:SystemDefinition},
-                         filename::String; kwargs...) =
-    SymbolicAWEModels.record(logs, [SymbolicAWEModel(nothing, sys) for sys in syss],
-                             filename; kwargs...)
-SymbolicAWEModels.replay(lg::SysLog, sys::SystemDefinition; kwargs...) =
-    SymbolicAWEModels.replay(lg, SymbolicAWEModel(nothing, sys); kwargs...)
-SymbolicAWEModels.replay(logs::Vector{<:SysLog}, syss::Vector{<:SystemDefinition};
-                         kwargs...) =
-    SymbolicAWEModels.replay(logs, [SymbolicAWEModel(nothing, sys) for sys in syss];
-                             kwargs...)
-SymbolicAWEModels.plot_body_frame(sys::SystemDefinition; kwargs...) =
-    SymbolicAWEModels.plot_body_frame(SymbolicAWEModel(nothing, sys); kwargs...)
-SymbolicAWEModels.plot_aoa(sys::SystemDefinition; kwargs...) =
-    SymbolicAWEModels.plot_aoa(SymbolicAWEModel(nothing, sys); kwargs...)
 
 end

@@ -250,9 +250,9 @@ $(TYPEDFIELDS)
     "Time spent in the ODE integration step"
     t_step::SimFloat = zero(SimFloat)
     "Build-time flattened-parameter registry (transient, never serialized)."
-    param_registry::Any = nothing
+    param_registry::Union{Nothing, ParamRegistry} = nothing
     "Build-time initial-condition registry (transient, never serialized)."
-    initial_registry::Any = nothing
+    initial_registry::Union{Nothing, InitialRegistry} = nothing
     "Assembly/feature backend; defaults to [`MonolithBackend`](@ref)."
     backend::ModelBackend = default_backend()
 end

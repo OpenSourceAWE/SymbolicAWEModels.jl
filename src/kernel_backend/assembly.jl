@@ -278,8 +278,8 @@ instance.
 function kernel!(builder, table, sam, key, source, make, inputs, outputs)
     entry = get(table, key, nothing)
     entry === nothing || return entry
-    registry = ParamRegistry(sam)
-    seconds = @elapsed kernel = compile_kernel(make(ParamView(registry)), inputs,
+    registry = ParamRegistry()
+    seconds = @elapsed kernel = compile_kernel(make(ParamView(registry, sam)), inputs,
                                                outputs; name = key)
     fresh = KernelEntry(add_kernel!(builder, kernel, seconds), registry, source)
     builder.verbose && @printf("\t  compiled %-28s %7.2f s\n", key, seconds)

@@ -55,7 +55,7 @@ with `set.wind_vec`, so a model that is never written to flies in a uniform wind
 struct PerPointWind <: WindMode end
 
 """The [`WindMode`](@ref) of the run a build-time `params` view reads."""
-wind_mode(params) = params.reg.sam.wind_mode
+wind_mode(params) = params.sam.wind_mode
 
 """Whether the run `sam` takes its wind per point ([`PerPointWind`](@ref))."""
 per_point_wind(sam) = sam.wind_mode isa PerPointWind
@@ -104,7 +104,7 @@ The height-profile wind source, registering the ground wind and the live
 registers it here.
 """
 profile_wind_source(params, ground) =
-    ProfileWindSource(param_computed!(params.reg, :wind_factor, WindFactorReader()),
+    ProfileWindSource(param_computed!(params, :wind_factor, WindFactorReader()),
                       collect(isnothing(ground) ? ground_wind_vec(params) : ground))
 
 """
@@ -318,7 +318,7 @@ parameter on `params`.
 function segment_spring_params(params, idx; with_drag = true)
     seg = params.segments[idx]
     cd_tether = with_drag ? params.set.cd_tether : 0.0
-    nonlinear = !(run_value(params.reg.sam, :segments, idx, :unit_stiffness) isa Real)
+    nonlinear = !(run_value(params.sam, :segments, idx, :unit_stiffness) isa Real)
     return (; unit_stiffness = seg.unit_stiffness, unit_damping = seg.unit_damping,
             compression_frac = seg.compression_frac,
             compression_damping_frac = seg.compression_damping_frac,
@@ -1861,7 +1861,7 @@ function FlapDelta(s, params, idx; name)
     main = indexed_scalar_variables(:main_frame, 9; input = true)
     flap = indexed_scalar_variables(:flap_frame, 9; input = true)
     delta = scalar_output(:delta)
-    eqs = [delta ~ flap_delta_expression(params.reg.sam, idx, reshape(main, 3, 3),
+    eqs = [delta ~ flap_delta_expression(params.sam, idx, reshape(main, 3, 3),
                                          reshape(flap, 3, 3))]
     return System(eqs, t, [main; flap; delta], param_unknowns(params); name)
 end
@@ -1877,7 +1877,7 @@ function PointFlapDelta(s, params, idx; name)
     positions = indexed_vector_variables(:point_pos, 3; input = true)
     frame = indexed_scalar_variables(:wing_frame, 9; input = true)
     delta = scalar_output(:delta)
-    eqs = [delta ~ point_flap_delta_expression(params.reg.sam, idx, positions[1],
+    eqs = [delta ~ point_flap_delta_expression(params.sam, idx, positions[1],
                                                positions[2], positions[3],
                                                reshape(frame, 3, 3))]
     return System(eqs, t, [positions; frame; delta], param_unknowns(params); name)

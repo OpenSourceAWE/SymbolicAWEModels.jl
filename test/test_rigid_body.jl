@@ -104,7 +104,7 @@ environment:
     @testset "Spin-up under applied moment" begin
         rb(quantity) = run_value(sam, :bodies, :body1, quantity)
         sam.definition.bodies[:body1].Q_KA2ENU = [1.0, 0.0, 0.0, 0.0]
-        SymbolicAWEModels.set_origin_ENU!(sam.definition.bodies[:body1], [0.0, 0.0, 10.0])
+        sam.definition.bodies[:body1].pos_ENU = [0.0, 0.0, 10.0]
         set_run_value!(sam, :bodies, :body1, :vel_w, zeros(3))
         set_run_value!(sam, :bodies, :body1, :ω_b, zeros(3))
         torque = 0.05

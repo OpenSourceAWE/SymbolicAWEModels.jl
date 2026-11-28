@@ -184,7 +184,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     @testset "Single-system record" begin
         outfile = joinpath(tmpdir, "single.mp4")
         scene = SymbolicAWEModels.record(
-            lg1, sys1, outfile; framerate=10)
+            lg1, run1, outfile; framerate=10)
         @test scene isa GLMakie.Scene
         @test isfile(outfile)
         @test filesize(outfile) > 0
@@ -196,7 +196,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     @testset "Multi-system record" begin
         outfile = joinpath(tmpdir, "multi.mp4")
         scene = SymbolicAWEModels.record(
-            [lg1, lg2], [sys1, sys2], outfile; framerate=10)
+            [lg1, lg2], [run1, run2], outfile; framerate=10)
         @test scene isa GLMakie.Scene
         @test isfile(outfile)
         @test filesize(outfile) > 0
@@ -206,7 +206,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     # Test 4: Replay single system
     # ================================================================
     @testset "Single-system replay" begin
-        scene = replay(lg1, sys1)
+        scene = replay(lg1, run1)
         @test scene isa GLMakie.Scene
     end
 
@@ -214,18 +214,18 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     # Test 5: Replay multiple systems
     # ================================================================
     @testset "Multi-system replay" begin
-        scene = replay([lg1, lg2], [sys1, sys2])
+        scene = replay([lg1, lg2], [run1, run2])
         @test scene isa GLMakie.Scene
     end
 
     # ================================================================
     # Test 6: The replay checkbox colours the segments by spring force
     # ================================================================
-    # `sys2` never ran the simulation, so the only forces it can colour by are
+    # `run2` never ran the simulation, so the only forces it can colour by are
     # the ones the replayed log put there.
     @testset "Spring force checkbox recolours the replayed segments" begin
         ext = Base.get_extension(SymbolicAWEModels, :SymbolicAWEModelsMakieExt)
-        replay(lg2, sys2)
+        replay(lg2, run2)
         colors = ext.PLOT_SEGMENT_COLORS_OBS[]
         @test allequal(colors[])            # plain segment colour by default
 
@@ -238,11 +238,11 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
         @test allequal(colors[])
 
         # Starting the replay with the box ticked needs no click.
-        replay(lg2, sys2; force_color=true)
+        replay(lg2, run2; force_color=true)
         @test !allequal(ext.PLOT_SEGMENT_COLORS_OBS[][])
 
         # Unticking goes back to the colours the replay was given.
-        replay(lg2, sys2; segment_color=[:red, :blue])
+        replay(lg2, run2; segment_color=[:red, :blue])
         ext.apply_view_toggle!(:segment_colors_obs, true)
         ext.apply_view_toggle!(:segment_colors_obs, false)
         @test ext.PLOT_SEGMENT_COLORS_OBS[][] ==

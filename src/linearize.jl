@@ -72,30 +72,3 @@ function linearize!(sam::SymbolicAWEModel; set_values=nothing)
     return lin_model
 end
 
-"""
-    jacobian(f::Function, x::AbstractVector, ϵ::AbstractVector) -> Matrix
-
-Numerically compute the Jacobian of a vector-valued function `f` at point `x`, by
-forward finite differences.
-
-# Arguments
-- `f::Function`: The function to differentiate (`y = f(x)`).
-- `x::AbstractVector`: The point at which to evaluate the Jacobian.
-- `ϵ::AbstractVector`: A vector of perturbation sizes for each component of `x`.
-
-# Returns
-- `Matrix`: The Jacobian matrix `J`, where `J[i, j] = ∂f[i] / ∂x[j]`.
-"""
-function jacobian(f::Function, x::AbstractVector, ϵ::AbstractVector)
-    n = length(x)
-    fx = f(x)
-    m = length(fx)
-    J = zeros(m, n)
-    for i in 1:n
-        x_perturbed = copy(x)
-        x_perturbed[i] += ϵ[i]
-        J[:, i] = (f(x_perturbed) - fx) / ϵ[i]
-    end
-    return J
-end
-

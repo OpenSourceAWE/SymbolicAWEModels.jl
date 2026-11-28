@@ -502,7 +502,6 @@ The source code is organized into modular directories:
   parsers of a wing type, principal frame method and aero mode named in a YAML cell;
   KiteGeometry loads the authoring YAML (`load_authoring`) and reads and writes the
   structure documents
-- **`src/obj_adapter.jl`** — `.obj` mesh mass properties (`ObjAdapter`)
 - **`src/linearize.jl`** — low-frequency aero refresh dispatch and
   state-space linearization ([`linearize!`](@ref))
 - **`src/simulate.jl`** — high-level simulation functions ([`sim!`](@ref))

@@ -98,7 +98,8 @@
 - A new run and `place!(sam)` start with no circulation, and `init!` solves from the circulation the run holds.
 - BREAKING: `safe_vsm_solve!` takes its start explicitly and no longer restores the solver after a failed solve; the circulation stays as the last converged solve left it.
 - BREAKING: The `cold_start` keyword of `refresh_aero!`, `refresh_rigid_aero!`, `refresh_particle_aero!` and the mode solves is gone.
-- BREAKING: `update_from_sysstate!`, `set_unstretched_length!`, `plot`, `plot!`, `update_plot_observables!`, `replay` and `record` take a model.
+- BREAKING: `update_from_sysstate!`, `set_unstretched_length!`, `plot`, `plot!`, `update_plot_observables!`, `replay`, `record`, `plot_body_frame` and `plot_aoa` take a model, not a definition.
+- BREAKING: `ObjAdapter` is gone.
 - `plot(SymbolicAWEModel(nothing, sys))` draws a definition at the pose a run of it starts from.
 - BREAKING: A segment's `unit_damping` is resolved when a run is built: from `unit_damping`, else `damping_per_stiffness`, else `set.rel_damping`.
 - BREAKING: A segment's stiffness and density come from its material through KiteGeometry; `resolve_material` is gone.

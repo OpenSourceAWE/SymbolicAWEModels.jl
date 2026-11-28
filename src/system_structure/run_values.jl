@@ -211,7 +211,7 @@ const BODY_QUANTITIES = (
     fix_static = Parameter(Authored(:fix_static, false)),
     apparent_mass = Parameter(Authored(:apparent_mass, 0.0)),
     group_points_moment = Parameter((sam, body_idx) ->
-        something(wing_column(sam, body_idx, :group_points_moment), true)),
+        something(body_wing_column(sam, body_idx, :group_points_moment), true)),
     wind_disturb = Parameter((sam, body_idx) -> zero(SVec3)),
     drag_frac = Parameter((sam, body_idx) -> 1.0),
 )
@@ -530,25 +530,29 @@ function body_type(sam, body_idx)
     return body_dynamics_type(sam, body_idx) == PARTICLE_DYNAMICS ? KINEMATIC : DYNAMIC
 end
 
-"""Column `column` of the model of body `body_idx` of `sam`, else the same column of its
-wing's `wings` row, `nothing` where neither gives it."""
-function wing_column(sam, body_idx, column)
-    model = sam.definition.bodies[body_idx].model
-    value = hasproperty(model, column) ? getproperty(model, column) : nothing
+"""Column `column` of the model of the wing whose body is body `body_idx` of `sam`,
+`nothing` for a body of no wing."""
+function body_wing_column(sam, body_idx, column)
     wing_idx = body_wing(sam, body_idx)
-    (isnothing(value) && wing_idx != 0) || return value
+    wing_idx == 0 && return nothing
     return getproperty(sam.definition.wings[wing_idx].model, column)
 end
+
+"""Column `column` of the model of body `body_idx` of `sam`, else the same column of its
+wing's model ([`body_wing_column`](@ref)), `nothing` where neither gives it."""
+body_column(sam, body_idx, column) =
+    something(getproperty(sam.definition.bodies[body_idx].model, column),
+              body_wing_column(sam, body_idx, column), Some(nothing))
 
 """How the principal frame of body `body_idx` of `sam` is found: its own column, else its
 wing's, else `EIGEN_DECOMP`."""
 body_principal_frame_method(sam, body_idx) = parse_principal_frame_method(
-    something(wing_column(sam, body_idx, :principal_frame_method), "EIGEN_DECOMP"))
+    something(body_column(sam, body_idx, :principal_frame_method), "EIGEN_DECOMP"))
 
 """The spin damping of body `body_idx` of `sam` per axis [1/s]: its own column, else its
 wing's, else none on a body that is no wing and 150 about y on a wing."""
 body_angular_damping(sam, body_idx) =
-    per_axis(something(wing_column(sam, body_idx, :angular_damping),
+    per_axis(something(body_column(sam, body_idx, :angular_damping),
                        body_wing(sam, body_idx) == 0 ? 0.0 : [0.0, 150.0, 0.0]))
 
 """The body→world rotation of body `body_idx` of `sam` in its run."""

@@ -57,11 +57,6 @@ row's `com_offset_b` column."""
 own_com_offset(body::KiteGeometry.Body) =
     something(body.model.com_offset_b, zero(SVector{3, Float64}))
 
-"""Put the origin of body row `body`'s frame at `origin` [m] in the world, keeping its
-rotation."""
-set_origin_ENU!(body, origin) = body.pos_ENU =
-    origin + quaternion_to_rotation_matrix(body.Q_KA2ENU) * own_com_offset(body)
-
 """The vector column `field` of the model of `row`, a zero vector where it is unset."""
 column_vector(row, field) =
     something(getproperty(row.model, field), zero(SVector{3, Float64}))

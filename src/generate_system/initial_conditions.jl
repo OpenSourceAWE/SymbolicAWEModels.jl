@@ -3,58 +3,35 @@
 
 # Initial conditions as MTK `Initial(x)` parameters (mirror of flat_params.jl).
 
-"""
-    InitialEntry
-
-One initial-condition binding: the scalar state-variable terms `vars` (e.g.
-`[pos[1,i], pos[2,i], pos[3,i]]`) and a `read(sam)` returning their live
-value (scalar or vector, element-aligned with `vars`).
-"""
-struct InitialEntry
-    vars::Vector{Any}
-    read::Any
-end
-
-"""
-    InitialRegistry
-
-Build-time record of every `bind_initial!` call. Transient: it lives only during
-equation generation and drives `build_initial_sync` after compilation.
-"""
-mutable struct InitialRegistry
-    "the run the initial conditions are read from"
-    sam::SymbolicAWEModel
-    entries::Vector{InitialEntry}
-end
-InitialRegistry(sam::SymbolicAWEModel) = InitialRegistry(sam, InitialEntry[])
-
 # ==================== BUILD-TIME VIEW ==================== #
 
 """
-Top-level `initial` view wrapping an [`InitialRegistry`](@ref).
+Top-level `initial` view of the run `sam`, recording into an [`InitialRegistry`](@ref).
 `initial.points[i].pos_w` reads `run_value(sam, :points, i, :pos_w)`.
 """
 struct InitialView
     reg::InitialRegistry
+    sam::SymbolicAWEModel
 end
 
 """A partial path into the run identifying an initial-condition field."""
 struct InitialPath
     reg::InitialRegistry
+    sam::SymbolicAWEModel
     path::Tuple
 end
 
 Base.getproperty(view::InitialView, sym::Symbol) =
-    sym === :reg ? getfield(view, :reg) :
-    InitialPath(getfield(view, :reg), (sym,))
+    sym in (:reg, :sam) ? getfield(view, sym) :
+    InitialPath(getfield(view, :reg), getfield(view, :sam), (sym,))
 
 Base.getindex(view::InitialPath, idx::Integer) =
-    InitialPath(getfield(view, :reg),
+    InitialPath(getfield(view, :reg), getfield(view, :sam),
                 (getfield(view, :path)..., Int(idx)))
 
 Base.getproperty(view::InitialPath, sym::Symbol) =
-    (sym === :reg || sym === :path) ? getfield(view, sym) :
-    InitialPath(getfield(view, :reg),
+    sym in (:reg, :sam, :path) ? getfield(view, sym) :
+    InitialPath(getfield(view, :reg), getfield(view, :sam),
                 (getfield(view, :path)..., sym))
 
 """
@@ -70,7 +47,7 @@ which makes MTK expose a settable `Initial(state_var)`.
 function bind_initial!(path_view::InitialPath, state_var)
     reg = getfield(path_view, :reg)
     path = getfield(path_view, :path)
-    value = read_path(reg.sam, path)
+    value = read_path(getfield(path_view, :sam), path)
     vars = state_var isa AbstractArray ? vec(collect(state_var)) : Any[state_var]
     vals = value isa AbstractArray ? vec(collect(value)) : Any[value]
     length(vars) == length(vals) || error(

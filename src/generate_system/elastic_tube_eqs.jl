@@ -14,7 +14,7 @@ interpolation is a callable param applied as `k(Δ)`. `kind`: 1=axial, 2=shear,
 function tube_stiffness_term(tube_idx, params, kind::Int, Δ)
     field = rigidity_fields(ElasticTubeModel())[kind]
     k = getproperty(params.tubes[tube_idx], field)
-    return run_value(params.reg.sam, :tubes, tube_idx, field) isa Real ? k * Δ : k(Δ)
+    return run_value(params.sam, :tubes, tube_idx, field) isa Real ? k * Δ : k(Δ)
 end
 
 """

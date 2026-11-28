@@ -33,7 +33,8 @@ SymbolicAWEModels.register_definition_models
 SymbolicAWEModels.per_axis
 SymbolicAWEModels.material_unit_stiffness
 SymbolicAWEModels.to_float64
-SymbolicAWEModels.wing_column
+SymbolicAWEModels.body_column
+SymbolicAWEModels.body_wing_column
 SymbolicAWEModels.body_wing
 SymbolicAWEModels.own_com_offset
 SymbolicAWEModels.column_vector
@@ -42,7 +43,6 @@ SymbolicAWEModels.axis_column
 SymbolicAWEModels.body_principal_frame_method
 SymbolicAWEModels.body_angular_damping
 SymbolicAWEModels.origin_ENU
-SymbolicAWEModels.set_origin_ENU!
 ```
 
 ## Winch dynamics

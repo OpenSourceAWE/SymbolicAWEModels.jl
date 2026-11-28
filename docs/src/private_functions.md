@@ -129,7 +129,6 @@ SymbolicAWEModels.wing_kinematics_from_points!
 SymbolicAWEModels.point_acceleration_w
 SymbolicAWEModels.write_wing_scalars!
 SymbolicAWEModels.sync_aero_density!
-SymbolicAWEModels.jacobian
 SymbolicAWEModels.load_serialized_model!
 SymbolicAWEModels.in_memory
 SymbolicAWEModels.backend_tag
@@ -388,17 +387,6 @@ SymbolicAWEModels.scatter_totals!
 SymbolicAWEModels.zero_weight_pair
 SymbolicAWEModels.scatter_entry_list
 SymbolicAWEModels.frame_sections
-```
-
-## OBJ mesh mass properties
-
-```@docs
-SymbolicAWEModels.ObjAdapter
-SymbolicAWEModels.ObjAdapter.center_of_mass
-SymbolicAWEModels.ObjAdapter.calculate_inertia_tensor
-SymbolicAWEModels.ObjAdapter.unit_inertia_from_obj
-SymbolicAWEModels.ObjAdapter.unit_inertia_matrix
-SymbolicAWEModels.ObjAdapter.unit_inertia_vector
 ```
 
 ## Heading and geometry

@@ -32,12 +32,12 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
     end
 
     # Flattened-parameter registry + build-time `params` view (see flat_params.jl).
-    param_registry = ParamRegistry(s)
-    params = ParamView(param_registry)
+    param_registry = ParamRegistry()
+    params = ParamView(param_registry, s)
 
     # Initial-condition registry + build-time `initial` view (initial_conditions.jl).
-    initial_registry = InitialRegistry(s)
-    initial = InitialView(initial_registry)
+    initial_registry = InitialRegistry()
+    initial = InitialView(initial_registry, s)
 
     if tunable_params
         @parameters fix_wing = false

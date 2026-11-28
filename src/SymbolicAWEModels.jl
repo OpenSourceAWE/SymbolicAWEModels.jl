@@ -76,7 +76,6 @@ export PointModel, StationModel, SegmentSpring, PulleyModel, WinchModel, WingMod
 export TimoshenkoTubeModel, ElasticTubeModel
 export segment_role
 export VSMEngine, AbstractVSMAero
-export ObjAdapter
 export create_plate_interpolations
 
 # Inflated-tube rigidity laws
@@ -210,9 +209,9 @@ include("backends.jl")
 include("kernel_backend/codegen/mtk_codegen.jl")
 include("components/kernels.jl")
 include("components/components.jl")
-include("obj_adapter.jl")
 include("system_structure/system_structure.jl")
 include("vsm_refine.jl")
+include("generate_system/registries.jl")
 include("symbolic_awe_model.jl")
 include("system_structure/utilities.jl")
 include("model_management.jl")

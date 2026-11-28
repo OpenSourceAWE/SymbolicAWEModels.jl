@@ -124,7 +124,8 @@ tether, winch, body, wing or tube of the run is read with [`run_value`](@ref) an
 written with [`set_run_value!`](@ref), by collection, index or row name, and quantity.
 A quantity the integrator holds as a parameter reads its definition's value before
 `init!`; write the definition row (`sam.definition.segments[k].rest_length = ...`) to
-change it before then.
+change it before then. A model reads which rows a row names (its points, segments, wing or
+body) once, when it is built: to change those, build a new model.
 
 ```julia
 pos = run_value(sam, :points, :kite, :pos_w)
