@@ -63,10 +63,12 @@ const STATION_INPUTS = [:aero_moment_in, :node_moment_in, :node_force_in,
     PointRole(kind, pulley_idx, segment_idx, winch_idx, body_idx, element_idx)
 
 How one point is realised: `kind` is `:particle`, `:tether_node` (a particle damped
-against its tether's frame), `:anchor`, `:pulley`, `:winch`, `:wing_node`, `:ride` or
-`:hermite`. A `:pulley` point carries the pulley it splits and one of that pulley's
-segments (whose material gives the rope mass); a `:winch` point carries its winch; a
-`:ride` point carries the body it is anchored to.
+against the frame of a tether with no kite), `:anchor`, `:pulley`, `:winch`,
+`:wing_node`, `:ride` or `:hermite`. A `:pulley` point carries the pulley it splits
+and one of that pulley's segments (whose material gives the rope mass); a `:winch`
+point carries its winch; a `:wing_node` point, a node of a wing or an inner point of
+the tether flying it, carries that wing; a `:ride` point carries the body it is
+anchored to.
 `element_idx` is the Timoshenko tube a `:hermite` point rides, or the station of a
 `:twist_node`.
 """
@@ -109,9 +111,10 @@ function classify_points(sys_struct)
         point.type in (STATIC, DYNAMIC) || error(
             "KernelBackend: point $(point.name) has type $(point.type); only " *
             "STATIC, DYNAMIC and BODY_STATIC are supported so far.")
-        wing = point.wing_idx
+        tether = point.type == STATIC ? nothing : tether_damping(sys_struct, i)
+        wing = isnothing(tether) ? point.wing_idx : tether.kite
         kind = point.type == STATIC ? :anchor : wing != 0 ? :wing_node :
-            isnothing(damped_tether_ends(sys_struct, i)) ? :particle : :tether_node
+            isnothing(tether) ? :particle : :tether_node
         roles[i] = PointRole(kind, 0, 0, 0, wing, 0)
     end
     for pulley in sys_struct.pulleys
@@ -871,8 +874,8 @@ function add_point!(builder, table, bindings, links, sam, idx, role, bodies, wre
                 params -> Particle(sam, params, idx; name = :particle),
                 PARTICLE_INPUTS, PARTICLE_OUTPUTS)
     elseif role.kind === :tether_node
-        anchor, free = damped_tether_ends(sys_struct, idx)
-        sources = (; anchor = :points => anchor, free = :points => free)
+        tether = tether_damping(sys_struct, idx)
+        sources = (; anchor = :points => tether.anchor, free = :points => tether.free)
         kernel!(builder, table, sam, :tether_node, idx,
                 (params, inputs) -> Particle(sam, params, idx; name = :tether_node,
                                              inputs),

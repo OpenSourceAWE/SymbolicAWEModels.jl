@@ -428,7 +428,9 @@ drives the per-point aero and wing-frame fitting.
 - `extra_mass::Float64=0.0`: User-provided mass of the point [kg].
 - `apparent_mass::Float64=0.0`: Entrained-air mass of the point [kg], which resists
   acceleration but carries no weight.
-- `body_frame_damping::Union{Float64,KVec3}=zeros(KVec3)`: Per-axis damping for body frame.
+- `body_frame_damping::Union{Float64,KVec3}=zeros(KVec3)`: Per-axis damping [1/s]
+  against the small-earth frame of the wing the point is a node of, or of the tether
+  it is an inner point of ([`tether_damping`](@ref)).
 - `world_frame_damping::Union{Float64,KVec3}=zeros(KVec3)`: Per-axis damping for world frame.
 - `fix_sphere::Bool=false`: If true, constrains the point to a sphere.
 - `fix_static::Bool=false`: If true, dynamically freezes the point.
@@ -1029,7 +1031,7 @@ points and segments by `expand_auto_tethers!`.
 - `compression_damping_frac::Float64=1.0`: Fraction of `unit_damping`
   still acting under compression (0-1). See [`Segment`](@ref).
 - `body_frame_damping=nothing`: Body-frame damping of the generated points
-  against the tether's frame [1/s]. See [`tether_frame`](@ref).
+  [1/s]. See [`tether_damping`](@ref).
 - `tether_force=nothing`: Target initial spring force [N], default 0.
 - `stretch_frac=nothing`: Initial `len/stretched` fraction. Mutually
   exclusive with `tether_force`.

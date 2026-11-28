@@ -6,8 +6,9 @@
 # Angular and body-frame damping act on motion relative to the kite's small-earth
 # frame: z from the tether's base point to the kite, y the kite's span, stretching
 # radially with the tether. Steady flight over the sphere, a turn about the tether
-# and reel-out are not braked. A tether's inner points damp against the frame that
-# carries the tether's straight line from its anchor to its free end. Tested on the
+# and reel-out are not braked. A tether's inner points damp against the same frame of
+# the kite it flies, or with no kite against that frame through its free end without
+# the heading turn. Tested on the
 # frame and `body_integration` directly, then on the right-hand side of both
 # backends: the damping a state gets is the rate with the damping on minus the rate
 # with it off, at the same state.
@@ -22,10 +23,9 @@ using LinearAlgebra
 using SymbolicAWEModels
 using SymbolicAWEModels: KernelBackend, MonolithBackend, sync_params!, sync_initial!,
                          body_integration, small_earth_frame, frame_velocity,
-                         damping_base, damping_base_position, tether_frame,
-                         body_frame_damp_accel, damped_tether_ends, flight_frame,
-                         InputRegistry, InputView, SourceRead, input_unknowns,
-                         VortexStepMethod
+                         damping_base, damping_base_position, body_frame_damp_accel,
+                         tether_damping, flight_frame, InputRegistry, InputView, SourceRead,
+                         input_unknowns, VortexStepMethod
 using KiteUtils
 
 """Rotation by `angle` [rad] about unit `axis`."""
@@ -167,16 +167,16 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
               -kite_axes * (coefficients .* extra)
     end
 
-    @testset "a tether frame carries its line from the anchor to the free end" begin
-        anchor, anchor_vel = [1.0, -2.0, 0.5], [0.3, 0.0, -0.1]
-        free, free_vel = [150.0, 40.0, 90.0], [-4.0, 25.0, 3.0]
-        frame = tether_frame(anchor, anchor_vel, free, free_vel)
-        line(s) = anchor .+ s .* (free .- anchor)
-        line_vel(s) = anchor_vel .+ s .* (free_vel .- anchor_vel)
-        damping(s, vel) = body_frame_damp_accel(vel, fill(3.0, 3), I, frame, line(s))
-        @test norm(damping(1.0, free_vel)) < 1e-12
-        @test maximum(s -> norm(damping(s, line_vel(s))), 0:0.25:1) < 1e-12
-        @test damping(0.4, line_vel(0.4) .+ [0.0, 0.0, 1.0]) ≈ [0.0, 0.0, 3.0]
+    @testset "a tether with no kite damps against its free end's frame, unturned" begin
+        free = base .+ [150.0, 40.0, 90.0]
+        unturned = small_earth_frame(base, free, kite_vel, nothing, nothing)
+        turned = small_earth_frame(base, free, kite_vel, kite_axes[:, 2], kite_spin)
+        @test norm((turned.spin .- unturned.spin) × (free .- base)) < 1e-12
+        @test unturned.stretch == turned.stretch
+        line(s) = base .+ s .* (free .- base)
+        damping(s, vel) = body_frame_damp_accel(vel, fill(3.0, 3), I, unturned, line(s))
+        @test maximum(s -> norm(damping(s, s .* kite_vel)), 0:0.25:1) < 1e-12
+        @test damping(0.4, 0.4 .* kite_vel .+ [0.0, 0.0, 1.0]) ≈ [0.0, 0.0, 3.0]
     end
 
     @testset "a damped tether needs exactly one world-fixed end" begin
@@ -192,9 +192,9 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
             segments = [Segment(:s1, :a, :m, 1e4, 10.0, 0.002),
                         Segment(:s2, :m, :b, 1e4, 10.0, 0.002)],
             tethers = [Tether(:t, [:s1, :s2])])
-        @test damped_tether_ends(line(STATIC), 2) == (1, 3)
-        @test damped_tether_ends(line(STATIC), 3) === nothing
-        @test_throws ErrorException damped_tether_ends(line(DYNAMIC), 2)
+        @test tether_damping(line(STATIC), 2) == (; anchor = 1, free = 3, kite = 0)
+        @test tether_damping(line(STATIC), 3) === nothing
+        @test_throws ErrorException tether_damping(line(DYNAMIC), 2)
     end
 
     @testset "a component reads the frame it damps against from its sources by name" begin
@@ -218,9 +218,10 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
 
     data_path_before = get_data_path()
     root = mktempdir()
-    @testset "$(nameof(typeof(backend))) leaves rigid flight on the small-earth frame \
-              undamped" for backend in (KernelBackend(), MonolithBackend())
-        sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4)
+    @testset "$(nameof(typeof(backend))) leaves rigid flight and its tether on the \
+              small-earth frame undamped" for backend in (KernelBackend(), MonolithBackend())
+        sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4;
+                               tether_damping = 2.0)
         wing = sam.state.wings[1]
         @test norm(wing.ω_b) > 0.3
         @test maximum(abs, damping_rate(sam)) < 1e-9
@@ -240,14 +241,16 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
         pitched(state) = state.wings[1].ω_b .= flown .+ [0.0, 0.5, 0.0]
         @test maximum(abs, damping_rate(sam, pitched)) > 1.0
     end
-    @testset "$(nameof(typeof(backend))) leaves a fitted wing's nodes and its tether \
-              undamped in rigid flight on the small-earth frame" for
+    @testset "$(nameof(typeof(backend))) leaves a fitted wing's nodes and the tether \
+              flying it undamped in rigid flight on the kite's small-earth frame" for
             backend in (KernelBackend(), MonolithBackend())
         sam = flying_two_plate(backend, "particle_structural_geometry.yaml", root, 0.4;
                                tether_damping = 2.0)
         tether_points = [point for point in sam.state.points
                          if startswith(string(point.name), "main_tether")]
         @test length(tether_points) == 5
+        @test tether_damping(sam.state, tether_points[1].idx).kite ==
+              sam.state.wings[1].idx
         @test all(point.body_frame_damping == fill(2.0, 3) for point in tether_points)
         @test maximum(norm, point.vel_w for point in sam.state.points) > 1.0
         @test maximum(abs, damping_rate(sam)) < 1e-9
@@ -278,6 +281,13 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
         rate = damping_rate(sam, waved)
         @test count(>(1e-9), abs.(rate)) == 1
         @test maximum(abs, rate) ≈ 2.0 * 0.5
+        flown_pos = copy(sam.state.points[wave].pos_w)
+        function bowed_and_turned(state)
+            state.points[wave].pos_w .= flown_pos .+ normalize(along × [0.0, 0.0, 1.0])
+            rigidly(0.3 .* along, 0.0)(state)
+        end
+        @test maximum(abs, damping_rate(sam, bowed_and_turned)) < 1e-9
+        sam.state.points[wave].pos_w .= flown_pos
     end
     set_data_path(data_path_before)
 end

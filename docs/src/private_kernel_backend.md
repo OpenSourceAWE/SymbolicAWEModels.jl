@@ -168,7 +168,6 @@ SymbolicAWEModels.small_earth_frame
 SymbolicAWEModels.wing_axes
 SymbolicAWEModels.flight_frame
 SymbolicAWEModels.frame_velocity
-SymbolicAWEModels.tether_frame
 SymbolicAWEModels.damping_base_position
 SymbolicAWEModels.WingNodePoint
 SymbolicAWEModels.ParticleWingAero
