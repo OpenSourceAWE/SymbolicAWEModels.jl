@@ -498,9 +498,10 @@ The source code is organized into modular directories:
   - `create_sys.jl`: Top-level orchestrator
   - `point_eqs.jl`, `segment_eqs.jl`, `wing_eqs.jl`, `rigid_body_eqs.jl`,
     `elastic_tube_eqs.jl`, etc.: per-subsystem equations
-- **`src/definition_loader.jl`** — a structure from a KiteGeometry definition: the
-  authoring YAML KiteGeometry loads (`load_authoring`) and the
-  structure documents it reads and writes
+- **`src/definition_loader.jl`** — the project's files (`project_file`) and the
+  parsers of a wing type, principal frame method and aero mode named in a YAML cell;
+  KiteGeometry loads the authoring YAML (`load_authoring`) and reads and writes the
+  structure documents
 - **`src/obj_adapter.jl`** — `.obj` mesh mass properties (`ObjAdapter`)
 - **`src/linearize.jl`** — low-frequency aero refresh dispatch and
   state-space linearization ([`linearize!`](@ref))

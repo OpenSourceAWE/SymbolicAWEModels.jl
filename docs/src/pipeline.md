@@ -167,8 +167,11 @@ Among them:
 - Segment properties: `rest_length` (driven by tether and pulley lengths where a
   segment has one), `unit_stiffness`, `unit_damping`
 - Point damping: `body_frame_damping`, `world_frame_damping`
-- Aero state: `aero_jac`, `aero_x`, `aero_y`, `aero_force_b` (updated by
-  `refresh_aero!()`)
+- A wing's `aero_force_b`, a `SysState` column
+
+A wing's `aero_x`, `aero_y` and `aero_jac` are fields of its aero mode,
+`sam.aero[wing_idx]`: [`run_value`](@ref) reads them and `refresh_aero!()` updates them,
+but `set_run_value!` does not set them.
 
 Values the run's `SysState` holds (positions, tether lengths, aero forces) are synced
 into their parameters every step, and an aero mode's fields with each aerodynamic

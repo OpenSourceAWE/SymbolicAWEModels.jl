@@ -4,11 +4,11 @@ CurrentModule = SymbolicAWEModels
 
 # Private API — definition
 
-The internals that read a KiteGeometry definition into a `SystemDefinition` and
-write one back: the loader, the models SymbolicAWEModels registers for each block, the
-components as definition rows, and the writer. Not part of the public API.
+The internals SymbolicAWEModels adds to a KiteGeometry `SystemDefinition`: the project
+files it finds, the models it registers for each block and the components as definition
+rows. Not part of the public API.
 
-## Definition loader internals
+## Project files
 
 ```@docs
 SymbolicAWEModels.optional_project_file
@@ -45,7 +45,7 @@ SymbolicAWEModels.origin_ENU
 SymbolicAWEModels.set_origin_ENU!
 ```
 
-## Definition writer internals
+## Winch dynamics
 
 ```@docs
 SymbolicAWEModels.torque_winch

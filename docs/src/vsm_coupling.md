@@ -406,10 +406,11 @@ helper `validate_rhs_allocs(sam; max_bytes=0, diagnose=true)` from
 
 ## Aligning aero sections to structure
 
-When the number of aerodynamic sections differs from the number of structural
-LE/TE pairs, `match_aero_sections_to_structure!` rebuilds the unrefined sections
-so their geometry matches the structure. This applies to both wing types and
-requires `use_prior_polar=true` on the VortexStepMethod wing.
+`match_aero_sections_to_structure!` rebuilds the unrefined sections of a
+PARTICLE_DYNAMICS wing onto its structural LE/TE pairs, so their geometry matches the
+structure. Where the number of aerodynamic sections differs from the number of pairs, it
+requires `use_prior_polar=true` on the VortexStepMethod wing. A RIGID_DYNAMICS wing keeps
+its aero geometry; only its station→section mapping is recorded.
 
 The sections, and the structural stations they are matched to, run from +y to -y,
 the order VortexStepMethod builds its panels in. A wing in the other order errors.
@@ -426,8 +427,6 @@ The steps are:
    unrefined sections. Because `use_prior_polar=true` and `n_panels` is
    unchanged, existing refined panel polars are preserved — only positions are
    re-interpolated
-4. **Resize linearization state**: For non-PARTICLE_DYNAMICS wings, `aero_y`,
-   `aero_x`, and `aero_jac` are resized to match the new station count
 
 ## Refined panel mapping
 

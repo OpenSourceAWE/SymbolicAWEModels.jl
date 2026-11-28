@@ -207,7 +207,7 @@ error. What is left out comes from the settings (`e_tether`, `rel_damping`,
 ```yaml
 points:
   headers: [name, pos_cad, type, wing_idx, transform_idx, body, tube,
-            vel_w, extra_mass, body_frame_damping, world_frame_damping,
+            extra_mass, body_frame_damping, world_frame_damping,
             area, drag_coeff, fix_sphere, fix_static]
 ```
 
@@ -220,7 +220,6 @@ points:
 | `transform_idx` | Int/nothing | nothing | Transform for initial positioning |
 | `body` | Ref/nothing | nothing | `BODY_STATIC`: body the point rides |
 | `tube` | Ref/nothing | nothing | `BODY_STATIC`: Timoshenko tube the point rides |
-| `vel_w` | [x,y,z] | zeros | Initial world-frame velocity [m/s] |
 | `extra_mass` | Float | 0.0 | Additional mass [kg] |
 | `body_frame_damping` | Float | 0.0 | Damping in body frame [Ns/m] |
 | `world_frame_damping` | Float | 0.0 | Damping in world frame [Ns/m] |
