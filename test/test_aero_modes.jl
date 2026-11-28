@@ -22,7 +22,7 @@
 # rigid-body equations transport origin->COM via F x com_offset_b (wing_eqs.jl).
 # A COM-referenced sum would differ by that term and hide couple bugs.
 #
-# AeroPlate is intentionally excluded: it is a flat-plate PlateWing with no VSM
+# AeroPlate is intentionally excluded: it is a flat-plate wing with no VSM
 # ground truth and needs its own surfaces YAML, so it cannot share this
 # VSM-referenced contract. It keeps its own coverage elsewhere.
 

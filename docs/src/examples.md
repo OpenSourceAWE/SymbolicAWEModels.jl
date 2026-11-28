@@ -103,7 +103,7 @@ set = Settings("system.yaml")
 vsm_set = VortexStepMethod.VSMSettings(
     project_file("vsm_settings"); data_prefix=false)
 
-# Build system structure from YAML
+# Load the system definition from YAML
 sys, transforms = load_authoring(struc_yaml;
     name="2plate_kite", set)
 

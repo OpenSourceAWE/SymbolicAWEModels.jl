@@ -19,7 +19,7 @@ an efficient ODE problem using
  Define Components         Assemble             Compile            Simulate
 ┌──────────────────┐    ┌──────────────┐     ┌─────────────────┐     ┌────────────┐
 │ Point, Segment,  │──▶│ System       │───▶│ SymbolicAWE     │───▶│ init!()    │
-│ Wing, Winch, ... │    │ Structure    │     │ Model           │     │ next_step! │
+│ Wing, Winch, ... │    │ Definition   │     │ Model           │     │ next_step! │
 │                  │    │              │     │ (symbolic eqs → │     │ sim!()     │
 │ Julia or YAML    │    │ (resolves    │     │  ODEProblem)    │     │            │
 │                  │    │  references) │     │                 │     │            │
@@ -165,7 +165,7 @@ vsm_set = VortexStepMethod.VSMSettings(
     joinpath(get_data_path(), "vsm_settings.yaml");
     data_prefix=false)
 
-# Build system structure from YAML
+# Load the system definition from YAML
 sys, transforms = load_authoring(struc_yaml;
     name="2plate_kite", set)
 sys.segments[:kcu_steering_right].rest_length += 0.1

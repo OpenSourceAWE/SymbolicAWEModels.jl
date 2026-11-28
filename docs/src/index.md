@@ -19,7 +19,7 @@ The compilation pipeline works as follows:
  Define Components         Assemble             Compile            Simulate
 ┌──────────────────┐   ┌──────────────┐    ┌─────────────────┐    ┌────────────┐
 │ Point, Segment,  │──▶│ System       │───▶│ SymbolicAWE     │───▶│ init!()    │
-│ Wing, Winch, ... │   │ Structure    │    │ Model           │    │ next_step! │
+│ Wing, Winch, ... │   │ Definition   │    │ Model           │    │ next_step! │
 │                  │   │              │    │ (symbolic eqs → │    │ sim!()     │
 │ Julia or YAML    │   │ (resolves    │    │  ODEProblem)    │    │            │
 │                  │   │  references) │    │                 │    │            │
