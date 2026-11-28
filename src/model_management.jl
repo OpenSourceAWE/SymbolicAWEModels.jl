@@ -546,7 +546,8 @@ start from the design geometry again, [`place!`](@ref) the structure first.
 - `reload`: force reloading the serialized model from disk.
 - `outputs`: vector of output variables (used by linearization / control funcs).
 - `create_prob`, `create_lin_prob`, `create_control_func`: which artefacts to build.
-- `lin_vsm`: linearize the VSM aerodynamics after init.
+- `lin_vsm`: solve the VSM aerodynamics from the run's circulation after init; `false`
+  keeps the forces and linearisation the model's engines last worked out.
 - `remake_vsm`: rebuild the VSM wing/aero from settings (after editing
   `aero_geometry.yaml` etc.).
 - `reset_integrator`: discard the existing integrator and build a fresh one, so no
@@ -740,7 +741,7 @@ function reinit!(
     update_run_state!(prob, integrator, sam)
     if lin_vsm && has_vsm_wing(sam)
         prn && @info "Running initial VSM aero solve…"
-        aero_time = @elapsed refresh_aero!(sam; vsm_min_wind, cold_start=true)
+        aero_time = @elapsed refresh_aero!(sam; vsm_min_wind)
         prn && @info "Initial aero solved in $(round(aero_time; digits=1)) s."
         sync_aero_params!(prob.param_sync, integrator, sam)
     end

@@ -259,11 +259,12 @@ end
 
 Put the run `sam` at its start from the pose its definition is placed in: every point
 and body at its initial pose ([`reset_to_initial_pose!`](@ref)), the twist of a `STATIC`
-station, tether and pulley lengths from its segments' rest lengths, and points and bodies
-moving as the rates of its transforms say ([`set_transform_velocities!`](@ref)).
-`reset_vel=false` keeps the velocities the run holds.
+station, tether and pulley lengths from its segments' rest lengths, points and bodies
+moving as the rates of its transforms say ([`set_transform_velocities!`](@ref)), and no
+circulation on its wings. `reset_vel=false` keeps the velocities the run holds.
 """
 function start_run!(sam; reset_vel::Bool=true)
+    fill!(sam.sysstate.gamma_distribution, 0.0)
     for (s, station) in enumerate(sam.definition.spanwise_stations)
         set_run_value!(sam, :spanwise_stations, s, :twist, something(station.twist, 0.0))
     end
@@ -465,7 +466,8 @@ lengths, twist angles, segment spring forces, the wings' circulation) into the r
 e.g. to plot one snapshot of a `SysLog` with the Makie extension or to resume from it,
 reading each body's pose, a wing's among them, at its body slot and frame, as
 [`update_sys_state!`](@ref) logs them. Fields `SysState` cannot supply
-(winch forces) are left as they are, a log without spring forces leaves them `NaN`.
+(winch forces) are left as they are, a log without spring forces leaves them `NaN` and one
+without circulation leaves the wings none.
 
 `sam` must have been created with the same model configuration as the simulation that
 produced the log; its point count must match the parametric type `P` of `SysState{P}`.
@@ -511,8 +513,8 @@ function update_from_sysstate!(sam::SymbolicAWEModel, sys_state::SysState{P}) wh
     restore_point_aero_forces!(sam, sys_state)
 
     gamma = sam.sysstate.gamma_distribution
-    length(sys_state.gamma_distribution) == length(gamma) &&
-        copyto!(gamma, sys_state.gamma_distribution)
+    length(sys_state.gamma_distribution) == length(gamma) ?
+        copyto!(gamma, sys_state.gamma_distribution) : fill!(gamma, 0.0)
 
     # Logs written before twist_vel existed restart the surfaces at rest.
     has_twist_vel = length(sys_state.twist_vel) == length(sys.spanwise_stations)

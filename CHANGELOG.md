@@ -15,6 +15,7 @@
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
 - Runs that reposition, such as `sim_reposition!`, give different results.
+- A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
 
 ### Changed
 
@@ -90,9 +91,9 @@
 - BREAKING: `init!` rebuilds the aero engines only with `remake_vsm=true`.
 - BREAKING: A run's aerodynamic state is the circulation of each VSM panel, in its `SysState`'s `gamma_distribution`: every solve starts from it and leaves its converged circulation there.
 - A log carries the circulation and `update_from_sysstate!` restores it, so a run resumed from a logged state gets the same aerodynamics.
-- `refresh_aero!(sam; cold_start=true)` clears the circulation first.
+- A new run and `place!(sam)` start with no circulation, and `init!` solves from the circulation the run holds.
 - BREAKING: `safe_vsm_solve!` takes its start explicitly and no longer restores the solver after a failed solve; the circulation stays as the last converged solve left it.
-- BREAKING: The `cold_start` keyword of `refresh_rigid_aero!`, `refresh_particle_aero!` and the mode solves is gone; use `refresh_aero!(sam; cold_start=true)`.
+- BREAKING: The `cold_start` keyword of `refresh_aero!`, `refresh_rigid_aero!`, `refresh_particle_aero!` and the mode solves is gone.
 - BREAKING: `update_from_sysstate!`, `set_unstretched_length!`, `plot`, `plot!`, `update_plot_observables!`, `replay` and `record` take a model.
 - `plot(SymbolicAWEModel(nothing, sys))` draws a definition at the pose a run of it starts from.
 - BREAKING: A segment's `unit_damping` is resolved when a run is built: from `unit_damping`, else `damping_per_stiffness`, else `set.rel_damping`.

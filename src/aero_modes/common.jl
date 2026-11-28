@@ -1204,8 +1204,7 @@ function write_wing_scalars!(sam, wing_idx; base_point=0, alpha_b=zeros(3))
 end
 
 """
-    refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, cold_start=false,
-                  vsm_warn_on_fail=false)
+    refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, vsm_warn_on_fail=false)
 
 Refresh each wing's aerodynamic state, dispatching on the wing's aero mode
 ([`refresh_rigid_aero!`](@ref) / [`refresh_particle_aero!`](@ref)), and re-spread
@@ -1223,19 +1222,13 @@ distribution. Non-VSM modes (`AeroNone`/`AeroPlate`) are no-ops, so callers
 should gate this on [`has_vsm_wing`](@ref).
 
 Each VSM solve starts from the wing's [`circulation`](@ref) in the run's state and
-leaves its converged circulation there. `cold_start` clears it first, so the solves start
-from the solver's initial distribution: past stall the iteration has more than one fixed
-point, and the first solve after a [`reinit!`](@ref) must not depend on what ran before.
+leaves its converged circulation there.
 
 `vsm_warn_on_fail` downgrades a `VortexStepMethod.SolveFailure` to a warning
 ([`warn_or_rethrow`](@ref)).
 """
-function refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5,
-                       cold_start=false, vsm_warn_on_fail=false)
+function refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, vsm_warn_on_fail=false)
     isempty(sam.aero) && return nothing
-    if cold_start
-        foreach(wing_idx -> fill!(circulation(sam, wing_idx), 0.0), eachindex(sam.aero))
-    end
     for (wing_idx, mode) in enumerate(sam.aero)
         sync_aero_density!(mode, sam, wing_idx)
     end
