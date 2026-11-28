@@ -30,7 +30,6 @@ function station_check_model(npoints, type, dynamics)
                               model=StationModel(; type=string(type), moment_frac=0.25))
     wing = KiteGeometry.Wing(; name=:wing, pos_ENU=zeros(3), body=:wing,
         model=WingModel(; aero_mode="AeroNone", dynamics_type=string(dynamics),
-                        stations=[:g],
                         origin_idx=dynamics == PARTICLE_DYNAMICS ? :p1 : nothing))
     body = Body(; name=:wing, pos_ENU=zeros(3), extra_mass=1.0,
                 extra_inertia_KA=Matrix(Diagonal(ones(3))),

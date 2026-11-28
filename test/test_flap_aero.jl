@@ -74,14 +74,16 @@ function struct_yaml(tube_block; point_flap=false)
     mid_row = point_flap ?
         "    - [mid_center, [0.0,  0.0, 2.65], BODY_STATIC, main_wing, " *
         "main_transform, le_body, 0.1, 0.0, 0.0]\n" : ""
-    station_block = point_flap ?
-        "  headers: [name, wing, type, points, flap_points, flap_axis]\n" *
-        "  data:\n    - [flap, main_wing, KINEMATIC, [le_left, te_left, le_center, " *
-        "te_center, le_right, te_right], [le_center, mid_center, te_center], " *
-        "[0.0, 1.0, 0.0]]" :
-        "  headers: [name, wing, type, points, flap_bodies, flap_axis]\n" *
-        "  data:\n    - [flap, main_wing, KINEMATIC, [le_left, te_left, le_center, " *
-        "te_center, le_right, te_right], [le_body, te_body], [0.0, 1.0, 0.0]]"
+    flap_header, flap_value = point_flap ?
+        ("flap_points", "[le_center, mid_center, te_center]") :
+        ("flap_bodies", "[le_body, te_body]")
+    station_block =
+        "  headers: [name, wing, type, points, $(flap_header), flap_axis]\n" *
+        "  data:\n" *
+        "    - [left, main_wing, KINEMATIC, [le_left, te_left], nothing, nothing]\n" *
+        "    - [center, main_wing, KINEMATIC, [le_center, te_center], " *
+        "$(flap_value), [0.0, 1.0, 0.0]]\n" *
+        "    - [right, main_wing, KINEMATIC, [le_right, te_right], nothing, nothing]"
     """
 variables:
   dyneema:
@@ -165,7 +167,7 @@ function build_flap_model(data_path, tube_block; point_flap=false, kwargs...)
     return SymbolicAWEModel(set, sys; transforms, aero, kwargs..., vsm_set), sys
 end
 
-flap_angle(sam) = station_deltas(sam)[item_index(sam, :spanwise_stations, :flap)]
+flap_angle(sam) = station_deltas(sam)[item_index(sam, :spanwise_stations, :center)]
 
 @testset "point flap geometry" begin
     tmpdir = mktempdir()
@@ -181,7 +183,7 @@ flap_angle(sam) = station_deltas(sam)[item_index(sam, :spanwise_stations, :flap)
     sys.points[:mid_center].pos_ENU = collect(sys.points[:mid_center].pos_ENU) .+
         initial_rotation(sys.wings[:main_wing]) * [0.0, 0.0, 0.05]
     sam = SymbolicAWEModel(nothing, sys; transforms)
-    station = item_index(sam, :spanwise_stations, :flap)
+    station = item_index(sam, :spanwise_stations, :center)
     frame = Matrix{Float64}(LinearAlgebra.I, 3, 3)
     fore = [0.0, 0.0, 0.0]
     hinge = [0.5, 0.0, 0.0]
@@ -215,7 +217,7 @@ end
             sam, sys = build_flap_model(data_path, tube_block)
             mode = sam.aero[1]
             @test mode isa AeroPressure
-            @test has_flap(sys.spanwise_stations[:flap])
+            @test has_flap(sys.spanwise_stations[:center])
             @test any(!=(0), mode.panel_station)
 
             test_init!(sam; prn=false)
@@ -252,7 +254,7 @@ end
     write_delta_swept_fixture(data_path)
     sam, sys = build_flap_model(data_path, ELASTIC_TUBE;
                                 point_flap=true, backend=KernelBackend())
-    station = sys.spanwise_stations[:flap]
+    station = sys.spanwise_stations[:center]
     @test has_point_flap(station)
     @test isnothing(station.flap_bodies)
     @test any(!=(0), sam.aero[1].panel_station)
