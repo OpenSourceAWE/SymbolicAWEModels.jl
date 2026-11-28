@@ -961,21 +961,21 @@ A free point mass: integrates `pos`/`vel` under the force gathered from its inci
 segments, its own drag, gravity and world-frame damping, through the shared
 [`point_acceleration`](@ref). Its translational mass is `extra_mass` plus the
 incident segments' half-masses (`mass_in`). `tether_damped` adds the body-frame
-damping against the [`tether_frame`](@ref) of the tether ends wired to its
-`anchor_pos`/`anchor_vel`/`free_pos`/`free_vel` inputs.
+damping of an inner point of a tether with no kite, against the
+[`small_earth_frame`](@ref) about the tether's anchor through its free end, wired to
+its `anchor_pos`/`free_pos`/`free_vel` inputs.
 """
 function Particle(s, params, idx; name, tether_damped = false)
     io = point_variables()
     ends = @variables begin
         anchor_pos(t)[1:3], [input = true]
-        anchor_vel(t)[1:3], [input = true]
         free_pos(t)[1:3], [input = true]
         free_vel(t)[1:3], [input = true]
     end
     pars = point_particle_params(params, idx)
     body_damping = tether_damped ? body_frame_damp_accel(io.vel,
-        params.points[idx].body_frame_damping, I, tether_frame(collect.(ends)...),
-        io.pos) : zeros(3)
+        params.points[idx].body_frame_damping, I,
+        small_earth_frame(collect.(ends)..., nothing, nothing), io.pos) : zeros(3)
     eqs = [dynamic_point_dynamics(s, io.pos, io.vel, io.force_in,
                                   pars.extra_mass + io.mass_in, pars, io.net_force;
                                   body_damping);
@@ -2577,8 +2577,10 @@ tether's base point `base_w` [m]: `z` along `r = kite_pos − base_w`, `y` the k
 span axis `kite_span` made orthogonal to `z`, and `x = y × z`. Returns its position
 `pos` [m] and velocity `vel` [m/s] at the kite, its rotation `spin` [rad/s], which
 includes the heading rate the kite's world spin `kite_spin` [rad/s] gives about `z`,
-and its radial `stretch = ṙ/|r|` [1/s]. `base_w = nothing`, for a kite no transform
-moves, gives a frame that moves with the kite and neither turns nor stretches.
+and its radial `stretch = ṙ/|r|` [1/s]. `kite_span = kite_spin = nothing`, for the
+free end of a tether with no kite, drops the heading turn. `base_w = nothing`, for a
+kite no transform moves, gives a frame that moves with the kite and neither turns
+nor stretches.
 """
 function small_earth_frame(base_w, kite_pos, kite_vel, kite_span, kite_spin)
     pos, vel = collect(kite_pos), collect(kite_vel)
@@ -2586,30 +2588,15 @@ function small_earth_frame(base_w, kite_pos, kite_vel, kite_span, kite_spin)
     radius = pos .- collect(base_w)
     radius_sq = radius ⋅ radius
     stretch = (radius ⋅ vel) / radius_sq
+    turn = (radius × vel) ./ radius_sq
+    isnothing(kite_spin) && return (; pos, vel, spin = turn, stretch)
     z = radius ./ sqrt(radius_sq)
     z_rate = (vel .- stretch .* radius) ./ sqrt(radius_sq)
     span, spin = collect(kite_span), collect(kite_spin)
     span_z = span ⋅ z
     heading_rate = (spin ⋅ z - span_z * (spin ⋅ span - (span × z) ⋅ z_rate)) /
         (1 - span_z^2)
-    return (; pos, vel, spin = (radius × vel) ./ radius_sq .+ heading_rate .* z,
-            stretch)
-end
-
-"""
-    tether_frame(anchor_pos, anchor_vel, free_pos, free_vel)
-
-The frame that carries the straight line from a tether's anchor to its free end [m]:
-it sits at `anchor_pos`, moves at `anchor_vel` [m/s], turns at `spin = r × v / |r|²`
-[rad/s] and stretches at `stretch = r ⋅ v / |r|²` [1/s], with `r` and `v` the free
-end's position and velocity relative to the anchor.
-"""
-function tether_frame(anchor_pos, anchor_vel, free_pos, free_vel)
-    radius = collect(free_pos) .- collect(anchor_pos)
-    vel = collect(free_vel) .- collect(anchor_vel)
-    radius_sq = radius ⋅ radius
-    return (; pos = collect(anchor_pos), vel = collect(anchor_vel),
-            spin = (radius × vel) ./ radius_sq, stretch = (radius ⋅ vel) / radius_sq)
+    return (; pos, vel, spin = turn .+ heading_rate .* z, stretch)
 end
 
 """
@@ -2624,8 +2611,8 @@ damping_base_position(base, position_of) =
 """
     frame_velocity(frame, pos)
 
-The velocity [m/s] at `pos` [m] of a point fixed in the [`small_earth_frame`](@ref) or
-[`tether_frame`](@ref) `frame`, which stretches radially with the tether:
+The velocity [m/s] at `pos` [m] of a point fixed in the [`small_earth_frame`](@ref)
+`frame`, which stretches radially with the tether:
 `vel + spin × d + stretch · d` with `d = pos − frame.pos`.
 """
 function frame_velocity(frame, pos)
@@ -2646,8 +2633,9 @@ body_frame_damp_accel(vel, body_damp, orientation, frame, pos) =
 """
     WingNodePoint(s, params, idx; name, based=true)
 
-A free particle tied to a wing: the shared [`Particle`](@ref) motion plus the
-body-frame damping `point_eqs!` adds for a point that damps against its wing's
+A free particle tied to a wing, a node of it or an inner point of the tether flying
+it: the shared [`Particle`](@ref) motion plus the body-frame damping `point_eqs!`
+adds for a point that damps against its wing's
 [`small_earth_frame`](@ref) rather than the world, which reads the
 `wing_frame`/`wing_com`/`wing_velocity`/`wing_spin` the wing's body supplies and the
 `base_pos` of its tether, dropped with `based = false` where no transform moves the

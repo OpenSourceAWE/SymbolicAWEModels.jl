@@ -9,7 +9,7 @@
 
 const PARTICLE_INPUTS = [:force_in, :mass_in, :drag_in]
 const PARTICLE_OUTPUTS = [:pos, :vel]
-const TETHER_NODE_INPUTS = [PARTICLE_INPUTS; :anchor_pos; :anchor_vel; :free_pos; :free_vel]
+const TETHER_NODE_INPUTS = [PARTICLE_INPUTS; :anchor_pos; :free_pos; :free_vel]
 const PULLEY_POINT_INPUTS = [PARTICLE_INPUTS; :tension_in; :line_in]
 const PULLEY_POINT_OUTPUTS = [:pos, :vel, :pulley_len_out, :pulley_vel_out]
 const WINCH_INPUTS = [PARTICLE_INPUTS; :tension_in]
@@ -68,7 +68,7 @@ const STATION_INPUTS = [:aero_moment_in, :node_moment_in, :node_force_in,
     PointRole(kind, pulley_idx, segment_idx, winch_idx, body_idx, element_idx)
 
 How one point is realised: `kind` is `:particle`, `:tether_node` (a particle damped
-against its tether's frame), `:anchor`, `:pulley`, `:winch`, `:wing_node`, `:ride` or
+against the frame of a tether with no kite), `:anchor`, `:pulley`, `:winch`, `:wing_node`, `:ride` or
 `:hermite`. A `:pulley` point carries the pulley it splits and one of that pulley's
 segments (whose material gives the rope mass); a `:winch` point carries its winch; a
 `:ride` point carries the body it is anchored to.
@@ -114,9 +114,10 @@ function classify_points(sys_struct)
         point.type in (STATIC, DYNAMIC) || error(
             "KernelBackend: point $(point.name) has type $(point.type); only " *
             "STATIC, DYNAMIC and BODY_STATIC are supported so far.")
-        wing = point.wing_idx
+        tether = point.type == STATIC ? nothing : tether_damping(sys_struct, i)
+        wing = isnothing(tether) ? point.wing_idx : tether.kite
         kind = point.type == STATIC ? :anchor : wing != 0 ? :wing_node :
-            isnothing(damped_tether_ends(sys_struct, i)) ? :particle : :tether_node
+            isnothing(tether) ? :particle : :tether_node
         roles[i] = PointRole(kind, 0, 0, 0, wing, 0)
     end
     for pulley in sys_struct.pulleys
@@ -750,14 +751,17 @@ end
 """
     wire_tether_ends!(builder, sys_struct, idx, point_instances)
 
-Wire the position and velocity of the [`damped_tether_ends`](@ref) of point `idx` into
-its `anchor_pos`/`anchor_vel`/`free_pos`/`free_vel` inputs.
+Wire the anchor position and the free end's position and velocity of the tether
+whose inner point `idx` damps with no kite ([`tether_damping`](@ref)) into its
+`anchor_pos`/`free_pos`/`free_vel` inputs.
 """
 function wire_tether_ends!(builder, sys_struct, idx, point_instances)
-    anchor, free = damped_tether_ends(sys_struct, idx)
-    for (end_idx, prefix) in ((anchor, :anchor), (free, :free)), field in (:pos, :vel)
-        connect!(builder, point_instances[end_idx], field, point_instances[idx],
-                 Symbol(prefix, :_, field))
+    tether = tether_damping(sys_struct, idx)
+    connect!(builder, point_instances[tether.anchor], :pos, point_instances[idx],
+             :anchor_pos)
+    for field in (:pos, :vel)
+        connect!(builder, point_instances[tether.free], field, point_instances[idx],
+                 Symbol(:free_, field))
     end
     return nothing
 end

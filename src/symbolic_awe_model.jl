@@ -628,7 +628,7 @@ end
 
 The filename of the serialized model: the SymbolicAWEModels and Julia versions, the
 physical model, the wing and dynamics types, the component counts, the number of
-tether points damped against their tether's frame, and the `sparse`,
+damped tether points ([`tether_damping`](@ref)), and the `sparse`,
 `analytic_jacobian` and `backend` choices.
 """
 function get_model_name(set::Settings, sys_struct::SystemState; precompile=false,
@@ -672,7 +672,7 @@ function get_model_name(set::Settings, sys_struct::SystemState; precompile=false
     n_winches = length(sys_struct.winches)
     n_bodies = length(sys_struct.bodies)
     body_tag = n_bodies > 0 ? "_$(n_bodies)bdy" : ""
-    n_damped = count(idx -> !isnothing(damped_tether_ends(sys_struct, idx)),
+    n_damped = count(idx -> !isnothing(tether_damping(sys_struct, idx)),
                      eachindex(sys_struct.points))
     damped_tag = n_damped > 0 ? "_$(n_damped)tdmp" : ""
     sparse_tag = sparse ? "_sparse" : ""

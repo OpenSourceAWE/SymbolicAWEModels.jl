@@ -298,12 +298,15 @@ function pulley_point_index(sys_struct, pulley)
 end
 
 """
-    damped_tether_ends(sys_struct, point_idx) -> Union{Tuple{Int, Int}, Nothing}
+    tether_damping(sys_struct, point_idx) -> Union{NamedTuple, Nothing}
 
-The anchor and free end of the tether whose inner point `point_idx` is a free particle
-with a non-zero `body_frame_damping`; `nothing` otherwise.
+How inner point `point_idx` of a tether damps when it is a free particle with a
+non-zero `body_frame_damping`: against the [`small_earth_frame`](@ref) of the `kite`
+whose transform is based at the tether's world-fixed `anchor`, or with `kite = 0`
+against that frame through the tether's `free` end with no heading turn. `nothing`
+for any other point.
 """
-function damped_tether_ends(sys_struct, point_idx)
+function tether_damping(sys_struct, point_idx)
     point = sys_struct.points[point_idx]
     free_particle = point.type == DYNAMIC && point.wing_idx == 0 &&
         point.body_idx == 0 && point.tube_idx == 0 &&
@@ -319,12 +322,13 @@ function damped_tether_ends(sys_struct, point_idx)
 end
 
 """
-    tether_damping_ends(sys_struct, tether) -> Tuple{Int, Int}
+    tether_damping_ends(sys_struct, tether) -> NamedTuple
 
-The anchor and free end of a tether whose inner points damp against its
-[`tether_frame`](@ref): erroring unless exactly one end is world-fixed
-([`world_fixed_points`](@ref)) and the free end is no rigid wing's node, whose own
-velocity the monolith does not carry.
+The `anchor`, `free` end and `kite` (0 for none) of a tether whose inner points
+damp ([`tether_damping`](@ref)): erroring unless exactly one end is world-fixed
+([`world_fixed_points`](@ref)), unless at most one kite's transform is based at that
+end, and where a free end with no kite is a rigid wing's node, whose own velocity the
+monolith does not carry.
 """
 function tether_damping_ends(sys_struct, tether)
     fixed = world_fixed_points(sys_struct.points, sys_struct.winches, sys_struct.bodies,
@@ -332,10 +336,15 @@ function tether_damping_ends(sys_struct, tether)
     anchor, free = tether_anchor_free(tether, fixed)
     isnothing(anchor) && error("Tether $(tether.name): body-frame damping of its " *
         "points needs exactly one end on a winch or a world-fixed point.")
-    rigid_wing_node(sys_struct, sys_struct.points[free]) && error("Tether " *
-        "$(tether.name): body-frame damping of its points needs a free end that is " *
-        "not a rigid wing's node.")
-    return anchor, free
+    kites = [wing.idx for wing in sys_struct.wings
+             if transform_base(sys_struct.transforms, wing.idx) == anchor]
+    length(kites) > 1 && error("Tether $(tether.name): body-frame damping of its " *
+        "points needs at most one kite based at its anchor; found $(length(kites)).")
+    kite = isempty(kites) ? 0 : only(kites)
+    kite == 0 && rigid_wing_node(sys_struct, sys_struct.points[free]) && error(
+        "Tether $(tether.name): body-frame damping of its points needs a kite based " *
+        "at its anchor or a free end that is not a rigid wing's node.")
+    return (; anchor, free, kite)
 end
 
 """

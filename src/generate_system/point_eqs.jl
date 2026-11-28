@@ -25,20 +25,22 @@ end
     point_frame_damping(state, point, pos, vel; R_b_to_w, body_com_w, body_com_vel,
                         body_R_b_to_w, body_ω_b)
 
-The axes and frame a DYNAMIC point's body-frame damping acts on: a wing node's wing
-axes and [`flight_frame`](@ref), a damped tether point's world axes and
-[`tether_frame`](@ref) ([`damped_tether_ends`](@ref)); `nothing` for any other point.
+The axes and frame a DYNAMIC point's body-frame damping acts on: the axes and
+[`flight_frame`](@ref) of the wing it is a node of or whose tether it is an inner
+point of, or for a tether with no kite the world axes and the [`small_earth_frame`](@ref)
+through the tether's free end ([`tether_damping`](@ref)); `nothing` for any other
+point.
 """
 function point_frame_damping(state, point, pos, vel; R_b_to_w, body_com_w, body_com_vel,
                              body_R_b_to_w, body_ω_b)
-    point.wing_idx > 0 && return (; axes = collect(R_b_to_w[:, :, point.wing_idx]),
-        frame = flight_frame(state, point.wing_idx, pos; body_com_w, body_com_vel,
-                             body_R_b_to_w, body_ω_b))
-    ends = damped_tether_ends(state, point.idx)
-    isnothing(ends) && return nothing
-    anchor, free = ends
-    return (; axes = I, frame = tether_frame(pos[:, anchor], vel[:, anchor],
-                                             pos[:, free], vel[:, free]))
+    tether = point.wing_idx > 0 ? nothing : tether_damping(state, point.idx)
+    kite = point.wing_idx > 0 ? point.wing_idx : isnothing(tether) ? 0 : tether.kite
+    kite > 0 && return (; axes = collect(R_b_to_w[:, :, kite]),
+        frame = flight_frame(state, kite, pos; body_com_w, body_com_vel, body_R_b_to_w,
+                             body_ω_b))
+    isnothing(tether) && return nothing
+    return (; axes = I, frame = small_earth_frame(pos[:, tether.anchor],
+        pos[:, tether.free], vel[:, tether.free], nothing, nothing))
 end
 
 """

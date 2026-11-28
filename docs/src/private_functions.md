@@ -599,7 +599,7 @@ SymbolicAWEModels.fit_body_frames!
 SymbolicAWEModels.transform_base_point
 SymbolicAWEModels.transform_base
 SymbolicAWEModels.damping_base
-SymbolicAWEModels.damped_tether_ends
+SymbolicAWEModels.tether_damping
 SymbolicAWEModels.tether_damping_ends
 SymbolicAWEModels.world_fixed_points
 ```

@@ -1029,7 +1029,7 @@ points and segments by `expand_auto_tethers!`.
 - `compression_damping_frac::Float64=1.0`: Fraction of `unit_damping`
   still acting under compression (0-1). See [`Segment`](@ref).
 - `body_frame_damping=nothing`: Body-frame damping of the generated points
-  against the tether's frame [1/s]. See [`tether_frame`](@ref).
+  [1/s]. See [`tether_damping`](@ref).
 - `tether_force=nothing`: Target initial spring force [N], default 0.
 - `stretch_frac=nothing`: Initial `len/stretched` fraction. Mutually
   exclusive with `tether_force`.
