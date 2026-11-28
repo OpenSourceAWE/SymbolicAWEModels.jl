@@ -168,9 +168,8 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         @test carriers[2][2] ≈ frac
 
         # An anchored node hands everything to its body, a free node keeps it.
-        anchored_carriers = apparent_mass_carriers(beam_sam, point_idx(:anchored))
-        @test anchored_carriers[1][1] == (:bodies, body_idx(:node_b))
-        @test anchored_carriers[1][2] == 1.0
+        @test apparent_mass_carriers(beam_sam, point_idx(:anchored)) ==
+            [((:bodies, body_idx(:node_b)), 1.0)]
         free_carriers = apparent_mass_carriers(beam_sam, point_idx(:free))
         @test free_carriers == [((:points, point_idx(:free)), 1.0)]
     end

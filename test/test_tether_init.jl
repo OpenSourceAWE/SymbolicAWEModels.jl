@@ -489,6 +489,7 @@ winches:
         @test_throws ErrorException place!(sys)
 
         # force and frac both given: placing refuses the tether
+        tether.init_stretch_frac = 0.9
         tether.init_tether_force = 0.1 * k
         @test_throws ErrorException place!(sys)
 

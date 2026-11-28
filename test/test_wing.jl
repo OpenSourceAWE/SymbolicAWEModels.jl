@@ -272,18 +272,27 @@ end
             # ========================================================
             # Test 6: fix_sphere → radial motion only
             # ========================================================
-            @testset "fix_sphere" begin
+            @testset "fix_sphere, $(authored ? "authored" : "set on the run")" for
+                    authored in (false, true)
                 reset_state!(sam, set)
                 set.v_wind = 0.0
-                test_init!(sam; prn=false)
-                for (i, point) in enumerate(sam.definition.points)
-                    if point_type(point) == SymbolicAWEModels.DYNAMIC
+                rigid = expected_dynamics_type == SymbolicAWEModels.RIGID_DYNAMICS
+                dynamic = [i for (i, point) in enumerate(sam.definition.points)
+                           if point_type(point) == SymbolicAWEModels.DYNAMIC]
+                if authored
+                    foreach(i -> sam.definition.points[i].fix_sphere = true, dynamic)
+                    wing_row = sam.definition.bodies[sam.definition.wings[1].body]
+                    rigid && (wing_row.fix_sphere = true)
+                    test_init!(sam; prn=false)
+                else
+                    test_init!(sam; prn=false)
+                    for i in dynamic
                         set_run_value!(sam, :points, i, :fix_sphere, true)
                     end
+                    rigid && set_run_value!(sam, :wings, 1, :fix_sphere, true)
                 end
-                if expected_dynamics_type == SymbolicAWEModels.RIGID_DYNAMICS
-                    set_run_value!(sam, :wings, 1, :fix_sphere, true)
-                end
+                @test all(i -> run_value(sam, :points, i, :fix_sphere) == true, dynamic)
+                @test !rigid || run_value(sam, :wings, 1, :fix_sphere) == true
 
                 # RIGID_DYNAMICS: fix_sphere constrains com_w
                 # (not kcu, which shifts with rotation).
@@ -321,15 +330,22 @@ end
             # ========================================================
             # Test 7: fix_static → DYNAMIC points frozen
             # ========================================================
-            @testset "fix_static" begin
+            @testset "fix_static, $(authored ? "authored" : "set on the run")" for
+                    authored in (false, true)
                 reset_state!(sam, set)
                 set.v_wind = 0.0
-                test_init!(sam; prn=false)
-                for (i, point) in enumerate(sam.definition.points)
-                    if point_type(point) == SymbolicAWEModels.DYNAMIC
+                dynamic = [i for (i, point) in enumerate(sam.definition.points)
+                           if point_type(point) == SymbolicAWEModels.DYNAMIC]
+                if authored
+                    foreach(i -> sam.definition.points[i].fix_static = true, dynamic)
+                    test_init!(sam; prn=false)
+                else
+                    test_init!(sam; prn=false)
+                    for i in dynamic
                         set_run_value!(sam, :points, i, :fix_static, true)
                     end
                 end
+                @test all(i -> run_value(sam, :points, i, :fix_static) == true, dynamic)
 
                 # RIGID_DYNAMICS: kcu rides the wing body (BODY_STATIC),
                 # not a DYNAMIC point, so fix_static has no effect on it.

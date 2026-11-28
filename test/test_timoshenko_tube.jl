@@ -156,6 +156,19 @@ end
         load_tip!(:ext_moment_b, zeros(3))
     end
 
+    @testset "Axial load authored on the tip's row before init!" begin
+        load = 20.0
+        sys.bodies[:nodeB].ext_force_w = [load, 0.0, 0.0]
+        sys.bodies[:nodeB].ext_moment_b = zeros(3)
+        test_init!(sam; prn=false)
+        @test tip(:ext_force_w) == [load, 0.0, 0.0]
+        settle!(sam, :nodeB)
+        @test tip(:pos_w)[1] - beam_length ≈ load * beam_length / EA rtol=1e-4
+        @test abs(tip(:pos_w)[3]) < 1e-6
+        sys.bodies[:nodeB].ext_force_w = nothing
+        sys.bodies[:nodeB].ext_moment_b = nothing
+    end
+
     # Nonlinear rigidities: each callable returns the effective rigidity at the
     # current strain/curvature (the inflated-tube/Breukels convention). Softening
     # laws EA(ε)=EA0-aε, EIy(κ)=EI0-bκ make the equilibrium self-consistent, which
