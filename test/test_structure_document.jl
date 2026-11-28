@@ -99,6 +99,98 @@ function pretensioned_tether(set; winches=Winch[])
                              materials, tethers, winches)
 end
 
+"""
+    every_model_column(set, vsm_set) -> Vector{SystemDefinition}
+
+The 2-plate kite, a winched tether and the bodies and tubes system, with every column of
+each model SymbolicAWEModels declares filled off its default in some row.
+"""
+function every_model_column(set, vsm_set)
+    kite, _ = two_plate_kite(set, vsm_set)
+    point = kite.points[1]
+    point.body_frame_damping = [1.0, 2.0, 3.0]
+    point.world_frame_damping = 0.5
+    point.area = 0.2
+    point.drag_coeff = 0.9
+    point.fix_sphere = true
+    point.fix_static = false
+    point.anchor_b = [0.1, 0.2, 0.3]
+    point.apparent_mass = 0.05
+    point.wing_idx = 1
+    segment = kite.segments[1]
+    segment.unit_damping = 12.0
+    segment.damping_per_stiffness = 0.003
+    segment.compression_frac = 0.2
+    segment.compression_damping_frac = 0.5
+    station = kite.spanwise_stations[1]
+    station.type = "STATIC"
+    station.moment_frac = 0.3
+    station.damping = 50.0
+    station.stiffness = 20.0
+    station.bodies = [1]
+    station.flap_bodies = [1, 1]
+    station.flap_points = [1, 2, 3]
+    station.flap_axis = [0.0, 1.0, 0.0]
+    station.chord = [1.0, 0.0, 0.0]
+    station.y_airf = [0.0, 1.0, 0.0]
+    station.area = 0.5
+    station.twist = 0.1
+    station.flap_chord_refs = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    wing = kite.wings[1]
+    wing.model = WingModel(; (column => getfield(wing.model, column)
+                              for column in fieldnames(WingModel))...,
+        aero_mode="AeroDirect", angular_damping=[1.0, 150.0, 2.0], aero_scale_chord=0.9,
+        aero_z_offset=0.1, principal_frame_method="Y_ROTATION", pos_cad=[0.0, 0.0, 1.0],
+        com=[0.0, 0.0, 0.5], unit_inertia=[[1.0, 0.0, 0.0], [0.0, 2.0, 0.0],
+                                           [0.0, 0.0, 3.0]],
+        drag_corr=0.95, group_points_moment=true)
+    pulley = kite.pulleys[1]
+    pulley.type = "STATIC"
+    pulley.efficiency = 0.9
+    pulley.damping = 3.0
+    pulley.brake = true
+    pulley.friction_epsilon = 0.2
+    body = kite.bodies[1]
+    body.wing = 1
+    body.angular_damping = [1.0, 2.0, 3.0]
+    body.world_frame_damping = 0.1
+    body.body_frame_damping = 0.2
+    body.fix_sphere = true
+    body.fix_static = false
+    body.ext_force_w = [1.0, 2.0, 3.0]
+    body.ext_force_b = [4.0, 5.0, 6.0]
+    body.ext_moment_b = [7.0, 8.0, 9.0]
+    body.principal_frame_method = "EIGEN_DECOMP"
+    body.apparent_mass = 0.3
+    body.com_offset_b = [0.01, 0.0, 0.0]
+    winch_model = WinchModel(; init_vel=1.5, brake=1.0, speed_controlled=true,
+        friction_epsilon=3.0, coulomb_friction=10.0, viscous_coefficient=0.5,
+        inertia_total=0.2,
+        dynamics=CascadedLengthWinch(; v_max=2.0, position_gain=3.0, velocity_gain=4.0,
+                                     friction_epsilon=3.0))
+    tether = pretensioned_tether(set; winches=[Winch(; name=:reel, tethers=[:line],
+                                                     winch_point=:ground,
+                                                     model=winch_model)])
+    tubes = bodies_and_tubes(set)
+    tubes.tubes[:beam].model.anchor_a = [0.05, 0.0, 0.0]
+    tubes.tubes[:beam].model.anchor_b = [-0.05, 0.0, 0.0]
+    return [kite, tether, tubes]
+end
+
+"""The model types SymbolicAWEModels registers for the rows of each block."""
+const SAM_MODELS = (points=(PointModel,), segments=(SegmentSpring,),
+                    spanwise_stations=(StationModel,), wings=(WingModel,),
+                    pulleys=(PulleyModel,), bodies=(BodyModel,), winches=(WinchModel,),
+                    tubes=(TimoshenkoTubeModel, ElasticTubeModel))
+
+"""Whether the model cell `read` is the cell `written` read back: a winch's dynamics of the
+same type and fields, numbers equal to rounding, anything else equal."""
+same_cell(read, written) = isequal(read, written)
+same_cell(read::AbstractWinchModel, written::AbstractWinchModel) =
+    typeof(read) == typeof(written) &&
+    all(isequal(getfield(read, field), getfield(written, field))
+        for field in fieldnames(typeof(written)))
+
 """World position of the centre of mass of body `body_idx` of `sam`, in its initial pose."""
 com_w(sam, body_idx) = SymbolicAWEModels.origin_ENU(sam, body_idx) .+
     SymbolicAWEModels.initial_rotation(sam.definition.bodies[body_idx]) *
@@ -166,13 +258,16 @@ end
     end
 
     @testset "a document holds the initial pose, not where a run moved the system" begin
-        sys, _ = two_plate_kite(set, vsm_set)
-        sam = SymbolicAWEModel(nothing, sys)
-        set_run_value!(sam, :points, :kcu, :pos_w,
-                       run_value(sam, :points, :kcu, :pos_w) + [1.0, 0.0, 0.0])
+        sys, transforms = two_plate_kite(set, vsm_set)
+        sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
+        document = structure_document(sys)
+        init!(sam; prn=false)
+        for _ in 1:3
+            next_step!(sam)
+        end
         kcu = cells(structure_document(sys), "points", "pos_ENU")["kcu"]
-        @test kcu ≈ sys.points[:kcu].pos_ENU
         @test !(kcu ≈ run_value(sam, :points, :kcu, :pos_w))
+        @test structure_document(sys) == document
     end
 
     @testset "a point names its body, and carries its own mass and drag" begin
@@ -290,6 +385,57 @@ end
         @test topology["metadata"]["connectivity_sha"] ==
               golden["metadata"]["connectivity_sha"]
         @test length(run_log.syslog) == 3
+    end
+
+    @testset "every declared model column round-trips through $extension" for
+            extension in (".yml", ".json")
+        filled, mismatches = Set{Tuple{Symbol, Symbol}}(), []
+        for sys in every_model_column(set, vsm_set)
+            text = extension == ".json" ? to_json(sys) : to_yaml(sys)
+            reread = extension == ".json" ? from_json(text) : from_yaml(text)
+            for block in keys(SAM_MODELS)
+                for (row, reread_row) in zip(getproperty(sys, block),
+                                             getproperty(reread, block))
+                    M = typeof(row.model)
+                    typeof(reread_row.model) == M ||
+                        push!(mismatches, (block, row.name, :model, M))
+                    for column in KiteGeometry.model_columns(M)
+                        written = getfield(row.model, column)
+                        isnothing(written) ||
+                            push!(filled, (Symbol(Base.typename(M).wrapper), column))
+                        same_cell(getfield(reread_row.model, column), written) ||
+                            push!(mismatches, (block, row.name, column, written))
+                    end
+                end
+            end
+        end
+        @test isempty(mismatches)
+        declared = Set((Symbol(M), column) for models in SAM_MODELS for M in models
+                       for column in KiteGeometry.model_columns(M))
+        @test isempty(setdiff(declared, filled))
+        @test (:WinchModel, :dynamics) in declared
+    end
+
+    @testset "a material holding a Julia callable is refused by both writers" begin
+        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+        points = Point[Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
+                       Point(; name=:hang, pos_ENU=[0.0, 0.0, -1.0], extra_mass=1.0)]
+        segments = Segment[KiteGeometry.line_segment(:spring, (:ground, :hang), set,
+            materials; rest_length=1.0, diameter=0.001,
+            unit_stiffness=strain -> 3000.0 * strain, density=0.0,
+            model=SegmentSpring(; unit_damping=1.0))]
+        sys = system_definition("structure_document_callable", set; points, segments,
+                                materials)
+        @test !(only(sys.materials).parameters["unit_stiffness"] isa Real)
+        for writer in (to_yaml, to_json)
+            refusal = @test_throws ArgumentError writer(sys)
+            @test occursin("materials row", sprint(showerror, refusal.value))
+            @test occursin("cannot write", sprint(showerror, refusal.value))
+        end
+    end
+
+    @testset "a wing's unit_inertia holds what a document writes, not a Matrix" begin
+        @test_throws MethodError WingModel(; unit_inertia=Matrix(1.0I, 3, 3))
     end
 
     @testset "a document whose connectivity_sha does not describe it is refused" begin

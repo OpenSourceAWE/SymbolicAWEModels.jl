@@ -646,12 +646,14 @@ winches:
     - "winch_point"
     - "gear_ratio"
     - "drum_radius"
+    - "dynamics"
   units:
     - "-"
     - "-"
     - "-"
     - "-"
     - "m"
+    - "-"
   data:
     -
       - "main_winch"
@@ -660,6 +662,8 @@ winches:
       - "ground"
       - 1.0
       - 0.11
+      - model: "TorqueWinch"
+        friction_epsilon: 6.0
 wings:
   headers:
     - "name"

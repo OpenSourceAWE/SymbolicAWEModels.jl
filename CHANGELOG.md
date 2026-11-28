@@ -15,6 +15,7 @@
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
 - Runs that reposition, such as `sim_reposition!`, give different results.
+- A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor; it read back a default `TorqueWinch`.
 - A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
 - Two models built on one definition and one settings object no longer change each other or what they were built from: each holds transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
 
@@ -110,6 +111,7 @@
 - BREAKING: `position_slots` has no `wings` group; a wing's pose is logged at its body's slot and frame `b` (was a wing slot and frame `w`, bodies after the wings); a log written before reads back wrong.
 - BREAKING: A wing's twist offset is taken at the middle of its span: with an odd number of stations, from its middle station, where it averaged that station with the one before.
 - `examples/kps4_comparison.jl` is gone, and nothing in the repository uses KitePodModels.
+- BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a `Matrix`, which a structure document cannot write, is refused.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 

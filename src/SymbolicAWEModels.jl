@@ -44,6 +44,7 @@ using AtmosphericModels
 using KiteUtils
 using VortexStepMethod
 using DataInterpolations: CubicSpline, LinearInterpolation
+using OrderedCollections: OrderedDict
 using ForwardDiff
 
 # ===== Imports (for extending functions) ===== #

@@ -126,8 +126,9 @@ $(TYPEDFIELDS)
     pos_cad::Union{Nothing, Vector{Float64}} = nothing
     "Centre of the wing's own mass in the authoring frame [m]."
     com::Union{Nothing, Vector{Float64}} = nothing
-    "Inertia per unit mass [m²], a 3×3 matrix or `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]`."
-    unit_inertia::Any = nothing
+    "Inertia per unit mass [m²], `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of
+    the 3×3 matrix."
+    unit_inertia::Union{Nothing, AbstractVector} = nothing
     "Drag correction of a flat-plate wing."
     drag_corr::Union{Nothing, Float64} = nothing
     "The stations the wing lists, by name or index."
@@ -186,18 +187,33 @@ $(TYPEDFIELDS)
     viscous_coefficient::Union{Nothing, Float64} = nothing
     "Total rotational inertia [kg·m²]."
     inertia_total::Union{Nothing, Float64} = nothing
-    "Motor dynamics, a [`TorqueWinch`](@ref) by default."
+    "Motor dynamics, a [`TorqueWinch`](@ref) by default; a document holds it as a table
+    of its type's name under `model` and its fields."
     dynamics::W = torque_winch(friction_epsilon)
 end
 
-WinchModel(init_vel, brake, speed_controlled, friction_epsilon, coulomb_friction,
-           viscous_coefficient, inertia_total) =
-    WinchModel(; init_vel, brake, speed_controlled, friction_epsilon, coulomb_friction,
-               viscous_coefficient, inertia_total)
+"""
+    WinchModel(init_vel, brake, speed_controlled, friction_epsilon, coulomb_friction,
+               viscous_coefficient, inertia_total, dynamics)
+
+The model of a winch row whose `dynamics` cell is `nothing` or the table a document holds,
+its dynamics [`winch_dynamics`](@ref).
+"""
+function WinchModel(init_vel::Union{Nothing, Float64}, brake::Union{Nothing, Float64},
+                    speed_controlled::Union{Nothing, Bool},
+                    friction_epsilon::Union{Nothing, Float64},
+                    coulomb_friction::Union{Nothing, Float64},
+                    viscous_coefficient::Union{Nothing, Float64},
+                    inertia_total::Union{Nothing, Float64},
+                    dynamics::Union{Nothing, AbstractDict})
+    return WinchModel(init_vel, brake, speed_controlled, friction_epsilon, coulomb_friction,
+                      viscous_coefficient, inertia_total,
+                      winch_dynamics(dynamics, friction_epsilon))
+end
 
 KiteGeometry.model_columns(::Type{<:WinchModel}) =
     (:init_vel, :brake, :speed_controlled, :friction_epsilon, :coulomb_friction,
-     :viscous_coefficient, :inertia_total)
+     :viscous_coefficient, :inertia_total, :dynamics)
 
 @inline function Base.getproperty(model::WinchModel{W}, property::Symbol) where {W}
     (hasfield(W, property) || !hasfield(WinchModel{W}, property)) &&
@@ -303,10 +319,9 @@ KiteGeometry.wing_spec(model::WingModel) = KiteGeometry.WingSpec(;
     z_ref_points=model.z_ref_points, y_ref_points=model.y_ref_points, com=model.com,
     unit_inertia=unit_inertia_tensor(model.unit_inertia))
 
-"""Per-unit-mass inertia [m²] as a 3×3 matrix, given as one or as `[Ixx, Iyy, Izz, Ixy,
-Ixz, Iyz]`; `nothing` for none."""
+"""Per-unit-mass inertia [m²] as a 3×3 matrix, given as its three rows or as `[Ixx, Iyy,
+Izz, Ixy, Ixz, Iyz]`; `nothing` for none."""
 unit_inertia_tensor(::Nothing) = nothing
-unit_inertia_tensor(inertia::AbstractMatrix) = inertia
 unit_inertia_tensor(inertia::AbstractVector) = first(inertia) isa AbstractVector ?
     reduce(vcat, permutedims.(inertia)) : ObjAdapter.unit_inertia_matrix(inertia)
 
@@ -338,7 +353,7 @@ function register_definition_models()
                     ("-", "1/s", "1/s", "1/s", "-", "-", "N", "N", "N*m", "-", "kg", "m");
                     default=true)
     register_model!(:winches, "sam_winch", WinchModel,
-                    ("m/s", "-", "-", "m/s", "N", "N*s/m", "kg*m^2");
+                    ("m/s", "-", "-", "m/s", "N", "N*s/m", "kg*m^2", "-");
                     default=true)
     register_model!(:tubes, "timoshenko", TimoshenkoTubeModel,
                     ("N", "N", "N*m^2", "N*m^2", "N*m^2", "-", "s", "m", "m");

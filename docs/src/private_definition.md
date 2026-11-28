@@ -49,6 +49,8 @@ SymbolicAWEModels.set_origin_ENU!
 
 ```@docs
 SymbolicAWEModels.torque_winch
+SymbolicAWEModels.winch_dynamics
+KiteGeometry.document_value(::SymbolicAWEModels.AbstractWinchModel, ::Nothing, ::Any)
 ```
 
 ## Segments, tubes and a run's reads
