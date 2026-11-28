@@ -16,6 +16,7 @@
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
 - Runs that reposition, such as `sim_reposition!`, give different results.
 - A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor; it read back a default `TorqueWinch`.
+- A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
 - A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
 - Two models built on one definition and one settings object no longer change each other or what they were built from: each holds transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
 

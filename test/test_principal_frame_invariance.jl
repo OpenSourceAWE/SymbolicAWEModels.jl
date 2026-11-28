@@ -108,6 +108,9 @@ end
     wing_row = sys.bodies[sys.wings[1].body]
     wing_row.extra_inertia_KA =
         something(wing_row.extra_inertia_KA, zeros(3, 3)) + Diagonal([0.0, 0.0, 3.0])
+    # Spin damping about the body axes, other about x than about z: the two principal
+    # frames swap those axes, so a damping read on the principal axes would move with them.
+    wing_row.angular_damping = [2.0, 150.0, 8.0]
     aero = Dict(wing.name => AeroLinearized() for wing in sys.wings)
     sam = SymbolicAWEModel(set, sys; transforms, vsm_set, aero)
     @test body_dynamics_type(sam, wing_body(sam, 1)) == RIGID_DYNAMICS
@@ -125,6 +128,15 @@ end
     @test norm(R_p_to_w - R_p_to_w_ref) > 0.5
     @test norm(R_p_to_w * S' - R_p_to_w_ref) < 0.05
 
+    compare_snapshots(snaps[1], ref[1]; rtol=1e-4, atol_pos=1e-6)
+    for idx in 2:lastindex(ref)
+        compare_snapshots(snaps[idx], ref[idx]; rtol=1e-2, atol_pos=1e-3)
+    end
+
+    # A turning wing spins about its yaw axis as well, so the damping about x and z acts.
+    sam.transforms[1].turn_rate = 0.5
+    ref = run_case(sam, "EIGEN_DECOMP")
+    snaps = run_case(sam, "Y_ROTATION")
     compare_snapshots(snaps[1], ref[1]; rtol=1e-4, atol_pos=1e-6)
     for idx in 2:lastindex(ref)
         compare_snapshots(snaps[idx], ref[idx]; rtol=1e-2, atol_pos=1e-3)

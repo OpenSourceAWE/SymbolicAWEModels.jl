@@ -1306,12 +1306,13 @@ of its COM velocity and acceleration and dropping the radial part of its spin.
 `alpha_p`/`com_acc` are the caller's torn variables, so the overrides can name the
 accelerations they correct without a cycle.
 
-Damping is folded in here so both backends share one definition: `angular_damping` on
-the spin relative to `frame`, the [`small_earth_frame`](@ref) of the body's wing (its
-own where it has no parent wing), `world_frame_damping` on the COM velocity on the
-world axes, and `body_frame_damping` through the same [`body_frame_damp_accel`](@ref) a
-wing node uses — against `frame`, resolved on the parent wing's axes `wing_frame`. A
-body with no parent wing (`wing_frame = nothing`) damps its velocity on its own axes.
+Damping is folded in here so both backends share one definition: `angular_damping`
+about the body axes on the spin relative to `frame`, the [`small_earth_frame`](@ref) of
+the body's wing (its own where it has no parent wing), `world_frame_damping` on the COM
+velocity on the world axes, and `body_frame_damping` through the same
+[`body_frame_damp_accel`](@ref) a wing node uses — against `frame`, resolved on the parent
+wing's axes `wing_frame`. A body with no parent wing (`wing_frame = nothing`) damps its
+velocity on its own axes.
 
 `frozen` holds all four derivatives at zero, clamping a body that is integrated but
 must not move; a backend that gives such a body no state leaves it `false`. A body not
@@ -1323,10 +1324,12 @@ function body_integration(params, idx, com_w, com_vel, omega_p, alpha_p, com_acc
     body = params.bodies[idx]
     sphere = body.fix_sphere
     spin = collect(omega_p)
-    relative_spin = spin .- orientation_p' * frame.spin
-    damped = collect(alpha_p) .- collect(body.angular_damping) .* relative_spin
+    R_b_to_p = collect(body.R_b_to_p)
+    relative_spin_b = R_b_to_p' * (spin .- orientation_p' * frame.spin)
+    damped = collect(alpha_p) .-
+             R_b_to_p * (collect(body.angular_damping) .* relative_spin_b)
     velocity = collect(com_vel)
-    R_b_to_w = orientation_p * collect(body.R_b_to_p)
+    R_b_to_w = orientation_p * R_b_to_p
     axes_w, reference = isnothing(wing_frame) ?
         (R_b_to_w, small_earth_frame(nothing, com_w, zeros(3), nothing, nothing)) :
         (wing_frame, frame)
