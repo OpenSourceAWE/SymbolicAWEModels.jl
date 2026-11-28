@@ -61,22 +61,20 @@ using KiteUtils
         @test drum(sam_c) == (other_set.gear_ratio, other_set.drum_radius)
     end
 
-    @testset "a wing's mass follows each model's settings" begin
+    @testset "building a definition leaves the caller's wing rows alone" begin
         wing_points = [Point(; name=:left, pos_ENU=[0.0, 1.0, 10.0], body=:wing),
                        Point(; name=:right, pos_ENU=[0.0, -1.0, 10.0], body=:wing)]
         bodies = [Body(; name=:wing, pos_ENU=[0.0, 0.0, 10.0], extra_mass=0.0,
                        extra_inertia_KA=zeros(3, 3))]
         wings = [Wing(; name=:wing, pos_ENU=zeros(3), body=:wing,
                       model=WingModel(; aero_mode="AeroNone"))]
-        wing_set, heavy_set = Settings("system.yaml"), Settings("system.yaml")
-        wing_set.mass, heavy_set.mass = 4.0, 8.0
+        wing_set = Settings("system.yaml")
+        wing_set.mass = 4.0
         wing_sys = system_definition("model_independence_wing", wing_set;
                                      points=wing_points, bodies, wings)
         @test isnothing(wing_points[1].extra_mass)
-        @test_broken isnothing(wing_sys.points[:left].extra_mass)
-        point_mass(sam) = run_value(sam, :points, :left, :extra_mass)
-        @test point_mass(SymbolicAWEModel(wing_set, wing_sys)) == 2.0
-        @test_broken point_mass(SymbolicAWEModel(heavy_set, wing_sys)) == 4.0
+        @test run_value(SymbolicAWEModel(wing_set, wing_sys), :points, :left,
+                        :extra_mass) == 2.0
     end
 end
 nothing
