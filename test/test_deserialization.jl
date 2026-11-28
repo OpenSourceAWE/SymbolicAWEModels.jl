@@ -91,6 +91,9 @@ system:
         sam_b = SymbolicAWEModel(set_b, sys; transforms, wind_mode=PerPointWind())
         @test sam_a.set === set_a
         @test sam_b.set === set_b
+        # A model's settings are mutated in place, never replaced.
+        @test_throws ErrorException (sam_a.set = set_b)
+        @test sam_a.set === set_a
         @test sam_a.wind_mode isa ProfileWind
         @test sam_b.wind_mode isa PerPointWind
 

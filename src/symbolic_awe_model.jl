@@ -281,9 +281,12 @@ end
 
 Set a field of `sam`, else the property `sym` of its `serialized_model`. A new
 `integrator` drops the access to the parameters of the previous one, and a new
-`serialized_model` or `prob` drops the integrator built from the previous one.
+`serialized_model` or `prob` drops the integrator built from the previous one. Refuses a
+new `set`: a run's settings are changed in place.
 """
 function Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
+    sym === :set && error("Cannot replace `set`, which `sam` was built with and compiled " *
+                          "for; mutate its fields instead, e.g. `sam.set.abs_tol = ...`.")
     sym in (:integrator, :serialized_model, :prob) &&
         empty!(getfield(sam, :parameter_access))
     sym in (:serialized_model, :prob) && setfield!(sam, :integrator, nothing)
