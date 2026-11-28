@@ -37,7 +37,7 @@ The indices of the structural nodes of wing `wing_idx` of the run `sam`.
 """
 wing_nodes(sam, wing_idx) = [i for i in eachindex(sam.definition.points)
     if run_value(sam, :points, i, :is_wing_node) &&
-       run_value(sam, :points, i, :wing_idx) == wing_idx]
+       run_value(sam, :points, i, :owning_wing) == wing_idx]
 
 """
     pin_wing_nodes!(sam, wing_idx, pinned)

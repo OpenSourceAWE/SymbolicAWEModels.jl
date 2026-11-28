@@ -48,7 +48,7 @@ station_point_ids = reduce(vcat,
     init=Int[])
 wing_pts = [point for (i, point) in enumerate(sys.points)
             if run_value(sam, :points, i, :is_wing_node) &&
-               run_value(sam, :points, i, :wing_idx) == wing_idx &&
+               run_value(sam, :points, i, :owning_wing) == wing_idx &&
                i in station_point_ids]
 sort!(wing_pts; by=p -> p.pos_ENU[2], rev=true)
 

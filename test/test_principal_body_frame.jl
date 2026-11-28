@@ -53,7 +53,7 @@ using LinearAlgebra
     point(i, quantity) = run_value(sam, :points, i, quantity)
     station(i, quantity) = run_value(sam, :spanwise_stations, i, quantity)
     wing_pt_idxs = [i for i in eachindex(sys.points)
-                    if point(i, :is_wing_node) && point(i, :wing_idx) == wing_idx]
+                    if point(i, :is_wing_node) && point(i, :owning_wing) == wing_idx]
     @test body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS
     @test !isnothing(run_value(sam, :wings, wing_idx, :origin))
     @test !isnothing(run_value(sam, :wings, wing_idx, :wing_frame))

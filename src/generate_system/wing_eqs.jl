@@ -3,13 +3,6 @@
 
 # Wing rigid body dynamics equation generation
 
-"""The columns of the symbolic `3×n` matrix `matrix`, each read element by element so no
-symbolic slice is scalarized, indexed as KiteGeometry reads point positions."""
-struct PointColumns{M}
-    matrix::M
-end
-Base.getindex(columns::PointColumns, i) = [columns.matrix[j, i] for j in 1:3]
-
 """
     wing_eqs!(s, eqs, defaults, params, initial; kwargs...)
 
@@ -35,7 +28,7 @@ function wing_eqs!(
     Q_b_to_w, moment_p, Q_p_vel,
     fix_wing, pos, vel, acc
 )
-    get_ref_position(pos, refs) = KiteGeometry.ref_position(PointColumns(pos), refs)
+    get_ref_position(pos, refs) = KiteGeometry.ref_position(matrix_columns(pos), refs)
 
     for body_idx in eachindex(s.definition.bodies)
         # KINEMATIC wings: body frame fitted from ref points; DYNAMIC via body_eqs!.

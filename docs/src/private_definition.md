@@ -106,7 +106,9 @@ SymbolicAWEModels.Columns
 SymbolicAWEModels.Parameter
 SymbolicAWEModels.Authored
 SymbolicAWEModels.Derived
-SymbolicAWEModels.ColumnPositions
+SymbolicAWEModels.PointPositions
+SymbolicAWEModels.column_positions
+SymbolicAWEModels.matrix_columns
 SymbolicAWEModels.MonolithParameter
 SymbolicAWEModels.ParameterAccess
 SymbolicAWEModels.add_apparent_mass!
@@ -173,7 +175,6 @@ SymbolicAWEModels.wing_mesh_pose
 SymbolicAWEModels.wing_origin
 SymbolicAWEModels.wing_origin_ENU
 SymbolicAWEModels.wing_points
-SymbolicAWEModels.wing_spec
 SymbolicAWEModels.write_log_corners!
 SymbolicAWEModels.write_parameter!
 SymbolicAWEModels.write_wing_body_columns!

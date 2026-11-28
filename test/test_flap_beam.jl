@@ -114,7 +114,7 @@ end
         flap = Body(; name=:flap, pos_ENU=[1.0, 0, 0], Q_KA2ENU=flap_Q, extra_mass=1.0,
                     extra_inertia_KA=unit_inertia)
         wing = KiteGeometry.Wing(; name=:main, pos_ENU=zeros(3), body=:main,
-            model=WingModel(; aero_mode="AeroNone", stations=[:flap]))
+            model=WingModel(; aero_mode="AeroNone"))
         station = SpanwiseStation(; name=:flap, wing=:main, points=Int[],
             model=StationModel(; type="KINEMATIC", moment_frac=0.0,
                                flap_bodies=[:main, :flap], flap_axis=[0.0, 1.0, 0.0]))
@@ -150,8 +150,7 @@ end
     function build_beam_sys(name; with_flap=true, wing_body_last=false)
         # The wing owning the flap: a rigid wing with no aero, held where it is.
         wing = KiteGeometry.Wing(; name=:nodeA, pos_ENU=zeros(3), body=:nodeA,
-            model=WingModel(; aero_mode="AeroNone",
-                            stations=with_flap ? [:flap] : nothing))
+            model=WingModel(; aero_mode="AeroNone"))
         nodeA = Body(; name=:nodeA, pos_ENU=zeros(3), extra_mass=1.0,
                      extra_inertia_KA=Matrix(Diagonal(inertia)), fixed=true,
                      model=BodyModel(; angular_damping=0.0))

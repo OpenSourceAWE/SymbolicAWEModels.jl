@@ -131,8 +131,6 @@ $(TYPEDFIELDS)
     unit_inertia::Union{Nothing, AbstractVector} = nothing
     "Drag correction of a flat-plate wing."
     drag_corr::Union{Nothing, Float64} = nothing
-    "The stations the wing lists, by name or index."
-    stations::Union{Nothing, Vector{KiteGeometry.NameRef}} = nothing
     "Whether the points of the wing's stations add their moment to it."
     group_points_moment::Union{Nothing, Bool} = nothing
 end
@@ -309,8 +307,7 @@ rigidity_fields(::ElasticTubeModel) =
 KiteGeometry.model_references(::Type{WingModel}) = (
     origin_idx=KiteGeometry.WeightedRefs(:points),
     z_ref_points=(KiteGeometry.WeightedRefs(:points), KiteGeometry.WeightedRefs(:points)),
-    y_ref_points=(KiteGeometry.WeightedRefs(:points), KiteGeometry.WeightedRefs(:points)),
-    stations=:spanwise_stations)
+    y_ref_points=(KiteGeometry.WeightedRefs(:points), KiteGeometry.WeightedRefs(:points)))
 
 """What frames and weighs the body of a wing whose row carries `model`, for KiteGeometry's
 `complete_wings!`: its dynamics type, reference points and mesh mass properties."""
@@ -348,7 +345,7 @@ function register_definition_models()
                     default=true)
     register_model!(:wings, "sam_wing", WingModel,
                     ("-", "1/s", "-", "m", "-", "-", "-", "-", "-", "m", "m", "m^2", "-",
-                     "-", "-");
+                     "-");
                     default=true)
     register_model!(:pulleys, "sam_pulley", PulleyModel,
                     ("-", "-", "N*s/m", "-", "m/s"); default=true)

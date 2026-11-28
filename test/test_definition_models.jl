@@ -48,6 +48,13 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
         @test length(system.canopy_faces) == 2
     end
 
+    @testset "a wing's spec is KiteGeometry's of its model" begin
+        @test SymbolicAWEModels.wing_spec === SymbolicAWEModels.KiteGeometry.wing_spec
+        spec = wing_spec(only(load_kite("rigid").wings).model)
+        @test spec isa SymbolicAWEModels.KiteGeometry.WingSpec
+        @test !spec.particle
+    end
+
     @testset "a wing's aero_z_offset reads into its model" begin
         @test only(load_kite("rigid").wings).aero_z_offset == 0.0
         @test isnothing(only(load_kite("particle").wings).aero_z_offset)

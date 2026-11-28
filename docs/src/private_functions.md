@@ -392,7 +392,6 @@ SymbolicAWEModels.frame_sections
 ## Heading and geometry
 
 ```@docs
-SymbolicAWEModels.PointColumns
 SymbolicAWEModels.sym_calc_R_t_to_w
 ```
 

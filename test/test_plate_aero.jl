@@ -96,7 +96,6 @@ function build_plate_kite(data_root)
     ]
     wing = KiteGeometry.Wing(; name=:plate_wing, pos_ENU=zeros(3), body=:plate_wing,
         model=WingModel(; aero_mode="AeroPlate", dynamics_type="PARTICLE_DYNAMICS",
-            stations=[:main, :right_tip, :left_tip],
             z_ref_points=[[:right, :left], :top], y_ref_points=[:left, :right],
             origin_idx=:kcu, drag_corr=0.93 * (1.0 - rel_side)))
     body = Body(; name=:plate_wing, pos_ENU=zeros(3), extra_mass=0.0,

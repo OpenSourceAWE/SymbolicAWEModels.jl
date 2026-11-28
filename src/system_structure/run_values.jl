@@ -78,7 +78,7 @@ const POINT_QUANTITIES = (
     fix_static = Parameter(Authored(:fix_static, false)),
     ext_force_w = Parameter((sam, i) -> zero(SVec3)),
     is_wing_node = Derived((sam, i) -> wing_node(sam.definition, i)),
-    wing_idx = Derived((sam, i) -> point_wing(sam, i)),
+    owning_wing = Derived((sam, i) -> point_wing(sam, i)),
     anchor_b = Derived((sam, i) -> point_anchor_b(sam, i)),
     pos_undeformed_b = Derived((sam, i) -> point_undeformed_b(sam, i)),
     beam_frac = Derived((sam, i) -> first(point_beam_anchor(sam, i))),
@@ -491,24 +491,28 @@ wing_body(sam, wing_idx) = getfield(sam, :topology).wing_bodies[wing_idx]
 # ==================== POSITIONS ==================== #
 
 """
-    ColumnPositions(x, y, z)
+    PointPositions(position)
 
-Vectors of a run's points read from three of its `SysState` columns, by point index, as
-KiteGeometry reads positions.
+A vector of each point, `position(i)` for point `i`, indexed as KiteGeometry reads
+positions.
 """
-struct ColumnPositions{V}
-    x::V
-    y::V
-    z::V
+struct PointPositions{F}
+    position::F
 end
-Base.getindex(positions::ColumnPositions, i) =
-    SVector(positions.x[i], positions.y[i], positions.z[i])
+Base.getindex(positions::PointPositions, i) = positions.position(i)
+
+"""The vectors of points read from the columns `x`, `y` and `z`, by point index."""
+column_positions(x, y, z) = PointPositions(i -> SVector(x[i], y[i], z[i]))
+
+"""The columns of the symbolic `3×n` matrix `matrix` as point vectors, each read element
+by element so no symbolic slice is scalarized."""
+matrix_columns(matrix) = PointPositions(i -> [matrix[j, i] for j in 1:3])
 
 """The world positions of the points of `sam` [m]."""
-run_positions(sam) = ColumnPositions(sam.sysstate.X, sam.sysstate.Y, sam.sysstate.Z)
+run_positions(sam) = column_positions(sam.sysstate.X, sam.sysstate.Y, sam.sysstate.Z)
 
 """The world velocities of the points of `sam` [m/s]."""
-run_velocities(sam) = ColumnPositions(sam.sysstate.VX, sam.sysstate.VY, sam.sysstate.VZ)
+run_velocities(sam) = column_positions(sam.sysstate.VX, sam.sysstate.VY, sam.sysstate.VZ)
 
 """The positions of the points of `sam` in the pose its definition is placed in [m]."""
 initial_positions(sam) = KiteGeometry.Positions(sam.definition.points)
@@ -580,23 +584,19 @@ body_apparent_wind(sam, body_idx) = SVector{3}(body_rotation(sam, body_idx)' *
      run_value(sam, Val(:bodies), body_idx, Val(:vel_w)) +
      run_value(sam, Val(:bodies), body_idx, Val(:wind_disturb))))
 
-"""The KiteGeometry `WingSpec` of wing `wing_idx` of `sam`: its origin and frame reference
-points."""
-wing_spec(sam, wing_idx) = KiteGeometry.wing_spec(sam.definition.wings[wing_idx].model)
-
 """Reference points of the origin of wing `wing_idx` of `sam`, pairs of point index and
 weight, `nothing` for its body's position."""
-wing_origin(sam, wing_idx) = wing_spec(sam, wing_idx).origin
+wing_origin(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).origin
 
 """Reference points of the origin and axes of wing `wing_idx` of `sam`, KiteGeometry's
 `WingFrame`, `nothing` for none."""
-wing_frame(sam, wing_idx) = wing_spec(sam, wing_idx).frame
+wing_frame(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).frame
 
-"""The stations wing `wing_idx` of definition `sys` lists, from +y to -y."""
+"""The stations of wing `wing_idx` of definition `sys`, from +y to -y."""
 station_indices(sys, wing_idx) =
-    Vector{Int}(something(sys.wings[wing_idx].model.stations, Int[]))
+    [s for (s, station) in enumerate(sys.spanwise_stations) if station.wing == wing_idx]
 
-"""The stations wing `wing_idx` of `sam` lists, from +y to -y."""
+"""The stations of wing `wing_idx` of `sam`, from +y to -y."""
 wing_station_idxs(sam, wing_idx) = sam.topology.wing_stations[wing_idx]
 
 """The origin of the body frame of wing `wing_idx` of `sam` in its initial pose [m]: its

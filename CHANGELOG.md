@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- `wing_spec` from SymbolicAWEModels is KiteGeometry's; it was a function of a run, so `wing_spec(model)` threw a `MethodError`.
 - A wing's `dynamics_type` is read without regard to case: lower-case `particle_dynamics` made a particle wing for the run but a rigid one when its frame and mass were completed.
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
@@ -43,7 +44,7 @@
   - `Winch(name, set, tethers; …)` is `Winch(; name, tethers, winch_point, model=WinchModel(; …))`.
   - `Body(name; pos, inertia_principal, …)` is `Body(; name, pos_ENU, extra_inertia_KA, fixed, model=BodyModel(; …))`.
   - `Tube(name, a, b; law, model=TimoshenkoTube(…), anchor_a, …)` is `Tube(; name, bodies, diameter, pressure, material, model=TimoshenkoTubeModel(; …, anchor_a, …))`.
-  - `Wing(…)` and the wing types are `Wing(; name, pos_ENU, body, model=WingModel(; aero_mode, dynamics_type, stations, origin_idx, z_ref_points, y_ref_points, …))` beside the `Body` it flies as.
+  - `Wing(…)` and the wing types are `Wing(; name, pos_ENU, body, model=WingModel(; aero_mode, dynamics_type, origin_idx, z_ref_points, y_ref_points, …))` beside the `Body` it flies as.
 - BREAKING: A station's and a pulley's `type` is required.
 - BREAKING: A segment that gives no diameter errors.
 - BREAKING: `SystemStructure(name, set; …)` is gone; use `system_definition(name, set; points, segments, materials, …)`, which completes the wings and places the definition.
@@ -64,6 +65,8 @@
 - BREAKING: A tube's `body_a_idx`/`body_b_idx` are gone; use `bodies`.
 - BREAKING: A tube's `law` is gone; use `material`.
 - BREAKING: A station's `wing_idx` is gone; use `wing`.
+- BREAKING: `WingModel`'s `stations` is gone; a wing's stations are those whose `wing` names it.
+- BREAKING: A point's run quantity `wing_idx` is gone; use `owning_wing`.
 - BREAKING: A point's `body_idx`/`tube_idx` are gone; use `body`/`tube`.
 - BREAKING: `Q_KA_to_ENU` is gone; use `Q_KA2ENU`.
 - BREAKING: A point's `disturb` is gone; use `ext_force_w`.

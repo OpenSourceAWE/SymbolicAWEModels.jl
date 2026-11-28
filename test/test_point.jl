@@ -529,7 +529,7 @@ system:
 end
 
 # ============================================================================
-# A run's `point.wing_idx` is the wing the point belongs to, and `nothing` means none
+# A run's `owning_wing` of a point is the wing it belongs to, and `nothing` means none
 # ============================================================================
 @testset "Point without a wing" begin
     tmpdir = mktempdir()
@@ -556,9 +556,9 @@ end
         sys, transforms = load_authoring(geometry_with_wing(:kcu, "~");
             name="point_no_wing", set)
         free = SymbolicAWEModel(nothing, sys)
-        @test isnothing(run_value(free, :points, :kcu, :wing_idx))
+        @test isnothing(run_value(free, :points, :kcu, :owning_wing))
         @test !run_value(free, :points, :kcu, :is_wing_node)
-        @test run_value(free, :points, :le_left, :wing_idx) ==
+        @test run_value(free, :points, :le_left, :owning_wing) ==
               KiteGeometry.row_index(sys.wings, :main_wing)
 
         sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
@@ -594,7 +594,7 @@ end
             joinpath(data_path, "particle_structural_geometry.yaml");
             name="point_named_wing", set=tight)
         sam = SymbolicAWEModel(tight, sys; transforms, vsm_set)
-        @test run_value(sam, :points, :steering_left, :wing_idx) ==
+        @test run_value(sam, :points, :steering_left, :owning_wing) ==
               KiteGeometry.row_index(sys.wings, :main_wing)
         init!(sam; prn=false)
         next_step!(sam; dt=1e-3, vsm_interval=0)

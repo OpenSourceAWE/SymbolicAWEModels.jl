@@ -675,14 +675,12 @@ wings:
     - "origin_idx"
     - "z_ref_points"
     - "y_ref_points"
-    - "stations"
   units:
     - "-"
     - "m"
     - "-"
     - "-"
     - "m"
-    - "-"
     - "-"
     - "-"
     - "-"
@@ -709,10 +707,6 @@ wings:
       -
         - "le_right"
         - "le_left"
-      -
-        - "left"
-        - "center"
-        - "right"
 canopy_faces:
   headers:
     - "name"

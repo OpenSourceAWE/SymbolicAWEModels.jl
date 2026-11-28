@@ -121,7 +121,7 @@ for (i, y) in enumerate([-1.0, 0.0, 1.0])
 end
 
 wings = [KiteGeometry.Wing(; name=Symbol(1), pos_ENU=zeros(3), body=Symbol(1),
-               model=WingModel(; stations=collect(eachindex(stations))))]
+               model=WingModel())]
 # No spin damping: a wing's body is otherwise damped 150 1/s about y.
 bodies = [Body(; name=Symbol(1), pos_ENU=zeros(3), extra_mass=0.0,
                extra_inertia_KA=Matrix(Diagonal(ones(3))),
