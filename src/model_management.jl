@@ -753,12 +753,12 @@ end
     get_set_hash(set::Settings; fields)
 
 SHA1 hash of the `fields` of `set` that shape the compiled equations, by default
-`:segments`, `:model`, `:foil_file`, `:physical_model` and `:winch_model`, to check a cached
+`:segments`, `:model`, `:foil_file` and `:winch_model`, to check a cached
 compiled model. Numeric settings and initial conditions (`:g_earth`, `:wind_vec`,
 `:cd_tether`, `:v_wind`, `:profile_law`, `:elevation`) are read at runtime and not hashed.
 """
 function get_set_hash(set::Settings;
-        fields=[:segments, :model, :foil_file, :physical_model, :winch_model]
+        fields=[:segments, :model, :foil_file, :winch_model]
     )
     hash_acc = zeros(UInt8, 1)
     for field in fields

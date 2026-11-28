@@ -317,7 +317,6 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
                           transforms=Transform[], vsm_set=nothing,
                           aero=Dict{Symbol, AbstractAeroModel}(),
                           wind_mode::WindMode=ProfileWind(), kwargs...)
-    isnothing(set) || (set.physical_model = definition.metadata.name)
     specs = [wing_aero_spec(wing, aero) for wing in definition.wings]
     vsm_set = model_vsm_set(specs, set, vsm_set)
     modes = AbstractAeroModel[model_aero(spec, wing,
@@ -331,7 +330,7 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
     serialized_model = SerializedModel(;
         set_hash = isnothing(set) ? UInt8[] : get_set_hash(set), structure_hash = UInt8[])
     sam = SymbolicAWEModel(; definition, set,
-        transforms = convert(Rows{Transform}, transforms), vsm_set,
+        transforms = Rows{Transform}(map(own_transform, transforms)), vsm_set,
         am = isnothing(set) ? nothing : AtmosphericModel(set), wind_mode, aero = modes,
         sysstate = SysState(P; counts..., precision=SimFloat),
         topology = run_topology(definition, n_corners), serialized_model, kwargs...)
@@ -341,6 +340,20 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
     sam.serialized_model.structure_hash = structure_hash(sam)
     return sam
 end
+
+"""A new KiteGeometry `Transform` with the values of `transform`, so a model's transforms
+share none with another's."""
+own_transform(transform) = Transform(; name=transform.name,
+    elevation=transform.elevation, azimuth=transform.azimuth, heading=transform.heading,
+    base_pos=copy_or_nothing(transform.base_pos), base_point=transform.base_point,
+    base_transform=transform.base_transform,
+    rot_point=copy_or_nothing(transform.rot_point), body=transform.body,
+    elevation_vel=transform.elevation_vel, azimuth_vel=transform.azimuth_vel,
+    turn_rate=transform.turn_rate, points=copy(transform.points),
+    bodies=copy(transform.bodies))
+
+"""A copy of `value`, `nothing` for none."""
+copy_or_nothing(value) = isnothing(value) ? nothing : copy(value)
 
 """`vsm_set`, else the project's `vsm_settings` for a run of `set` with wings flown with
 the aero mode `specs` of which one is VSM's."""
@@ -704,7 +717,7 @@ function get_model_name(sam::SymbolicAWEModel; precompile=false, sparse=false,
     sparse_tag = sparse ? "_sparse" : ""
     jacobian_tag = analytic_jacobian ? "_analytic" : ""
 
-    return "model_v$(pkg_ver)_jl$(ver)_$(sam.set.physical_model)_" *
+    return "model_v$(pkg_ver)_jl$(ver)_$(sys.metadata.name)_" *
         "$(dynamics_type_str)_$(aero_mode_str)_dynamic_$(length(sys.points))pnt_" *
         "$(length(sys.segments))seg_$(length(sys.spanwise_stations))grp_" *
         "$(length(sys.wings))wng_$(length(sys.winches))wch$(body_tag)$(sparse_tag)" *
@@ -717,9 +730,9 @@ end
 Calculates the torque for each winch that results in zero acceleration (steady state).
 """
 calc_steady_torque(sam::SymbolicAWEModel) =
-    [-something(winch.drum_radius, NaN) / something(winch.gear_ratio, NaN) *
+    [-run_value(sam, :winches, i, :drum_radius) / run_value(sam, :winches, i, :gear_ratio) *
      norm(run_value(sam, :winches, i, :force)) + run_value(sam, :winches, i, :friction)
-     for (i, winch) in enumerate(sam.definition.winches)]
+     for i in eachindex(sam.definition.winches)]
 
 """
     calc_heading(sam::SymbolicAWEModel)

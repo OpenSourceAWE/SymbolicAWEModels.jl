@@ -160,8 +160,8 @@ const WINCH_QUANTITIES = (
                                                                :c_vf)),
     inertia_total = Parameter((sam, i) -> winch_setting(sam, i, :inertia_total,
                                                          :inertia_total)),
-    drum_radius = Parameter(Authored(:drum_radius, NaN)),
-    gear_ratio = Parameter(Authored(:gear_ratio, NaN)),
+    drum_radius = Parameter((sam, i) -> winch_setting(sam, i, :drum_radius, :drum_radius)),
+    gear_ratio = Parameter((sam, i) -> winch_setting(sam, i, :gear_ratio, :gear_ratio)),
     model = Derived((sam, i) -> sam.definition.winches[i].model),
 )
 

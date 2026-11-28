@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-License-Identifier: LGPL-3.0-only
+
+# Two models built on one definition, with one settings object, change neither each
+# other nor what they were built from.
+
+using Test
+using SymbolicAWEModels
+using SymbolicAWEModels: KiteGeometry
+using KiteUtils
+
+@testset "Two models on one definition keep to themselves" begin
+    data_path = joinpath(mktempdir(), "2plate_kite")
+    cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path)
+    set_data_path(data_path)
+    set = Settings("system.yaml")
+    physical_model = set.physical_model
+
+    materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+    points = [Point(; name=:ground, pos_ENU=zeros(3), fixed=true),
+              Point(; name=:kite, pos_ENU=[0.0, 0.0, 10.0], extra_mass=1.0)]
+    segments = [KiteGeometry.line_segment(:line, (:ground, :kite), set, materials;
+                    diameter=0.004, unit_stiffness=1e4, model=SegmentSpring())]
+    tethers = [Tether(; name=:tether, segments=[:line], init_stretched_length=10.0)]
+    winches = [Winch(; name=:winch, tethers=[:tether], winch_point=:ground)]
+    sys = system_definition("model_independence", set; points, segments, materials,
+                            tethers, winches)
+    transforms = [Transform(; name=:tf, elevation=deg2rad(80), azimuth=0.0, heading=0.0,
+                            base_pos=zeros(3), base_point=1, rot_point=[2 => 1.0],
+                            points=[2])]
+
+    @testset "a definition keeps a winch's drum as authored" begin
+        @test isnothing(sys.winches[:winch].gear_ratio)
+        @test isnothing(sys.winches[:winch].drum_radius)
+    end
+
+    other_set = Settings("system.yaml")
+    other_set.gear_ratio = 2 * set.gear_ratio
+    other_set.drum_radius = 3 * set.drum_radius
+    sam_a = SymbolicAWEModel(set, sys; transforms)
+    sam_b = SymbolicAWEModel(set, sys; transforms)
+    sam_c = SymbolicAWEModel(other_set, sys; transforms)
+
+    @testset "building a model leaves its settings as they were" begin
+        @test set.physical_model == physical_model
+    end
+
+    @testset "a model's transforms are its own" begin
+        sam_a.transforms[:tf].elevation = deg2rad(40)
+        sam_a.transforms[:tf].base_pos .= [1.0, 2.0, 0.0]
+        @test sam_b.transforms[:tf].elevation == deg2rad(80)
+        @test sam_b.transforms[:tf].base_pos == zeros(3)
+        @test transforms[1].elevation == deg2rad(80)
+        @test transforms[1].base_pos == zeros(3)
+    end
+
+    @testset "a winch's drum follows each model's settings" begin
+        drum(sam) = (run_value(sam, :winches, :winch, :gear_ratio),
+                     run_value(sam, :winches, :winch, :drum_radius))
+        @test drum(sam_a) == (set.gear_ratio, set.drum_radius)
+        @test drum(sam_c) == (other_set.gear_ratio, other_set.drum_radius)
+    end
+end
+nothing

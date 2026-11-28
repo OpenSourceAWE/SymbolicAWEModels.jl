@@ -16,10 +16,12 @@
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
 - Runs that reposition, such as `sim_reposition!`, give different results.
 - A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
+- Two models built on one definition and one settings object no longer change each other or what they were built from: each holds transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
 
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
+- The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
 - BREAKING: `SystemStructure` is gone; use KiteGeometry's `SystemDefinition`.
 - BREAKING: `NamedCollection` is gone; use the definition's KiteGeometry row collections.
 - BREAKING: SymbolicAWEModels' `NameRef` is gone; `NameRef` is KiteGeometry's, re-exported.
