@@ -299,7 +299,8 @@ end
                      vsm_set=nothing, aero=Dict(), wind_mode=ProfileWind(), kwargs...)
 
 A run of `definition`, placed by the KiteGeometry `transforms`, with the settings `set`,
-at its start from the pose `definition` is placed in ([`start_run!`](@ref)). Building it
+at its start from the pose `definition` is placed in ([`start_run!`](@ref)). The model
+holds rows of its own, a `copy` of `definition`, which it never writes. Building it
 compiles nothing; [`init!`](@ref) does.
 
 # Arguments
@@ -332,8 +333,8 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
     P, counts = sysstate_counts(definition, n_corners, sum(n_vsm_panels, modes; init=0))
     serialized_model = SerializedModel(;
         set_hash = isnothing(set) ? UInt8[] : get_set_hash(set), structure_hash = UInt8[])
-    sam = SymbolicAWEModel(; definition, set,
-        transforms = Rows{Transform}(map(own_transform, transforms)), vsm_set,
+    sam = SymbolicAWEModel(; definition = copy(definition), set,
+        transforms = Rows{Transform}(map(copy, transforms)), vsm_set,
         am = isnothing(set) ? nothing : AtmosphericModel(set), wind_mode, aero = modes,
         sysstate = SysState(P; counts..., precision=SimFloat),
         topology = run_topology(definition, n_corners), serialized_model, kwargs...)
@@ -343,20 +344,6 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
     sam.serialized_model.structure_hash = structure_hash(sam)
     return sam
 end
-
-"""A new KiteGeometry `Transform` with the values of `transform`, so a model's transforms
-share none with another's."""
-own_transform(transform) = Transform(; name=transform.name,
-    elevation=transform.elevation, azimuth=transform.azimuth, heading=transform.heading,
-    base_pos=copy_or_nothing(transform.base_pos), base_point=transform.base_point,
-    base_transform=transform.base_transform,
-    rot_point=copy_or_nothing(transform.rot_point), body=transform.body,
-    elevation_vel=transform.elevation_vel, azimuth_vel=transform.azimuth_vel,
-    turn_rate=transform.turn_rate, points=copy(transform.points),
-    bodies=copy(transform.bodies))
-
-"""A copy of `value`, `nothing` for none."""
-copy_or_nothing(value) = isnothing(value) ? nothing : copy(value)
 
 """`vsm_set`, else the project's `vsm_settings` for a run of `set` with wings flown with
 the aero mode `specs` of which one is VSM's."""

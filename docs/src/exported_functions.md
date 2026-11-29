@@ -52,7 +52,7 @@ calc_steady_torque
 
 ## Placing a SystemDefinition
 
-[`place!`](@ref) puts a structure in the world by KiteGeometry transforms and makes where it lands its initial pose (`pos_ENU`, `Q_KA2ENU`); `system_definition` and `load_authoring` run it. A model, the run of a structure, starts there ([`start_run!`](@ref)), and `init!(sam)` takes the run as it stands, so a run restarted from a logged state resumes. Mass properties and rest geometry are not stored: the model works them out from its definition's initial pose whenever they are read ([`run_value`](@ref)). To move the system for a new run, change its transforms and `place!(sam)` it again. To change only part of it — a tether's unstretched length, say, without moving the kite — change the run before `init!`:
+[`place!`](@ref) puts a structure in the world by KiteGeometry transforms and makes where it lands its initial pose (`pos_ENU`, `Q_KA2ENU`); `system_definition` and `load_authoring` run it. A model, the run of a structure, starts there ([`start_run!`](@ref)), and `init!(sam)` takes the run as it stands, so a run restarted from a logged state resumes. Mass properties and rest geometry are not stored: the model works them out from its definition's initial pose whenever they are read ([`run_value`](@ref)). To move the system for a new run, change its transforms and `place!(sam)` it again: a model places rows of its own, so the definition it was built from and other models built on it stay where they were. To change only part of it — a tether's unstretched length, say, without moving the kite — change the run before `init!`:
 
 ```julia
 set_unstretched_length!(sam, 1, 240.0)

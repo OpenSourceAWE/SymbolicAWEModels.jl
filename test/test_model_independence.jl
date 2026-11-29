@@ -54,6 +54,22 @@ using KiteUtils
         @test transforms[1].base_pos == zeros(3)
     end
 
+    @testset "placing a model moves neither the definition nor another model" begin
+        design_pos = copy(sys.points[:kite].pos_ENU)
+        design_rest = sys.segments[:line].rest_length
+        kite_pos(sam) = run_value(sam, :points, :kite, :pos_w)
+        elevation(sam) = atan(kite_pos(sam)[3], hypot(kite_pos(sam)[1], kite_pos(sam)[2]))
+        sam_b.transforms[:tf].elevation = deg2rad(30)
+        place!(sam_a)
+        place!(sam_b)
+        @test sys.points[:kite].pos_ENU == design_pos
+        @test sys.segments[:line].rest_length == design_rest
+        @test elevation(sam_a) ≈ deg2rad(40) atol=1e-9
+        @test elevation(sam_b) ≈ deg2rad(30) atol=1e-9
+        @test sam_a.definition.points[:kite].pos_ENU ≈ kite_pos(sam_a)
+        @test kite_pos(SymbolicAWEModel(set, sys; transforms)) == design_pos
+    end
+
     @testset "a winch's drum follows each model's settings" begin
         drum(sam) = (run_value(sam, :winches, :winch, :gear_ratio),
                      run_value(sam, :winches, :winch, :drum_radius))
