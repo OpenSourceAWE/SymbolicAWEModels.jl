@@ -364,7 +364,7 @@ whose ground anchor sits `winch_depth` below the tip — the displacement actuat
 function build_beam(name, n_seg, joint_law)
     seg_len = beam_length / n_seg
     # Every segment and tube names its material in this table
-    materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+    materials = KiteGeometry.MaterialTable()
     push!(materials.rows, Material(; name = :breukels2011, law = "breukels2011",
         parameters = KiteGeometry.tube_law_parameters(:breukels2011)))
     bodies = Body[]

@@ -67,7 +67,7 @@ function build_plate_kite(data_root)
     pairs = [(:kcu, :nose), (:right, :nose), (:right, :left), (:top, :right),
              (:left, :kcu), (:right, :kcu), (:top, :left), (:left, :nose),
              (:nose, :top)]
-    materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+    materials = KiteGeometry.MaterialTable()
     segments = KiteGeometry.Segment[
         KiteGeometry.line_segment(Symbol(a, :_, b), (a, b), set, materials;
                                   rest_length=bridle_l0(a, b), diameter=0.001 * set.d_line,

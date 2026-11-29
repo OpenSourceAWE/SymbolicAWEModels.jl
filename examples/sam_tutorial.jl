@@ -27,7 +27,7 @@ seg_damping   = 473.0      # [N·s]
 seg_diameter  = 0.004      # [m]
 
 # Every segment names its material in this table
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 dyneema(name, ends; rest_length=0.0) = KiteGeometry.line_segment(
     name, ends, set, materials; rest_length, diameter=seg_diameter,
     unit_stiffness=seg_stiffness, model=SegmentSpring(; unit_damping=seg_damping))

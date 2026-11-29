@@ -392,7 +392,6 @@ SymbolicAWEModels.frame_sections
 ## Heading and geometry
 
 ```@docs
-SymbolicAWEModels.sym_calc_R_t_to_w
 ```
 
 ## Transform internals
@@ -401,7 +400,6 @@ SymbolicAWEModels.sym_calc_R_t_to_w
 SymbolicAWEModels.set_pose!
 SymbolicAWEModels.set_transform_velocities!
 SymbolicAWEModels.turn_velocities!
-SymbolicAWEModels.turn_rotation
 SymbolicAWEModels.fit_body_frames!
 SymbolicAWEModels.transform_base_point
 SymbolicAWEModels.transform_base

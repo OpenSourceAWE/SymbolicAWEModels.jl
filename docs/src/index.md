@@ -65,7 +65,7 @@ set = Settings("system.yaml")
 set.v_wind = 0.0
 
 # Define components as KiteGeometry rows using symbolic names
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
     Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),

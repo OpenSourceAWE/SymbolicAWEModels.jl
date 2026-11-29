@@ -24,7 +24,7 @@ set_data_path(joinpath(dirname(@__DIR__), "data"))
 set = Settings("base/system.yaml")
 set.v_wind = 0
 
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[2, 0, 5], fixed=true),
     Point(; name=:mass, pos_ENU=[2, 0, 2], extra_mass=1.0),

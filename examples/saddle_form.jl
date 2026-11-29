@@ -64,8 +64,7 @@ function run_saddle(; yaml_file)
     set.l_tether = 10
     n_steps = 100
 
-    materials = KiteGeometry.MaterialTable(
-        KiteGeometry.Material[], Dict{String, Any}())
+    materials = KiteGeometry.MaterialTable()
     points, segments = load_saddle(yaml_file, set, materials;
         unit_stiffness=24.0, unit_damping=1.0,
         diameter=0.002, rest_length=0.01,

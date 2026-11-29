@@ -35,7 +35,7 @@ symbolic name references and a SymbolicAWEModels model ([`PointModel`](@ref),
 knows it connects `:anchor` to `:mass`, but doesn't know their numeric indices yet.
 
 ```julia
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
     Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),
@@ -52,14 +52,11 @@ Alternatively, components can be parsed from a YAML file using
 
 [`system_definition`](@ref) takes the component vectors and:
 
-1. **Completes the winches** — a winch without a `gear_ratio` or `drum_radius` takes
-   `set`'s
-2. **Builds the definition** — the rows and the `materials` they name become a
+1. **Builds the definition** — the rows and the `materials` they name become a
    KiteGeometry `SystemDefinition`
-3. **Completes the wings** — KiteGeometry's `complete_wings!` gives every wing
-   `set.mass` where it carries none and puts its body in its design pose from where
-   its points stand
-4. **Places it** — KiteGeometry's `place!` gives each unset (zero) segment rest length
+2. **Completes the wings** — KiteGeometry's `complete_wings!` puts every wing's body
+   in its design pose from where its points stand
+3. **Places it** — KiteGeometry's `place!` gives each unset (zero) segment rest length
    the length it has between its points, sets each tether's length and rest length
    from its `init_*` columns, shares out pulley rest lengths, applies the transforms
    and carries each body's points and each wing's frame with it (`ignore_l0=true`
@@ -71,7 +68,9 @@ sys = system_definition("my_model", set; points, segments, materials)
 
 Nothing else is computed here: the definition holds only what was authored and where
 it was placed. A [`SymbolicAWEModel`](@ref) built on it, `SymbolicAWEModel(set, sys)`,
-is the run of the definition and compiles nothing. It sets up each wing's aero engine
+is the run of the definition and compiles nothing. A winch without a `gear_ratio` or
+`drum_radius` takes the model's settings', and the points of a wing that carries no mass
+of its own share the settings' `mass` (KiteGeometry's `wing_mass_shares`). It sets up each wing's aero engine
 (VSM panel geometry and its station mapping) and starts the run at the placed pose
 ([`start_run!`](@ref)). Every derived property — a point's total mass, a body's mass,
 centre of mass, inertia and principal frame ([`PrincipalFrameMethod`](@ref)), from the

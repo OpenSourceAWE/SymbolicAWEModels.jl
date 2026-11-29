@@ -67,7 +67,7 @@ const POINT_QUANTITIES = (
     va_b = Derived((sam, i) -> point_apparent_wind(sam, i)),
     total_mass = Derived((sam, i) -> point_total_mass(sam, i)),
     apparent_mass = Parameter(Authored(:apparent_mass, 0.0)),
-    extra_mass = Parameter(Authored(:extra_mass, 0.0)),
+    extra_mass = Parameter((sam, i) -> point_extra_mass(sam, i)),
     body_frame_damping = Parameter((sam, i) ->
         per_axis(sam.definition.points[i].body_frame_damping)),
     world_frame_damping = Parameter((sam, i) ->
@@ -717,6 +717,19 @@ end
 
 # ==================== POINTS ==================== #
 
+"""The mass point `i` of `sam` carries of its own [kg]: its share of the kite mass of the
+model's settings where a wing it frames carries none (KiteGeometry's `wing_mass_shares`),
+else its row's `extra_mass`, else zero."""
+function point_extra_mass(sam, i)
+    authored = something(sam.definition.points[i].extra_mass, 0.0)
+    (isnothing(sam.set) || sam.set.mass <= 0 || !iszero(authored)) && return authored
+    for wing in eachindex(sam.definition.wings)
+        shares = wing_mass_shares(sam.definition, wing, sam.set.mass)
+        haskey(shares, i) && return shares[i]
+    end
+    return authored
+end
+
 """The mass of point `i` of `sam`, its own and half of each segment on it [kg]."""
 function point_total_mass(sam, i)
     mass = run_value(sam, Val(:points), i, Val(:extra_mass))
@@ -1104,7 +1117,8 @@ function wing_rates(sam, wing_idx)
         body(:pos_w) .- collect(run_value(sam, Val(:points), base_point, Val(:pos_w)))
     R_b_to_w = collect(body_rotation(sam, body_idx))
     e_x = R_b_to_w[:, 1]
-    return wing_scalar_kinematics(; rel_pos, e_x, R_t_to_w = sym_calc_R_t_to_w(rel_pos),
+    return wing_scalar_kinematics(; rel_pos, e_x,
+        R_t_to_w = KiteGeometry.calc_R_t_to_w(rel_pos),
         R_v_to_w = calc_R_v_to_w(rel_pos, e_x), R_b_to_w, vel = body(:vel_w),
         acc = body(:acc_w), omega_b = body(:ω_b), alpha_b = zeros(3),
         va_b = collect(body_apparent_wind(sam, body_idx)), twist_offset = 0.0)

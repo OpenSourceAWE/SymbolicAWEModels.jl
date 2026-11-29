@@ -50,7 +50,7 @@ SymbolicAWEModels.origin_ENU
 ```@docs
 SymbolicAWEModels.torque_winch
 SymbolicAWEModels.winch_dynamics
-KiteGeometry.document_value(::SymbolicAWEModels.AbstractWinchModel, ::Nothing, ::Any)
+KiteGeometry.document_cell(::SymbolicAWEModels.AbstractWinchModel)
 ```
 
 ## Segments, tubes and a run's reads
@@ -81,6 +81,7 @@ SymbolicAWEModels.point_beam_anchor
 SymbolicAWEModels.beam_anchor
 SymbolicAWEModels.start_lengths!
 SymbolicAWEModels.point_total_mass
+SymbolicAWEModels.point_extra_mass
 SymbolicAWEModels.station_tether_load
 SymbolicAWEModels.winch_force_vector
 SymbolicAWEModels.wing_rates

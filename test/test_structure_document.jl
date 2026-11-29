@@ -55,7 +55,7 @@ function bodies_and_tubes(set)
     points = Point[
         Point(; name=:tip_anchor, pos_ENU=[1.0, 0.0, 0.0], body=:tip),
         Point(; name=:hub_anchor, pos_ENU=[2.0, 0.0, 0.0], body=:hub)]
-    materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+    materials = KiteGeometry.MaterialTable()
     segments = Segment[
         KiteGeometry.line_segment(:link, (:tip_anchor, :hub_anchor), set, materials;
             rest_length=1.0, diameter=0.004, unit_stiffness=1000.0, density=724.0,
@@ -89,7 +89,7 @@ function pretensioned_tether(set; winches=Winch[])
     points = Point[Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                    Point(; name=:top, pos_ENU=[0.0, 0.0, 10.0], extra_mass=1.0)]
     segments = Segment[]
-    materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+    materials = KiteGeometry.MaterialTable()
     tethers = Tether[KiteGeometry.expand_tether!(points, segments,
         fill(nothing, length(points)), :line, :ground, :top, 2, set, materials;
         init=(; init_stretched_length=10.0, init_stretch_frac=0.99),
@@ -417,7 +417,7 @@ end
     end
 
     @testset "a material holding a Julia callable is refused by both writers" begin
-        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+        materials = KiteGeometry.MaterialTable()
         points = Point[Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                        Point(; name=:hang, pos_ENU=[0.0, 0.0, -1.0], extra_mass=1.0)]
         segments = Segment[KiteGeometry.line_segment(:spring, (:ground, :hang), set,

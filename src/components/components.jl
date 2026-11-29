@@ -427,7 +427,7 @@ The derived scalar kinematics of one wing.
 
 `rel_pos` is the wing origin relative to its transform base point, so the spherical
 angles are centred there rather than on the world origin. The frames come in already
-built ([`calc_R_v_to_w`](@ref), [`sym_calc_R_t_to_w`](@ref)) so a caller may pass
+built ([`calc_R_v_to_w`](@ref), KiteGeometry's `calc_R_t_to_w`) so a caller may pass
 bound variables instead of expressions. `twist_offset` is added to the angle of
 attack, carrying the mid-span twist of a wing that has stations.
 

@@ -176,7 +176,7 @@ using LinearAlgebra
                 acceleration = (position(t + dt) - 2position(t) + position(t - dt)) / dt^2
                 rates = SymbolicAWEModels.wing_scalar_kinematics(; rel_pos=position(t),
                     e_x=[1.0, 0.0, 0.0],
-                    R_t_to_w=SymbolicAWEModels.sym_calc_R_t_to_w(position(t)),
+                    R_t_to_w=SymbolicAWEModels.KiteGeometry.calc_R_t_to_w(position(t)),
                     R_v_to_w=[1.0 0 0; 0 1.0 0; 0 0 1.0],
                     R_b_to_w=[1.0 0 0; 0 1.0 0; 0 0 1.0],
                     vel=velocity, acc=acceleration, omega_b=zeros(3), alpha_b=zeros(3),
@@ -527,8 +527,7 @@ using LinearAlgebra
                 extra_mass=k_side),
         ]
 
-        materials_c = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                                 Dict{String, Any}())
+        materials_c = KiteGeometry.MaterialTable()
         segments_c = KiteGeometry.Segment[
             KiteGeometry.line_segment(:kcu_nose, (:kcu, :nose), set_c, materials_c;
                 rest_length=bridle_l0(:kcu, :nose),

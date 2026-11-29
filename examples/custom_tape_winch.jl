@@ -91,7 +91,7 @@ function SymbolicAWEModels.winch_component(model::CascadedLengthWinch,
                    inertia_total, friction_eps]; name)
 end
 
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
     Point(; name=:mass, pos_ENU=[0.0, 0.0, -50.0], extra_mass=10.0),

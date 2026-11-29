@@ -101,7 +101,7 @@ end
 
 """The `dynamics` cell of a winch row as a structure document writes it: the name of the
 type of `dynamics` under `model`, then its fields."""
-KiteGeometry.document_value(dynamics::AbstractWinchModel, ::Nothing, system) =
+KiteGeometry.document_cell(dynamics::AbstractWinchModel) =
     OrderedDict{String, Any}("model" => String(nameof(typeof(dynamics))),
                              (String(field) => getfield(dynamics, field)
                               for field in fieldnames(typeof(dynamics)))...)

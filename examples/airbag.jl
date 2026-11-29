@@ -72,7 +72,7 @@ for j in 0:N
 end
 
 # ── Build segments ──────────────────────────────────────────────────────
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 membrane(id, a, b) = KiteGeometry.line_segment(Symbol(id), (a, b), set, materials;
     diameter=SEG_DIA, unit_stiffness=SEG_STIFF,
     model=SegmentSpring(; unit_damping=SEG_DAMP, compression_frac=0.0))

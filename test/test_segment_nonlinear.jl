@@ -87,7 +87,7 @@ end
     knots = collect(-0.05:0.005:0.05)
     force_law = SymbolicAWEModels.LinearInterpolation(c1 .* knots, knots)
 
-    materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+    materials = KiteGeometry.MaterialTable()
     ground = Point(; name=:ground, pos_ENU=KVec3(0.0, 0.0, 0.0), fixed=true)
     hang = Point(; name=:hang, pos_ENU=KVec3(0.0, 0.0, -rest_length), extra_mass=mass)
     spring = KiteGeometry.line_segment(:spring, (:ground, :hang), set, materials;
@@ -124,8 +124,7 @@ end
     @testset "Route 2 tether propagation" begin
         tether_len = 3.0
         end_mass = 3.0
-        materials_t = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                                 Dict{String, Any}())
+        materials_t = KiteGeometry.MaterialTable()
         ground2 = Point(; name=:ground, pos_ENU=KVec3(0.0, 0.0, 0.0), fixed=true)
         end_pt = Point(; name=:mass, pos_ENU=KVec3(0.0, 0.0, -tether_len),
                        extra_mass=end_mass)

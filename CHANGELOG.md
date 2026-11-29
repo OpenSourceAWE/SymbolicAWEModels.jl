@@ -20,10 +20,13 @@
 - A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
 - A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
 - Two models built on one definition and one settings object no longer change each other or what they were built from: each holds transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
+- The points of a wing that carries no mass of its own take their share of the kite mass of each model's own settings; a second model on the same definition with another `set.mass` kept the first one's.
+- A winch loaded from a YAML file that gives no `gear_ratio` or `drum_radius` takes them from the settings of the model run on it, not from the settings it was loaded with.
 
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
+- Requires KiteGeometry 0.7.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
 - BREAKING: `SystemStructure` is gone; use KiteGeometry's `SystemDefinition`.
 - BREAKING: `NamedCollection` is gone; use the definition's KiteGeometry row collections.

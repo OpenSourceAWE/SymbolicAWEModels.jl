@@ -96,7 +96,7 @@ function scalar_eqs!(
             eqs
             vec(R_v_to_w[:, :, wing_idx]) ~
                 vec(calc_R_v_to_w(rel_pos, e_x[:, wing_idx]))
-            vec(R_t_to_w[:, :, wing_idx]) ~ vec(sym_calc_R_t_to_w(rel_pos))
+            vec(R_t_to_w[:, :, wing_idx]) ~ vec(KiteGeometry.calc_R_t_to_w(rel_pos))
             heading[wing_idx] ~ scalars.heading
             turn_rate[:, wing_idx] ~ scalars.turn_rate
             turn_acc[:, wing_idx] ~ scalars.turn_acc

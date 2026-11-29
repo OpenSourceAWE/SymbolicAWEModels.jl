@@ -644,15 +644,11 @@ winches:
     - "name"
     - "tethers"
     - "winch_point"
-    - "gear_ratio"
-    - "drum_radius"
     - "dynamics"
   units:
     - "-"
     - "-"
     - "-"
-    - "-"
-    - "m"
     - "-"
   data:
     -
@@ -660,8 +656,6 @@ winches:
       -
         - "main_tether"
       - "ground"
-      - 1.0
-      - 0.11
       - model: "TorqueWinch"
         friction_epsilon: 6.0
 wings:
@@ -756,7 +750,7 @@ bodies:
       -
         - 0.9688212939880393
         - 0.0
-        - 0.2477605705420883
+        - 0.24776057054208828
         - 0.0
       - 0.0
       -

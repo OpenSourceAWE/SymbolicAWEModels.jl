@@ -412,8 +412,7 @@ environment:
     @testset "Route 2 auto-generated tether" begin
         using SymbolicAWEModels: SystemDefinition, SymbolicAWEModel, KiteGeometry, init!
 
-        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                               Dict{String, Any}())
+        materials = KiteGeometry.MaterialTable()
         points = KiteGeometry.Point[
             Point(; name=:mass, pos_ENU=[0.0, 0.0, -100.0],
                   extra_mass=5.0),
@@ -520,8 +519,7 @@ environment:
     @testset "Tether without winch" begin
         using SymbolicAWEModels: SystemDefinition, SymbolicAWEModel, KiteGeometry
 
-        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                               Dict{String, Any}())
+        materials = KiteGeometry.MaterialTable()
         points = [
             Point(; name=:top, pos_ENU=[0.0, 0.0, -50.0],
                   extra_mass=5.0),
@@ -587,8 +585,7 @@ environment:
         using SymbolicAWEModels: SystemDefinition, SymbolicAWEModel, KiteGeometry,
             validate_winch_component
 
-        materials_l = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                                 Dict{String, Any}())
+        materials_l = KiteGeometry.MaterialTable()
         points_l = [
             Point(; name=:ground_l, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
             Point(; name=:mass_l, pos_ENU=[0.0, 0.0, -50.0],

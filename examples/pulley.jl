@@ -24,7 +24,7 @@ set.v_wind = 10.0
 set.abs_tol = 1e-3
 set.rel_tol = 1e-3
 
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor1, pos_ENU=[0, 0, 2], fixed=true),
     Point(; name=:anchor2, pos_ENU=[2, 0, 2], fixed=true),

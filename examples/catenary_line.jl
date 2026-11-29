@@ -40,7 +40,7 @@ end
 push!(points, Point(; name=:right, pos_ENU=[horizontal_span, 0, 5], fixed=true))
 
 rest_length_seg = total_length / n_segments
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 segments = KiteGeometry.Segment[]
 for i in 1:n_segments
     push!(segments, KiteGeometry.line_segment(

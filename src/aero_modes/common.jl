@@ -1187,7 +1187,7 @@ function write_wing_scalars!(sam, wing_idx; base_point=0, alpha_b=zeros(3))
     R_b_to_w = collect(body_rotation(sam, body_idx))
     e_x = R_b_to_w[:, 1]
     scalars = wing_scalar_kinematics(; rel_pos, e_x,
-        R_t_to_w = sym_calc_R_t_to_w(rel_pos),
+        R_t_to_w = KiteGeometry.calc_R_t_to_w(rel_pos),
         R_v_to_w = calc_R_v_to_w(rel_pos, e_x), R_b_to_w,
         vel = collect(run_value(sam, Val(:bodies), body_idx, Val(:vel_w))),
         acc = collect(run_value(sam, Val(:bodies), body_idx, Val(:acc_w))),

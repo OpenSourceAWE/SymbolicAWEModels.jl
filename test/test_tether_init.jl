@@ -504,8 +504,7 @@ winches:
     @testset "Placement moves a rigid body (BODY_STATIC anchor)" begin
         seg_len = 1.0
         inertia = [0.01, 0.1, 0.1]
-        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                               Dict{String, Any}())
+        materials = KiteGeometry.MaterialTable()
         push!(materials.rows, Material(; name=:breukels2011, law="breukels2011",
             parameters=KiteGeometry.tube_law_parameters(:breukels2011)))
         bodies = [
@@ -636,8 +635,7 @@ winches:
     riding the first tube, with a tail off a point riding the second."""
     function tube_rider_beam(name)
         inertia = [0.01, 0.01, 0.01]
-        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                               Dict{String, Any}())
+        materials = KiteGeometry.MaterialTable()
         push!(materials.rows, Material(; name=:breukels2011, law="breukels2011",
             parameters=KiteGeometry.tube_law_parameters(:breukels2011)))
         bodies = [Body(; name=Symbol(:node, i), pos_ENU=[Float64(i - 1), 0.0, 0.0],
@@ -756,8 +754,7 @@ winches:
     end
 
     @testset "a tether without a winch builds on the kernel backend" begin
-        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[],
-                                               Dict{String, Any}())
+        materials = KiteGeometry.MaterialTable()
         points = [Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                   Point(; name=:middle, pos_ENU=[0.0, 0.0, -5.0], extra_mass=0.5),
                   Point(; name=:mass, pos_ENU=[0.0, 0.0, -10.0], extra_mass=1.0)]

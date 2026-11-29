@@ -100,12 +100,11 @@ end
                       tethers, winches, wings, bodies, tubes, ignore_l0=false)
 
 The `SystemDefinition` named `name` of KiteGeometry rows, completed from `set` and placed:
-every wing's body is put in its design pose and given `set.mass` where it carries none
-(KiteGeometry's `complete_wings!`), and the whole is placed by KiteGeometry's `place!`,
-with every segment's `rest_length` set to its placed length where `ignore_l0`. `materials`
-holds the `Material` rows the segments and tubes name, as a vector or as the
-`MaterialTable` KiteGeometry's `line_segment` and `expand_tether!` fill. A wing's body is
-one of `bodies`.
+every wing's body is put in its design pose (KiteGeometry's `complete_wings!`), and the
+whole is placed by KiteGeometry's `place!`, with every segment's `rest_length` set to its
+placed length where `ignore_l0`. `materials` holds the `Material` rows the segments and
+tubes name, as a vector or as the `MaterialTable` KiteGeometry's `line_segment` and
+`expand_tether!` fill. A wing's body is one of `bodies`.
 
 `name` is also the `system_name` that keys the compiled-model cache, so systems of the
 same structural shape should share one.

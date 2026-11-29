@@ -94,7 +94,7 @@ unit_stiffness = 614600.0  # [N]
 unit_damping = 473.0       # [Ns]
 diameter = 0.002           # [m]
 
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 segments = Segment[]
 
 for i in 1:n_segments
@@ -233,7 +233,7 @@ points = [
     Point(; name=:weight, pos_ENU=[0.1, 0.0, 0.0], extra_mass=0.1),
 ]
 
-materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+materials = KiteGeometry.MaterialTable()
 spring = SegmentSpring(; unit_damping)
 segments = [
     KiteGeometry.line_segment(:to_left,  (:pulley, :left), set, materials;

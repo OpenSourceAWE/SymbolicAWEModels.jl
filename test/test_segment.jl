@@ -744,7 +744,7 @@ end
     @test count(==(:free), values(roles)) == 10
     @test count(==(:winched_tether), values(roles)) == 6
 
-    materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+    materials = KiteGeometry.MaterialTable()
     points = [Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
               Point(; name=:knot, pos_ENU=[0.0, 0.0, 10.0]),
               Point(; name=:line_end, pos_ENU=[5.0, 0.0, 0.0]),

@@ -116,34 +116,6 @@ function calc_R_v_to_w(wing_pos, e_x)
 end
 
 """
-    sym_calc_R_t_to_w(wing_pos)
-
-Symbolic form of KiteGeometry's `calc_R_t_to_w`, with its fallback at the zenith, that uses
-explicit element access to avoid slice scalarization issues.
-"""
-function sym_calc_R_t_to_w(wing_pos)
-    wp1, wp2, wp3 = wing_pos[1], wing_pos[2], wing_pos[3]
-
-    # z = normalize(wing_pos)
-    wp_norm = smooth_norm((wp1, wp2, wp3))
-    z1, z2, z3 = wp1 / wp_norm, wp2 / wp_norm, wp3 / wp_norm
-
-    # y = normalize([-wp2, wp1, 0]), else y itself at the zenith
-    yu1, yu2, yu3 = -wp2, wp1, 0
-    y_norm = smooth_norm((yu1, yu2, yu3))
-    at_zenith = (abs(wp1) < 1e-6) & (abs(wp2) < 1e-6)
-    y1, y2, y3 = ifelse(at_zenith, 0, yu1 / y_norm), ifelse(at_zenith, 1, yu2 / y_norm),
-                 ifelse(at_zenith, 0, yu3 / y_norm)
-
-    # x = y × z
-    x1 = y2 * z3 - y3 * z2
-    x2 = y3 * z1 - y1 * z3
-    x3 = y1 * z2 - y2 * z1
-
-    return [x1 y1 z1; x2 y2 z2; x3 y3 z3]
-end
-
-"""
     Base.getindex(x::ModelingToolkit.Symbolics.Arr, idxs::Vector{Int64})
 
 Extend `Base.getindex` to allow indexing a symbolic array with a vector of

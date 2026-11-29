@@ -175,7 +175,7 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
     @testset "a run reads a segment's compression from its row, else 0.1 and 1.0" begin
         points = [Point(; name=:a, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                   Point(; name=:b, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
-        materials = KiteGeometry.MaterialTable(KiteGeometry.Material[], Dict{String, Any}())
+        materials = KiteGeometry.MaterialTable()
         segment(name; columns...) = KiteGeometry.line_segment(name, (:a, :b), set,
             materials; diameter=0.002, model=SegmentSpring(; columns...))
         sys = system_definition("compression", set; points, materials,
