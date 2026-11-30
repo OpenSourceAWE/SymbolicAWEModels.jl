@@ -432,9 +432,9 @@ its largest unbalanced load and the residual it must fall below [N, N m].
 function loads_at!(problem::EquilibriumProblem, u, rtol)
     (; sam) = problem
     settle!(sam, u)
-    if has_vsm_wing(sam.state)
-        refresh_aero!(sam; cold_start = true, vsm_warn_on_fail = true)
-        sync_params!(sam.prob.param_sync, sam.integrator, sam.state)
+    if has_vsm_wing(sam)
+        refresh_aero!(sam; vsm_warn_on_fail = true)
+        sync_params!(sam.prob.param_sync, sam.integrator, sam)
     end
     force = generalized_force(problem, u)
     return (; force, residual = largest_load(problem, unbalanced(problem, u, force)),
