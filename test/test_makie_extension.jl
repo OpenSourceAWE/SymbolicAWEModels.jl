@@ -41,7 +41,7 @@ else
 using SymbolicAWEModels
 using SymbolicAWEModels: KVec3
 using KiteUtils
-using VortexStepMethod
+import VortexStepMethod
 
 # ============================================================================
 # Minimal 3-point, 2-segment YAML (same pattern as test_segment.jl). Two
