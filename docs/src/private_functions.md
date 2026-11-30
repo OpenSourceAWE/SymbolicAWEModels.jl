@@ -408,7 +408,6 @@ SymbolicAWEModels.validate_station_modes
 SymbolicAWEModels.body_ride_eqs
 SymbolicAWEModels.beam_hermite_ride_eqs
 SymbolicAWEModels.point_damping_accel
-SymbolicAWEModels.point_frame_damping
 SymbolicAWEModels.flight_sources
 SymbolicAWEModels.broadcast_damping
 SymbolicAWEModels.assign_damping!
@@ -600,7 +599,8 @@ SymbolicAWEModels.transform_base_point
 SymbolicAWEModels.transform_base
 SymbolicAWEModels.damping_base
 SymbolicAWEModels.point_wing
-SymbolicAWEModels.free_point_wings
+SymbolicAWEModels.damping_wings
+SymbolicAWEModels.loose_chain!
 SymbolicAWEModels.world_fixed_points
 ```
 

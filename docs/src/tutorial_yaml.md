@@ -308,6 +308,7 @@ how a plain line is split into several segments.
 | `init_stretched_length` | Float/nothing | Placed (stretched) standoff [m]; [`place!`](@ref) moves the free end to span it. `nothing` = keep the point geometry |
 | `init_tether_force` | Float/nothing | Target initial spring force [N], default 0 |
 | `init_stretch_frac` | Float/nothing | Initial unstretched/stretched ratio; 1.0 is untensioned, `> 1` slack. Excludes `init_tether_force` |
+| `body_frame_damping` | Float/[x,y,z]/nothing | The `body_frame_damping` [1/s] of each inner point that sets none, against the small-earth frame of the wing the tether flies. `nothing` = leave the points as they are |
 
 ### Winches
 

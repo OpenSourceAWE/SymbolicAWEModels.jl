@@ -311,52 +311,65 @@ function point_wing(sys_struct, point)
 end
 
 """
-    free_point_wings(sys_struct) -> Vector{Int}
+    damping_wings(sys_struct) -> Vector{Int}
 
-For each point, the wing whose tether, bridle or KCU chain it is a free particle of: a
-`DYNAMIC` point of no wing, riding nothing and splitting no pulley, joined by segments
-through other such points, without crossing a world-fixed point
-([`world_fixed_points`](@ref)), to points of that wing and of no other. 0 for every
-other point.
+For each point, the wing whose [`small_earth_frame`](@ref) its body-frame damping acts
+against: its own `wing_idx`, or for a free `DYNAMIC` point of no wing the wing its
+tether, bridle or KCU chain hangs from. Such a point belongs to a wing when the free
+points it is joined to by segments, without crossing a world-fixed point
+([`world_fixed_points`](@ref)), touch points of that wing ([`point_wing`](@ref)) and of
+no other. A free point of no wing with a non-zero `body_frame_damping` errors.
 """
-function free_point_wings(sys_struct)
-    points, segments = sys_struct.points, sys_struct.segments
+function damping_wings(sys_struct)
+    points = sys_struct.points
     fixed = world_fixed_points(points, sys_struct.winches, sys_struct.bodies,
                                sys_struct.tubes)
-    pulley_points = Set(pulley_point_index(sys_struct, pulley)
-                        for pulley in sys_struct.pulleys)
-    loose = [point.type == DYNAMIC && point_wing(sys_struct, point) == 0 &&
-             point.body_idx == 0 && point.tube_idx == 0 && !(point.idx in fixed)
-             for point in points]
+    wings = [point.wing_idx for point in points]
+    loose = [point.type == DYNAMIC && point.wing_idx == 0 && point.body_idx == 0 &&
+             point.tube_idx == 0 && !(point.idx in fixed) for point in points]
     neighbours = [Int[] for _ in points]
-    for segment in segments
+    for segment in sys_struct.segments
         i, j = segment.point_idxs
         push!(neighbours[i], j)
         push!(neighbours[j], i)
     end
-    wings = zeros(Int, length(points))
     seen = falses(length(points))
-    for start in points
-        (loose[start.idx] && !seen[start.idx]) || continue
-        chain, touched, queue = Int[], Set{Int}(), [start.idx]
-        seen[start.idx] = true
-        while !isempty(queue)
-            idx = pop!(queue)
-            push!(chain, idx)
-            for next in neighbours[idx]
-                if loose[next]
-                    seen[next] || (seen[next] = true; push!(queue, next))
-                elseif !(next in fixed) && point_wing(sys_struct, points[next]) > 0
-                    push!(touched, point_wing(sys_struct, points[next]))
-                end
-            end
+    for start in findall(loose)
+        seen[start] && continue
+        chain, touched = loose_chain!(seen, neighbours, loose, start), Set{Int}()
+        for idx in chain, next in neighbours[idx]
+            wing = point_wing(sys_struct, points[next])
+            loose[next] || next in fixed || wing == 0 || push!(touched, wing)
         end
-        length(touched) == 1 || continue
-        for idx in chain
-            idx in pulley_points || (wings[idx] = only(touched))
-        end
+        length(touched) == 1 && (wings[chain] .= only(touched))
+    end
+    for point in points
+        loose[point.idx] && wings[point.idx] == 0 &&
+            any(!iszero, point.body_frame_damping) && error("Point $(point.name) sets " *
+            "body_frame_damping but belongs to no wing, so it has no frame to damp in.")
     end
     return wings
+end
+
+"""
+    loose_chain!(seen, neighbours, loose, start) -> Vector{Int}
+
+The `loose` points joined to `start` through `loose` points by the segment
+`neighbours`, marking each `seen`.
+"""
+function loose_chain!(seen, neighbours, loose, start)
+    chain, queue = Int[], [start]
+    seen[start] = true
+    while !isempty(queue)
+        idx = pop!(queue)
+        push!(chain, idx)
+        for next in neighbours[idx]
+            (loose[next] && !seen[next]) || continue
+            seen[next] = true
+            push!(queue, next)
+        end
+    end
+    return chain
 end
 
 """

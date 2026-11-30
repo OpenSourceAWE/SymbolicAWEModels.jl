@@ -2622,22 +2622,20 @@ body_frame_damp_accel(vel, body_damp, orientation, frame, pos) =
         (orientation' * (collect(vel) .- frame_velocity(frame, pos))))
 
 """
-    WingNodePoint(s, params, inputs, idx; name, chain_wing = 0)
+    WingNodePoint(s, params, inputs, idx; name)
 
 A free particle tied to a wing: the shared [`Particle`](@ref) motion plus the
 body-frame damping `point_eqs!` adds for a point that damps against its wing's
 [`flight_frame`](@ref) rather than the world, on the body its `inputs` name `wing` about
-the tether base they name `base`. A node of the wing damps with its own coefficient, a
-free particle of the tether, bridle or KCU chain of wing `chain_wing` with that wing's
-([`free_point_wings`](@ref)). Its aerodynamic force arrives at `force_in` from
-[`ParticleWingAero`](@ref), like any other load.
+the tether base they name `base`. It is a node of the wing or a free particle of its
+tether, bridle or KCU chain ([`damping_wings`](@ref)). Its aerodynamic force arrives at
+`force_in` from [`ParticleWingAero`](@ref), like any other load.
 """
-function WingNodePoint(s, params, inputs, idx; name, chain_wing = 0)
+function WingNodePoint(s, params, inputs, idx; name)
     io = point_variables()
     pars = point_particle_params(params, idx)
-    coefficient = chain_wing > 0 ? params.bodies[chain_wing].body_frame_damping :
-        params.points[idx].body_frame_damping
-    body_damping = body_frame_damp_accel(io.vel, coefficient, wing_axes(inputs.wing),
+    body_damping = body_frame_damp_accel(io.vel, params.points[idx].body_frame_damping,
+                                         wing_axes(inputs.wing),
                                          flight_frame(inputs.wing, inputs.base), io.pos)
     eqs = [dynamic_point_dynamics(s, io.pos, io.vel, io.force_in,
                                   pars.extra_mass + io.mass_in, pars, io.net_force;

@@ -54,8 +54,8 @@ points:
   data:
     - [attach_left, [-2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
     - [attach_right, [2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
-    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 50.0, 0.0, 0.0, 0.0]
-    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 50.0, 0.0, 0.0, 0.0]
+    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 0.0, 0.0, 0.0, 0.0]
 
 ###########################
 ## Segments ###############
@@ -106,8 +106,8 @@ points:
   data:
     - [attach_left, [-2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
     - [attach_right, [2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
-    - [pulley_point, [0.0, 0.0, 4.34], DYNAMIC, nothing, nothing, 0.0, 50.0, 0.0, 0.0, 0.0]
-    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 50.0, 0.0, 0.0, 0.0]
+    - [pulley_point, [0.0, 0.0, 4.34], DYNAMIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 0.0, 0.0, 0.0, 0.0]
 
 ###########################
 ## Segments ###############
@@ -223,7 +223,7 @@ system:
         @test pulley_point.type == SymbolicAWEModels.DYNAMIC
         @test pulley_point.pos_ENU[1] == 0.5  # Off-center at x=0.5
         @test pulley_point.extra_mass == 0.0
-        @test pulley_point.body_frame_damping == KVec3(50.0, 50.0, 50.0)
+        @test pulley_point.body_frame_damping == zeros(KVec3)
 
         # Verify weight is DYNAMIC with 1.0 kg mass
         weight = sys.points[:weight]
@@ -626,8 +626,6 @@ system:
             left.unit_damping = factor * nominal
             right.unit_damping = factor * nominal
             pulley.efficiency, pulley.damping, pulley.brake = 1.0, 0.0, false
-            sam.sys_struct.points[:pulley_point].body_frame_damping = zeros(3)
-            sam.sys_struct.points[:weight].body_frame_damping = zeros(3)
             sam.sys_struct.segments[:main_tether].unit_damping = 0.0
             place!(sam; prn=false)
             init!(sam; prn=false)

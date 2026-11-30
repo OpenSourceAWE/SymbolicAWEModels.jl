@@ -66,7 +66,7 @@ How one point is realised: `kind` is `:particle`, `:anchor`, `:pulley`, `:winch`
 `:wing_node`, `:ride` or `:hermite`. A `:pulley` point carries the pulley it splits
 and one of that pulley's segments (whose material gives the rope mass); a `:winch`
 point carries its winch; a `:wing_node` point, a node of a wing or a free particle of
-its tether, bridle or KCU chain ([`free_point_wings`](@ref)), carries that wing; a
+its tether, bridle or KCU chain ([`damping_wings`](@ref)), carries that wing; a
 `:ride` point carries the body it is anchored to.
 `element_idx` is the Timoshenko tube a `:hermite` point rides, or the station of a
 `:twist_node`.
@@ -90,7 +90,7 @@ a winch anchor, and the rest follow their `DynamicsType`.
 """
 function classify_points(sys_struct)
     roles = [PointRole(:none, 0, 0, 0, 0, 0) for _ in sys_struct.points]
-    chain_wings = free_point_wings(sys_struct)
+    wings = damping_wings(sys_struct)
     for (i, point) in enumerate(sys_struct.points)
         if rigid_wing_node(sys_struct, point)
             roles[i] = PointRole(:twist_node, 0, 0, 0, point.wing_idx,
@@ -111,7 +111,7 @@ function classify_points(sys_struct)
         point.type in (STATIC, DYNAMIC) || error(
             "KernelBackend: point $(point.name) has type $(point.type); only " *
             "STATIC, DYNAMIC and BODY_STATIC are supported so far.")
-        wing = point.wing_idx > 0 ? point.wing_idx : chain_wings[i]
+        wing = wings[i]
         kind = point.type == STATIC ? :anchor : wing != 0 ? :wing_node : :particle
         roles[i] = PointRole(kind, 0, 0, 0, wing, 0)
     end
@@ -863,13 +863,9 @@ function add_point!(builder, table, bindings, links, sam, idx, role, bodies, wre
     sources = nothing
     entry = if role.kind === :wing_node
         sources = damping_sources(sys_struct, role.body_idx, role.body_idx)
-        chain_wing = sys_struct.points[idx].wing_idx > 0 ? 0 : role.body_idx
-        chain_wing > 0 && (index_map[:bodies] = chain_wing)
-        key = Symbol(chain_wing > 0 ? :wing_chain : :wing_node,
-                     haskey(sources, :base) ? "" : "_unbased")
+        key = haskey(sources, :base) ? :wing_node : :wing_node_unbased
         kernel!(builder, table, sam, key, idx,
-                (params, inputs) -> WingNodePoint(sam, params, inputs, idx; name = key,
-                                                  chain_wing),
+                (params, inputs) -> WingNodePoint(sam, params, inputs, idx; name = key),
                 PARTICLE_INPUTS, PARTICLE_OUTPUTS; sources)
     elseif role.kind === :particle
         kernel!(builder, table, sam, :particle, idx,
