@@ -22,8 +22,8 @@ using LinearAlgebra
 The 2plate kite of the structural `geometry` file on the `KernelBackend`.
 """
 function kernel_2plate(geometry)
-    sys, set, transforms = load_2plate_sys("2plate_kite"; geometry)
-    return SymbolicAWEModel(set, sys; transforms, backend = KernelBackend())
+    sys, set, vsm_set, transforms = load_2plate_sys("2plate_kite"; geometry)
+    return SymbolicAWEModel(set, sys; transforms, vsm_set, backend = KernelBackend())
 end
 
 """
@@ -34,15 +34,22 @@ end
 """
 function start_at!(sam; elevation, v_wind)
     sam.set.v_wind = v_wind
-    transform = sam.state.transforms[1]
+    transform = sam.transforms[1]
     transform.elevation = deg2rad(elevation)
     transform.azimuth = 0.0
     transform.heading = 0.0
     place!(sam)
     init!(sam; prn = false)
-    foreach(winch -> winch.brake = 1.0, sam.state.winches)
+    foreach(idx -> set_run_value!(sam, :winches, idx, :brake, 1.0),
+            eachindex(sam.definition.winches))
     return sam
 end
+
+"""Give every point of `sam` the world-frame `damping` [1/s] on all three axes."""
+damp_points!(sam, damping) =
+    foreach(eachindex(sam.definition.points)) do idx
+        set_run_value!(sam, :points, idx, :world_frame_damping, fill(damping, 3))
+    end
 
 """The free point positions of `sam`'s ODE state, one column per point."""
 point_positions(sam) =
@@ -86,11 +93,11 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test result.converged
         equilibrium = point_positions(particle)
         SymbolicAWEModels.settle!(particle, start_state)
-        set_world_frame_damping(particle.state.points, 2.0)
+        damp_points!(particle, 2.0)
         for _ in 1:6000
             next_step!(particle; dt = 0.05)
         end
-        set_world_frame_damping(particle.state.points, 0.0)
+        damp_points!(particle, 0.0)
         @test largest_distance(point_positions(particle), equilibrium) < 2e-3
         @test largest_distance(equilibrium, start) > 0.1
     end
@@ -118,9 +125,9 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         find_equilibrium!(particle)
         undamped = point_positions(particle)
         SymbolicAWEModels.settle!(particle, start)
-        set_world_frame_damping(particle.state.points, 5.0)
+        damp_points!(particle, 5.0)
         find_equilibrium!(particle)
-        set_world_frame_damping(particle.state.points, 0.0)
+        damp_points!(particle, 0.0)
         @test largest_distance(point_positions(particle), undamped) < 1e-9
     end
 
@@ -153,8 +160,9 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test result.converged
         problem = EquilibriumProblem(particle)
         g = particle.set.g_earth
-        weight_moment = sum(particle.state.points) do point
-            cross(point.pos_w .- problem.base, [0.0, 0.0, -point.total_mass * g])
+        weight_moment = sum(eachindex(particle.definition.points)) do idx
+            cross(run_value(particle, :points, idx, :pos_w) .- problem.base,
+                  [0.0, 0.0, -run_value(particle, :points, idx, :total_mass) * g])
         end
         @test norm(weight_moment) > 10
         @test result.moment ≈ weight_moment rtol = 1e-5
@@ -170,8 +178,8 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
     end
 
     @testset "a model on the monolith backend is refused by name" begin
-        sys, set, transforms = load_2plate_sys("2plate_kite")
-        monolith = SymbolicAWEModel(set, sys; transforms,
+        sys, set, vsm_set, transforms = load_2plate_sys("2plate_kite")
+        monolith = SymbolicAWEModel(set, sys; transforms, vsm_set,
                                     backend = SymbolicAWEModels.MonolithBackend())
         @test_throws "KernelBackend" find_equilibrium!(monolith)
     end
