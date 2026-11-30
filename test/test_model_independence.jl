@@ -70,6 +70,24 @@ using KiteUtils
         @test kite_pos(SymbolicAWEModel(set, sys; transforms)) == design_pos
     end
 
+    @testset "a model column written on one model's row reaches only that run" begin
+        damping(sam) = run_value(sam, :segments, :line, :unit_damping)
+        function stepped_velocity(sam)
+            init!(sam; prn=false)
+            next_step!(sam; dt=0.01)
+            return run_value(sam, :points, :kite, :vel_w)
+        end
+        other = SymbolicAWEModel(set, sys; transforms)
+        velocity = stepped_velocity(SymbolicAWEModel(set, sys; transforms))
+        sam_a.definition.segments[:line].unit_damping = 50.0
+        @test isnothing(sys.segments[:line].unit_damping)
+        @test isnothing(other.definition.segments[:line].unit_damping)
+        stepped_velocity(sam_a)
+        @test damping(sam_a) == 50.0
+        @test stepped_velocity(other) == velocity
+        @test damping(other) != 50.0
+    end
+
     @testset "a winch's drum follows each model's settings" begin
         drum(sam) = (run_value(sam, :winches, :winch, :gear_ratio),
                      run_value(sam, :winches, :winch, :drum_radius))

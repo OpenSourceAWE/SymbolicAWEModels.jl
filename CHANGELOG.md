@@ -19,7 +19,7 @@
 - A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor; it read back a default `TorqueWinch`.
 - A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
 - A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
-- Two models built on one definition and one settings object no longer change each other or what they were built from: each holds transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
+- Two models built on one definition and one settings object no longer change each other or what they were built from: each holds rows, row models and transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
 - The points of a wing that carries no mass of its own take their share of the kite mass of each model's own settings; a second model on the same definition with another `set.mass` kept the first one's.
 - A winch loaded from a YAML file that gives no `gear_ratio` or `drum_radius` takes them from the settings of the model run on it, not from the settings it was loaded with.
 
@@ -77,7 +77,6 @@
 - BREAKING: `.type` and `.dynamics_type` are gone; use `point_type(p)`, `body_type(b)`, `station_type(s)`, `pulley_type(p)` or `body_dynamics_type(w)`.
 - BREAKING: The model is the run: `SymbolicAWEModel(set, sys; transforms, vsm_set, aero, wind_mode)` starts a run of `sys` at its placed pose and compiles nothing until `init!`.
 - BREAKING: `sam.sys_struct` is gone; use `sam.definition`, which a run never writes.
-- Two models on one definition share nothing they can change.
 - BREAKING: `init_sys_struct!`, `update_mass_properties!`, `init_rest_geometry!` and `init_derived_properties!` are gone.
 - BREAKING: A run's values are read with `run_value` and written with `set_run_value!`; a value with a `SysState` column is in `sam.sysstate`.
 - A segment's stiffness, damping and rest length, a tube's rigidities, the apparent masses, and the dampings, drag, external forces and settings of points, bodies, pulleys and winches are parameters of the run's integrator.

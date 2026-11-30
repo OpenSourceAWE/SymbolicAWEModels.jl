@@ -538,9 +538,12 @@ system:
         @test SymbolicAWEModels.pulley_friction_force((; sheave..., damping = 5.0),
                                                       0.3, 0.0) ≈ 1.5
 
-        # The same friction and brake authored on the pulley's row before init! reach
-        # the run.
-        row = sys.pulleys[:main_pulley]
+        # The same friction and brake authored on the model's own pulley row before
+        # init! reach the run.
+        row = sam.definition.pulleys[:main_pulley]
+        authored(pulley_row) = (pulley_row.efficiency, pulley_row.damping,
+                                pulley_row.friction_epsilon, pulley_row.brake)
+        design = authored(sys.pulleys[:main_pulley])
         """Peak rope speed over 0.5 s from the off-centre start, at this friction
         authored on the row."""
         function authored_peak_rope_speed(efficiency, damping, friction_epsilon)
@@ -568,10 +571,7 @@ system:
             next_step!(sam; dt=0.001, vsm_interval=0)
         end
         @test pulley(:len) ≈ held atol=1e-9
-
-        println("\n  ====== Peak rope speed: free=$(round(free*1000, digits=1))mm/s, " *
-                "damped=$(round(damped*1000, digits=1))mm/s, " *
-                "lossy=$(round(lossy*1000, digits=1))mm/s ======\n")
+        @test authored(sys.pulleys[:main_pulley]) == design
     end
 
     # ========================================================================
