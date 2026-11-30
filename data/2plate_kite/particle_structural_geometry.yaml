@@ -1,7 +1,7 @@
 ##############################
-## System Structure ##########
+## System Definition #########
 ##############################
-# This file defines the 2-plate kite SystemStructure components
+# This file defines the 2-plate kite system definition: its points, segments and blocks
 # Indices are auto-generated from order - only names are needed
 
 ###########################

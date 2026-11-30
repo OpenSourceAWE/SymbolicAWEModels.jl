@@ -20,11 +20,13 @@ end
 using Test
 using LinearAlgebra
 using SymbolicAWEModels
-using SymbolicAWEModels: KernelBackend, MonolithBackend, sync_params!, sync_initial!,
-                         body_integration, small_earth_frame, frame_velocity,
-                         damping_base, damping_base_position, body_frame_damp_accel,
-                         damping_wings, flight_frame, InputRegistry, InputView,
-                         SourceRead, input_unknowns, VortexStepMethod
+using SymbolicAWEModels: KernelBackend, MonolithBackend, sync_initial!, body_integration,
+                         small_earth_frame, frame_velocity, damping_base,
+                         damping_base_position, parameter_access, wing_body,
+                         damping_wing, point_wing, PointModel, SegmentSpring, KVec3,
+                         KiteGeometry, system_definition, flight_frame,
+                         InputRegistry, InputView, SourceRead, input_unknowns,
+                         VortexStepMethod
 using KiteUtils
 
 """Rotation by `angle` [rad] about unit `axis`."""
@@ -33,49 +35,49 @@ rotation(axis, angle) = cos(angle) * I + sin(angle) * [0 -axis[3] axis[2];
 
 """
     flying_two_plate(backend, geometry, root, elevation_vel; tether_damping = nothing)
+        -> SymbolicAWEModel
 
 The 2plate kite built from `geometry` on `backend`, initialised while its transform
-turns it over the sphere about the ground point at `elevation_vel` [rad/s].
-`tether_damping` [1/s] goes in the tether row's `body_frame_damping` column.
+turns it over the sphere about the ground point at `elevation_vel` [rad/s], the inner
+points of its tether given `tether_damping` [1/s] as their `body_frame_damping`.
 """
 function flying_two_plate(backend, geometry, root, elevation_vel; tether_damping = nothing)
     data_path = joinpath(root, string(nameof(typeof(backend))), geometry, "2plate_kite")
     mkpath(dirname(data_path))
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force = true)
-    isnothing(tether_damping) ||
-        add_tether_damping(joinpath(data_path, geometry), tether_damping)
     set_data_path(data_path)
     set = Settings("system.yaml")
     vsm_set = VortexStepMethod.VSMSettings(
         joinpath(data_path, "vsm_settings.yaml"); data_prefix = false)
-    sys, transforms = load_sys_struct_from_yaml(
-        joinpath(data_path, geometry);
-        system_name = "small_earth_frame_damping", set, vsm_set)
+    sys, transforms = load_authoring(joinpath(data_path, geometry);
+                                     name = "small_earth_frame_damping", set)
     transforms[1].elevation_vel = elevation_vel
-    sam = SymbolicAWEModel(set, sys; transforms, backend)
+    isnothing(tether_damping) ||
+        set_body_frame_damping(sys, tether_damping, tether_points(sys))
+    sam = SymbolicAWEModel(set, sys; transforms, vsm_set, backend)
     init!(sam; prn = false, remake = true)
     return sam
 end
 
-"""Give the tethers of the structure document at `path` a `body_frame_damping` column."""
-function add_tether_damping(path, damping)
-    lines = readlines(path)
-    header = findfirst(contains("headers: [name, start_point"), lines)
-    lines[header] = replace(lines[header], "]" => ", body_frame_damping]")
-    row = findfirst(contains("- [main_tether"), lines)
-    lines[row] = replace(lines[row], r"\]$" => ", $damping]")
-    write(path, join(lines, "\n"))
-end
+"""The indices of the inner points of the 2plate kite's tether in definition `sys`."""
+tether_points(sys) = findall(point -> startswith(string(point.name), "main_tether"),
+                             sys.points)
 
-"""Rate of the model's state at its initial state after `change!(sam.state)`."""
+"""Rate of the model's state at its initial state after `change!(sam)`."""
 function state_rate(sam, change! = identity)
-    change!(sam.state)
-    sync_initial!(sam.prob.initial_sync, sam.prob.prob, sam.state)
+    change!(sam)
+    sync_initial!(sam.prob.initial_sync, sam.prob.prob, sam)
     u = copy(sam.prob.prob.u0)
     du = similar(u)
     sam.prob.prob.f(du, u, sam.integrator.p, sam.integrator.t)
     return du
 end
+
+"""The `(collection, index, quantity)` of each angular and body-frame damping parameter
+the model compiled."""
+damping_parameters(sam) = filter(path -> !isnothing(parameter_access(sam, path)),
+    [[(:bodies, i, :angular_damping) for i in eachindex(sam.definition.bodies)];
+     [(:points, i, :body_frame_damping) for i in eachindex(sam.definition.points)]])
 
 """
     damping_rate(sam, change! = identity)
@@ -85,17 +87,12 @@ after `change!`: the rate with every coefficient as built minus the rate with al
 them zero.
 """
 function damping_rate(sam, change! = identity)
-    state = sam.state
-    angular = [copy(body.angular_damping) for body in state.bodies]
-    body_frame = [copy(point.body_frame_damping) for point in state.points]
+    paths = damping_parameters(sam)
+    built = [run_value(sam, path...) for path in paths]
     damped = state_rate(sam, change!)
-    set_angular_damping(state.bodies, 0.0)
-    set_body_frame_damping(state.points, 0.0)
-    sync_params!(sam.prob.param_sync, sam.integrator, state)
+    foreach(path -> set_run_value!(sam, path..., zeros(3)), paths)
     undamped = state_rate(sam, change!)
-    foreach((body, c) -> body.angular_damping = c, state.bodies, angular)
-    foreach((point, c) -> point.body_frame_damping = c, state.points, body_frame)
-    sync_params!(sam.prob.param_sync, sam.integrator, state)
+    foreach((path, c) -> set_run_value!(sam, path..., c), paths, built)
     return damped .- undamped
 end
 
@@ -107,8 +104,18 @@ function small_earth_axes(radius, span)
 end
 
 """Position [m] of the base point the model's first wing damps against."""
-tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings[1].idx),
-                                         point -> sam.state.points[point].pos_w)
+tether_base(sam) = damping_base_position(damping_base(sam, wing_body(sam, 1)),
+                                         point -> run_value(sam, :points, point, :pos_w))
+
+"""Velocity [m/s] of each point of `sam`."""
+point_velocities(sam) = [run_value(sam, :points, i, :vel_w)
+                         for i in eachindex(sam.definition.points)]
+
+"""Set the velocity of each point `i` of `sam` to `velocity(i, pos_w)`."""
+set_point_velocities!(sam, velocity) = foreach(eachindex(sam.definition.points)) do i
+    set_run_value!(sam, :points, i, :vel_w,
+                   velocity(i, run_value(sam, :points, i, :pos_w)))
+end
 
 @testset "Damping against the kite's small-earth frame" begin
     base = [0.0, 0.0, -20.0]
@@ -166,36 +173,6 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
               -kite_axes * (coefficients .* extra)
     end
 
-    @testset "a free point damps in the frame of the one wing its chain hangs from" begin
-        data_path_before = get_data_path()
-        data_path = joinpath(dirname(@__DIR__), "data", "2plate_kite")
-        set_data_path(data_path)
-        set = Settings("system.yaml")
-        vsm_set = VortexStepMethod.VSMSettings(
-            joinpath(data_path, "vsm_settings.yaml"); data_prefix = false)
-        structure, _ = load_sys_struct_from_yaml(
-            joinpath(data_path, "particle_structural_geometry.yaml");
-            system_name = "small_earth_frame_damping", set, vsm_set)
-        set_data_path(data_path_before)
-        wings = damping_wings(structure)
-        chain = [point.idx for point in structure.points
-                 if startswith(string(point.name), "main_tether")]
-        @test length(chain) == 5
-        @test wings[chain] == fill(structure.wings[1].idx, 5)
-        @test all(wings[point.idx] == point.wing_idx for point in structure.points
-                  if !(point.idx in chain))
-        line(damping) = SystemStructure("free_line", set;
-            points = [SymbolicAWEModels.Point(:a, [0.0, 0.0, 0.0], STATIC),
-                      SymbolicAWEModels.Point(:m, [0.0, 0.0, 5.0], DYNAMIC;
-                                              body_frame_damping = damping),
-                      SymbolicAWEModels.Point(:b, [0.0, 0.0, 10.0], DYNAMIC)],
-            segments = [Segment(:s1, :a, :m, 1e4, 10.0, 0.002),
-                        Segment(:s2, :m, :b, 1e4, 10.0, 0.002)],
-            tethers = [Tether(:t, [:s1, :s2])])
-        @test damping_wings(line(0.0)) == zeros(Int, 3)
-        @test_throws ErrorException damping_wings(line(1.0))
-    end
-
     @testset "a component reads the frame it damps against from its sources by name" begin
         registry = InputRegistry((; wing = SymbolicAWEModels.body_variables()))
         inputs = InputView(registry)
@@ -215,6 +192,45 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
               small_earth_frame(base, kite, kite_vel, kite_axes[:, 2], kite_spin)
     end
 
+    @testset "a free point damps in the frame of the one wing its chain hangs from" begin
+        data_path_before = get_data_path()
+        data_path = joinpath(dirname(@__DIR__), "data", "2plate_kite")
+        set_data_path(data_path)
+        set = Settings("system.yaml")
+        vsm_set = VortexStepMethod.VSMSettings(
+            joinpath(data_path, "vsm_settings.yaml"); data_prefix = false)
+        sys, transforms = load_authoring(
+            joinpath(data_path, "particle_structural_geometry.yaml");
+            name = "small_earth_frame_damping", set)
+        chain = tether_points(sys)
+        @test length(chain) == 5
+        kite = SymbolicAWEModel(set, sys; transforms, vsm_set)
+        @test all(isnothing(damping_wing(kite, i)) for i in chain)
+        set_body_frame_damping(sys, 0.5, chain)
+        kite = SymbolicAWEModel(set, sys; transforms, vsm_set)
+        @test all(==(1), damping_wing(kite, i) for i in chain)
+        @test all(damping_wing(kite, i) == point_wing(kite, i)
+                  for i in eachindex(sys.points) if !(i in chain))
+        set_data_path(data_path_before)
+        materials = KiteGeometry.MaterialTable()
+        line(damping) = system_definition("free_line", set;
+            points = [KiteGeometry.Point(; name = :a, pos_ENU = KVec3(0.0, 0.0, 0.0),
+                                         fixed = true),
+                      KiteGeometry.Point(; name = :m, pos_ENU = KVec3(0.0, 0.0, 5.0),
+                                         model = PointModel(; body_frame_damping =
+                                                                damping)),
+                      KiteGeometry.Point(; name = :b, pos_ENU = KVec3(0.0, 0.0, 10.0))],
+            segments = [KiteGeometry.line_segment(:s1, (:a, :m), set, materials;
+                                                  diameter = 0.002,
+                                                  model = SegmentSpring()),
+                        KiteGeometry.line_segment(:s2, (:m, :b), set, materials;
+                                                  diameter = 0.002,
+                                                  model = SegmentSpring())],
+            materials)
+        @test all(isnothing, SymbolicAWEModel(set, line(0.0)).topology.damping_wings)
+        @test_throws ErrorException SymbolicAWEModel(set, line(1.0))
+    end
+
     data_path_before = get_data_path()
     root = mktempdir()
     @testset "$(nameof(typeof(backend))) leaves rigid flight and its tether on the \
@@ -222,31 +238,30 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
             backend in (KernelBackend(), MonolithBackend())
         sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4;
                                tether_damping = 2.0)
-        wing = sam.state.wings[1]
-        @test norm(wing.ω_b) > 0.3
+        wing(quantity) = run_value(sam, :wings, 1, quantity)
+        @test norm(wing(:ω_b)) > 0.3
         @test maximum(abs, damping_rate(sam)) < 1e-9
-        flown = copy(wing.ω_b)
+        flown = wing(:ω_b)
         base = tether_base(sam)
-        along = normalize(wing.com_w .- base)
-        flown_vel = [copy(point.vel_w) for point in sam.state.points]
-        flown_wing_vel = copy(wing.vel_w)
-        function turned(state)
+        along = normalize(wing(:com_w) .- base)
+        flown_vel = point_velocities(sam)
+        flown_wing_vel = wing(:vel_w)
+        function turned(sam)
             turn = 0.3 .* along
-            state.wings[1].ω_b .= flown .+ wing.R_b_to_w' * turn
-            state.wings[1].vel_w .= flown_wing_vel .+ turn × (wing.pos_w .- base)
-            foreach((point, vel) -> point.vel_w .= vel .+ turn × (point.pos_w .- base),
-                    state.points, flown_vel)
+            set_run_value!(sam, :wings, 1, :ω_b, flown .+ wing(:R_b_to_w)' * turn)
+            set_run_value!(sam, :wings, 1, :vel_w,
+                           flown_wing_vel .+ turn × (wing(:pos_w) .- base))
+            set_point_velocities!(sam, (i, pos) -> flown_vel[i] .+ turn × (pos .- base))
         end
         @test maximum(abs, damping_rate(sam, turned)) < 1e-9
-        pitched(state) = state.wings[1].ω_b .= flown .+ [0.0, 0.5, 0.0]
+        pitched(sam) = set_run_value!(sam, :wings, 1, :ω_b, flown .+ [0.0, 0.5, 0.0])
         @test maximum(abs, damping_rate(sam, pitched)) > 1.0
-        wave = findfirst(point -> startswith(string(point.name), "main_tether"),
-                         sam.state.points)
-        function waved(state)
-            state.wings[1].ω_b .= flown
-            state.wings[1].vel_w .= flown_wing_vel
-            foreach((point, vel) -> point.vel_w .= vel, state.points, flown_vel)
-            state.points[wave].vel_w .+= [0.0, 0.5, 0.0]
+        wave = first(tether_points(sam.definition))
+        function waved(sam)
+            set_run_value!(sam, :wings, 1, :ω_b, flown)
+            set_run_value!(sam, :wings, 1, :vel_w, flown_wing_vel)
+            set_point_velocities!(sam, (i, pos) -> flown_vel[i] .+
+                (i == wave ? [0.0, 0.5, 0.0] : zeros(3)))
         end
         rate = damping_rate(sam, waved)
         @test count(>(1e-9), abs.(rate)) == 1
@@ -257,48 +272,46 @@ tether_base(sam) = damping_base_position(damping_base(sam.state, sam.state.wings
             backend in (KernelBackend(), MonolithBackend())
         sam = flying_two_plate(backend, "particle_structural_geometry.yaml", root, 0.4;
                                tether_damping = 2.0)
-        tether_points = [point for point in sam.state.points
-                         if startswith(string(point.name), "main_tether")]
-        @test length(tether_points) == 5
-        @test all(==(sam.state.wings[1].idx), damping_wings(sam.state)[
-            [point.idx for point in tether_points]])
-        @test all(point.body_frame_damping == fill(2.0, 3) for point in tether_points)
-        @test maximum(norm, point.vel_w for point in sam.state.points) > 1.0
+        chain = tether_points(sam.definition)
+        @test all(==(1), damping_wing(sam, i) for i in chain)
+        @test maximum(norm, point_velocities(sam)) > 1.0
         @test maximum(abs, damping_rate(sam)) < 1e-9
         base = tether_base(sam)
-        along = normalize(sam.state.wings[1].pos_w .- base)
-        flown = [copy(point.vel_w) for point in sam.state.points]
-        flown_wing = copy(sam.state.wings[1].vel_w)
+        along = normalize(run_value(sam, :wings, 1, :pos_w) .- base)
+        flown = point_velocities(sam)
+        flown_wing = run_value(sam, :wings, 1, :vel_w)
         field(spin, stretch, pos) = spin × (pos .- base) .+ stretch .* (pos .- base)
-        rigidly(spin, stretch) = function (state)
-            wing = state.wings[1]
-            wing.vel_w .= flown_wing .+ field(spin, stretch, wing.pos_w)
-            foreach((point, vel) -> point.vel_w .= vel .+ field(spin, stretch, point.pos_w),
-                    state.points, flown)
+        rigidly(spin, stretch) = function (sam)
+            set_run_value!(sam, :wings, 1, :vel_w, flown_wing .+
+                field(spin, stretch, run_value(sam, :wings, 1, :pos_w)))
+            set_point_velocities!(sam, (i, pos) -> flown[i] .+ field(spin, stretch, pos))
         end
         @test maximum(abs, damping_rate(sam, rigidly(0.3 .* along, 0.0))) < 1e-9
         @test maximum(abs, damping_rate(sam, rigidly(zeros(3), 0.02))) < 1e-9
         @test maximum(abs, damping_rate(sam, rigidly(0.3 .* [0.0, 0.0, 1.0] × along,
                                                        0.0))) < 1e-9
-        node = findfirst(point -> point.wing_idx > 0, sam.state.points)
-        flutter(state) = state.points[node].vel_w .= flown[node] .+ [0.0, 0.0, 1.0]
+        node = findfirst(i -> run_value(sam, :points, i, :is_wing_node),
+                         eachindex(sam.definition.points))
+        flutter(sam) = set_run_value!(sam, :points, node, :vel_w,
+                                      flown[node] .+ [0.0, 0.0, 1.0])
         @test maximum(abs, damping_rate(sam, flutter)) > 1.0
-        wave = tether_points[3].idx
-        function waved(state)
-            state.wings[1].vel_w .= flown_wing
-            foreach((point, vel) -> point.vel_w .= vel, state.points, flown)
-            state.points[wave].vel_w .+= [0.0, 0.5, 0.0]
-        end
-        rate = damping_rate(sam, waved)
+        wave = chain[3]
+        waved(sam) = set_point_velocities!(sam, (i, pos) -> flown[i] .+
+            (i == wave ? [0.0, 0.5, 0.0] : zeros(3)))
+        rate = damping_rate(sam, function (sam)
+            set_run_value!(sam, :wings, 1, :vel_w, flown_wing)
+            waved(sam)
+        end)
         @test count(>(1e-9), abs.(rate)) == 1
         @test maximum(abs, rate) ≈ 2.0 * 0.5
-        flown_pos = copy(sam.state.points[wave].pos_w)
-        function bowed_and_turned(state)
-            state.points[wave].pos_w .= flown_pos .+ normalize(along × [0.0, 0.0, 1.0])
-            rigidly(0.3 .* along, 0.0)(state)
+        flown_pos = run_value(sam, :points, wave, :pos_w)
+        function bowed_and_turned(sam)
+            set_run_value!(sam, :points, wave, :pos_w,
+                           flown_pos .+ normalize(along × [0.0, 0.0, 1.0]))
+            rigidly(0.3 .* along, 0.0)(sam)
         end
         @test maximum(abs, damping_rate(sam, bowed_and_turned)) < 1e-9
-        sam.state.points[wave].pos_w .= flown_pos
+        set_run_value!(sam, :points, wave, :pos_w, flown_pos)
     end
     set_data_path(data_path_before)
 end
