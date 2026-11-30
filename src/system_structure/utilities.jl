@@ -298,53 +298,65 @@ function pulley_point_index(sys_struct, pulley)
 end
 
 """
-    tether_damping(sys_struct, point_idx) -> Union{NamedTuple, Nothing}
+    point_wing(sys_struct, point) -> Int
 
-How inner point `point_idx` of a tether damps when it is a free particle with a
-non-zero `body_frame_damping`: against the [`small_earth_frame`](@ref) of the `kite`
-whose transform is based at the tether's world-fixed `anchor`, or with `kite = 0`
-against that frame through the tether's `free` end with no heading turn. `nothing`
-for any other point.
+The wing `point` is part of: its own `wing_idx`, else the wing of the body it rides; 0
+for neither.
 """
-function tether_damping(sys_struct, point_idx)
-    point = sys_struct.points[point_idx]
-    free_particle = point.type == DYNAMIC && point.wing_idx == 0 &&
-        point.body_idx == 0 && point.tube_idx == 0 &&
-        all(pulley -> pulley_point_index(sys_struct, pulley) != point_idx,
-            sys_struct.pulleys)
-    (free_particle && any(!iszero, point.body_frame_damping)) || return nothing
-    for tether in sys_struct.tethers
-        point_idx in tether_ordered_point_idxs(tether, sys_struct.segments)[2:end-1] ||
-            continue
-        return tether_damping_ends(sys_struct, tether)
-    end
-    return nothing
+function point_wing(sys_struct, point)
+    point.wing_idx > 0 && return point.wing_idx
+    point.body_idx > 0 || return 0
+    body = sys_struct.bodies[point.body_idx]
+    return is_wing(body) ? body.idx : body.wing_idx
 end
 
 """
-    tether_damping_ends(sys_struct, tether) -> NamedTuple
+    free_point_wings(sys_struct) -> Vector{Int}
 
-The `anchor`, `free` end and `kite` (0 for none) of a tether whose inner points
-damp ([`tether_damping`](@ref)): erroring unless exactly one end is world-fixed
-([`world_fixed_points`](@ref)), unless at most one kite's transform is based at that
-end, and where a free end with no kite is a rigid wing's node, whose own velocity the
-monolith does not carry.
+For each point, the wing whose tether, bridle or KCU chain it is a free particle of: a
+`DYNAMIC` point of no wing, riding nothing and splitting no pulley, joined by segments
+through other such points, without crossing a world-fixed point
+([`world_fixed_points`](@ref)), to points of that wing and of no other. 0 for every
+other point.
 """
-function tether_damping_ends(sys_struct, tether)
-    fixed = world_fixed_points(sys_struct.points, sys_struct.winches, sys_struct.bodies,
+function free_point_wings(sys_struct)
+    points, segments = sys_struct.points, sys_struct.segments
+    fixed = world_fixed_points(points, sys_struct.winches, sys_struct.bodies,
                                sys_struct.tubes)
-    anchor, free = tether_anchor_free(tether, fixed)
-    isnothing(anchor) && error("Tether $(tether.name): body-frame damping of its " *
-        "points needs exactly one end on a winch or a world-fixed point.")
-    kites = [wing.idx for wing in sys_struct.wings
-             if transform_base(sys_struct.transforms, wing.idx) == anchor]
-    length(kites) > 1 && error("Tether $(tether.name): body-frame damping of its " *
-        "points needs at most one kite based at its anchor; found $(length(kites)).")
-    kite = isempty(kites) ? 0 : only(kites)
-    kite == 0 && rigid_wing_node(sys_struct, sys_struct.points[free]) && error(
-        "Tether $(tether.name): body-frame damping of its points needs a kite based " *
-        "at its anchor or a free end that is not a rigid wing's node.")
-    return (; anchor, free, kite)
+    pulley_points = Set(pulley_point_index(sys_struct, pulley)
+                        for pulley in sys_struct.pulleys)
+    loose = [point.type == DYNAMIC && point_wing(sys_struct, point) == 0 &&
+             point.body_idx == 0 && point.tube_idx == 0 && !(point.idx in fixed)
+             for point in points]
+    neighbours = [Int[] for _ in points]
+    for segment in segments
+        i, j = segment.point_idxs
+        push!(neighbours[i], j)
+        push!(neighbours[j], i)
+    end
+    wings = zeros(Int, length(points))
+    seen = falses(length(points))
+    for start in points
+        (loose[start.idx] && !seen[start.idx]) || continue
+        chain, touched, queue = Int[], Set{Int}(), [start.idx]
+        seen[start.idx] = true
+        while !isempty(queue)
+            idx = pop!(queue)
+            push!(chain, idx)
+            for next in neighbours[idx]
+                if loose[next]
+                    seen[next] || (seen[next] = true; push!(queue, next))
+                elseif !(next in fixed) && point_wing(sys_struct, points[next]) > 0
+                    push!(touched, point_wing(sys_struct, points[next]))
+                end
+            end
+        end
+        length(touched) == 1 || continue
+        for idx in chain
+            idx in pulley_points || (wings[idx] = only(touched))
+        end
+    end
+    return wings
 end
 
 """

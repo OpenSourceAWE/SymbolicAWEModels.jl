@@ -628,8 +628,8 @@ end
 
 The filename of the serialized model: the SymbolicAWEModels and Julia versions, the
 physical model, the wing and dynamics types, the component counts, the number of
-damped tether points ([`tether_damping`](@ref)), and the `sparse`,
-`analytic_jacobian` and `backend` choices.
+free points damped with a wing's coefficient ([`free_point_wings`](@ref)), and the
+`sparse`, `analytic_jacobian` and `backend` choices.
 """
 function get_model_name(set::Settings, sys_struct::SystemState; precompile=false,
                         sparse=false, analytic_jacobian=false,
@@ -672,16 +672,15 @@ function get_model_name(set::Settings, sys_struct::SystemState; precompile=false
     n_winches = length(sys_struct.winches)
     n_bodies = length(sys_struct.bodies)
     body_tag = n_bodies > 0 ? "_$(n_bodies)bdy" : ""
-    n_damped = count(idx -> !isnothing(tether_damping(sys_struct, idx)),
-                     eachindex(sys_struct.points))
-    damped_tag = n_damped > 0 ? "_$(n_damped)tdmp" : ""
+    n_chain = count(>(0), free_point_wings(sys_struct))
+    chain_tag = n_chain > 0 ? "_$(n_chain)chn" : ""
     sparse_tag = sparse ? "_sparse" : ""
     jacobian_tag = analytic_jacobian ? "_analytic" : ""
 
     counts = "$(n_points)pnt_$(n_segments)seg_$(n_stations)grp_$(n_wings)wng_" *
         "$(n_winches)wch"
     return "model_v$(pkg_ver)_jl$(ver)_$(set.physical_model)_$(dynamics_type_str)_" *
-        "$(aero_mode_str)_$(dynamics_type)_$(counts)$(body_tag)$(damped_tag)" *
+        "$(aero_mode_str)_$(dynamics_type)_$(counts)$(body_tag)$(chain_tag)" *
         "$(sparse_tag)$(jacobian_tag)$(backend_tag(backend)).bin$suffix"
 end
 

@@ -62,13 +62,12 @@ const STATION_INPUTS = [:aero_moment_in, :node_moment_in, :node_force_in,
 """
     PointRole(kind, pulley_idx, segment_idx, winch_idx, body_idx, element_idx)
 
-How one point is realised: `kind` is `:particle`, `:tether_node` (a particle damped
-against the frame of a tether with no kite), `:anchor`, `:pulley`, `:winch`,
+How one point is realised: `kind` is `:particle`, `:anchor`, `:pulley`, `:winch`,
 `:wing_node`, `:ride` or `:hermite`. A `:pulley` point carries the pulley it splits
 and one of that pulley's segments (whose material gives the rope mass); a `:winch`
-point carries its winch; a `:wing_node` point, a node of a wing or an inner point of
-the tether flying it, carries that wing; a `:ride` point carries the body it is
-anchored to.
+point carries its winch; a `:wing_node` point, a node of a wing or a free particle of
+its tether, bridle or KCU chain ([`free_point_wings`](@ref)), carries that wing; a
+`:ride` point carries the body it is anchored to.
 `element_idx` is the Timoshenko tube a `:hermite` point rides, or the station of a
 `:twist_node`.
 """
@@ -91,6 +90,7 @@ a winch anchor, and the rest follow their `DynamicsType`.
 """
 function classify_points(sys_struct)
     roles = [PointRole(:none, 0, 0, 0, 0, 0) for _ in sys_struct.points]
+    chain_wings = free_point_wings(sys_struct)
     for (i, point) in enumerate(sys_struct.points)
         if rigid_wing_node(sys_struct, point)
             roles[i] = PointRole(:twist_node, 0, 0, 0, point.wing_idx,
@@ -111,10 +111,8 @@ function classify_points(sys_struct)
         point.type in (STATIC, DYNAMIC) || error(
             "KernelBackend: point $(point.name) has type $(point.type); only " *
             "STATIC, DYNAMIC and BODY_STATIC are supported so far.")
-        tether = point.type == STATIC ? nothing : tether_damping(sys_struct, i)
-        wing = isnothing(tether) ? point.wing_idx : tether.kite
-        kind = point.type == STATIC ? :anchor : wing != 0 ? :wing_node :
-            isnothing(tether) ? :particle : :tether_node
+        wing = point.wing_idx > 0 ? point.wing_idx : chain_wings[i]
+        kind = point.type == STATIC ? :anchor : wing != 0 ? :wing_node : :particle
         roles[i] = PointRole(kind, 0, 0, 0, wing, 0)
     end
     for pulley in sys_struct.pulleys
@@ -865,21 +863,18 @@ function add_point!(builder, table, bindings, links, sam, idx, role, bodies, wre
     sources = nothing
     entry = if role.kind === :wing_node
         sources = damping_sources(sys_struct, role.body_idx, role.body_idx)
-        key = haskey(sources, :base) ? :wing_node : :wing_node_unbased
+        chain_wing = sys_struct.points[idx].wing_idx > 0 ? 0 : role.body_idx
+        chain_wing > 0 && (index_map[:bodies] = chain_wing)
+        key = Symbol(chain_wing > 0 ? :wing_chain : :wing_node,
+                     haskey(sources, :base) ? "" : "_unbased")
         kernel!(builder, table, sam, key, idx,
-                (params, inputs) -> WingNodePoint(sam, params, inputs, idx; name = key),
+                (params, inputs) -> WingNodePoint(sam, params, inputs, idx; name = key,
+                                                  chain_wing),
                 PARTICLE_INPUTS, PARTICLE_OUTPUTS; sources)
     elseif role.kind === :particle
         kernel!(builder, table, sam, :particle, idx,
                 params -> Particle(sam, params, idx; name = :particle),
                 PARTICLE_INPUTS, PARTICLE_OUTPUTS)
-    elseif role.kind === :tether_node
-        tether = tether_damping(sys_struct, idx)
-        sources = (; anchor = :points => tether.anchor, free = :points => tether.free)
-        kernel!(builder, table, sam, :tether_node, idx,
-                (params, inputs) -> Particle(sam, params, idx; name = :tether_node,
-                                             inputs),
-                PARTICLE_INPUTS, PARTICLE_OUTPUTS; sources)
     elseif role.kind === :anchor
         kernel!(builder, table, sam, :anchor, idx,
                 params -> Anchor(sam, params, idx; name = :anchor),
@@ -1398,7 +1393,7 @@ function initial_state!(u0, system, sys_struct, point_roles, point_instances,
     for (idx, role) in enumerate(point_roles)
         instance = point_instances[idx]
         point = sys_struct.points[idx]
-        if role.kind in (:particle, :tether_node, :pulley, :wing_node)
+        if role.kind in (:particle, :pulley, :wing_node)
             u0[buffer_slots(system, instance, :states, :pos)] .= point.pos_w
             u0[buffer_slots(system, instance, :states, :vel)] .= point.vel_w
         end
