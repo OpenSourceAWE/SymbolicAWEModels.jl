@@ -52,6 +52,8 @@ SymbolicAWEModels.origin_ENU
 SymbolicAWEModels.torque_winch
 SymbolicAWEModels.winch_dynamics
 SymbolicAWEModels.WINCH_DYNAMICS
+Base.copy(::SymbolicAWEModels.AbstractWinchModel)
+Base.copy(::SymbolicAWEModels.WinchModel)
 KiteGeometry.document_cell(::SymbolicAWEModels.AbstractWinchModel)
 ```
 

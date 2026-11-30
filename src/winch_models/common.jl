@@ -126,5 +126,7 @@ function KiteGeometry.document_cell(dynamics::AbstractWinchModel)
 end
 
 """A new object of the type and field values of winch dynamics `dynamics`."""
-Base.copy(dynamics::T) where {T <: AbstractWinchModel} =
-    T((getfield(dynamics, field) for field in fieldnames(T))...)
+function Base.copy(dynamics::AbstractWinchModel)
+    T = typeof(dynamics)
+    return T((getfield(dynamics, field) for field in fieldnames(T))...)
+end
