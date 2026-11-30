@@ -39,16 +39,23 @@ state_slots(model, instance, name) =
     collect(buffer_slots(model.system, instance, :states, name))
 
 """
-    tether_points(state) -> Set{Int}
+    tether_points(definition) -> Set{Int}
 
-The indices of the points the tether segments of `state` join.
+The indices of the points the tether segments of `definition` join.
 """
-tether_points(state) = Set(Iterators.flatten(state.segments[idx].point_idxs
-                                             for tether in state.tethers
-                                             for idx in tether.segment_idxs))
+tether_points(definition) = Set(Int(point) for tether in definition.tethers
+                                for idx in tether.segments
+                                for point in definition.segments[idx].points)
 
-"""The mass `component` accelerates with: its own plus the air it drags along [kg]."""
-inertial_mass(component) = component.total_mass + component.apparent_mass
+"""
+    inertial_mass(sam, collection, idx) -> Float64
+
+The mass item `idx` of `collection` of `sam` accelerates with: its own plus the air it
+drags along [kg].
+"""
+inertial_mass(sam::SymbolicAWEModel, collection, idx) =
+    run_value(sam, collection, idx, :total_mass) +
+    run_value(sam, collection, idx, :apparent_mass)
 
 """
     twist_inertia(sam, model, idx) -> Float64
@@ -61,58 +68,71 @@ function twist_inertia(sam::SymbolicAWEModel, model, idx)
     inputs = refresh_outputs!(f.f, u, p, t).input
     node_mass = inputs[only(buffer_slots(model.system, model.twist_instances[idx],
                                          :inputs, :node_mass_in))]
-    station = sam.state.stations[idx]
+    body_mass = run_value(sam, :spanwise_stations, idx, :body_mass)
+    chord = collect(run_value(sam, :spanwise_stations, idx, :chord))
     return station_dynamics(; free_angle = 0.0, twist_vel = 0.0, aero_moment = 0.0,
-                            node_moment = 0.0, mass = node_mass + station.body_mass,
-                            chord = collect(station.chord), damping = 0.0,
-                            stiffness = 0.0).inertia
+                            node_moment = 0.0, mass = node_mass + body_mass, chord,
+                            damping = 0.0, stiffness = 0.0).inertia
 end
 
 """
     EquilibriumLayout(sam)
 
 The coordinates of `sam`, read off its kernel model and weighed with the masses its
-state holds.
+run holds.
 """
 function EquilibriumLayout(sam::SymbolicAWEModel)
     sam.backend isa KernelBackend ||
         error("find_equilibrium! needs a model built with the KernelBackend.")
-    (; points, bodies, pulleys, stations) = sam.state
+    (; bodies, spanwise_stations) = sam.definition
     model = sam.prob.initial_sync.model
     free_points = [idx for (idx, role) in enumerate(model.point_roles)
                    if role.kind in (:particle, :wing_node, :pulley)]
-    free_bodies = [idx for idx in eachindex(bodies) if bodies[idx].type == DYNAMIC]
+    free_bodies = [idx for idx in eachindex(bodies) if body_type(sam, idx) == DYNAMIC]
     free_pulleys = [(idx, role) for (idx, role) in enumerate(model.point_roles)
-                    if role.kind === :pulley && pulleys[role.pulley_idx].brake <= 0.5]
-    twists = [idx for idx in eachindex(stations) if stations[idx].type == DYNAMIC]
+                    if role.kind === :pulley &&
+                       run_value(sam, :pulleys, role.pulley_idx, :brake) <= 0.5]
+    twists = [idx for idx in eachindex(spanwise_stations)
+              if station_type(spanwise_stations[idx]) == DYNAMIC]
     parts = [[(model.point_instances[idx], :pos, :vel) for idx in free_points];
              [(model.body_instances[idx], :com_w, :com_vel) for idx in free_bodies]]
     scalars = [[(model.point_instances[idx], :pulley_len, :pulley_vel)
                 for (idx, _) in free_pulleys];
                [(model.twist_instances[idx], :free_twist_angle, :twist_omega)
                 for idx in twists]]
-    tether = tether_points(sam.state)
+    tether = tether_points(sam.definition)
     return EquilibriumLayout(
         reduce(vcat, [state_slots(model, instance, pos) for (instance, pos, _) in parts];
                init = Int[]),
         reduce(vcat, [state_slots(model, instance, vel) for (instance, _, vel) in parts];
                init = Int[]),
-        repeat([[inertial_mass(points[idx]) for idx in free_points];
-                [inertial_mass(bodies[idx]) for idx in free_bodies]]; inner = 3),
+        repeat([[inertial_mass(sam, :points, idx) for idx in free_points];
+                [inertial_mass(sam, :bodies, idx) for idx in free_bodies]]; inner = 3),
         repeat([[!(idx in tether) for idx in free_points]; trues(length(free_bodies))];
                inner = 3),
         reduce(hcat, [state_slots(model, model.body_instances[idx], :Q)
                       for idx in free_bodies]; init = zeros(Int, 4, 0)),
         reduce(hcat, [state_slots(model, model.body_instances[idx], :omega_p)
                       for idx in free_bodies]; init = zeros(Int, 3, 0)),
-        reduce(hcat, [collect(bodies[idx].inertia_principal) for idx in free_bodies];
-               init = zeros(3, 0)),
+        reduce(hcat, [collect(run_value(sam, :bodies, idx, :inertia_principal))
+                      for idx in free_bodies]; init = zeros(3, 0)),
         [only(state_slots(model, instance, len)) for (instance, len, _) in scalars],
         [only(state_slots(model, instance, rate)) for (instance, _, rate) in scalars],
-        [[pulley_rope_mass(sam.state, role.pulley_idx, role.segment_idx)
+        [[pulley_rope_mass(sam, role.pulley_idx, role.segment_idx)
           for (_, role) in free_pulleys];
          [twist_inertia(sam, model, idx) for idx in twists]])
 end
+
+"""
+    pulley_rope_mass(sam::SymbolicAWEModel, pulley_idx, segment_idx) -> Float64
+
+The [`rope_mass`](@ref) driving pulley `pulley_idx`'s split in the run `sam` [kg], of
+its `sum_len` and segment `segment_idx`'s material.
+"""
+pulley_rope_mass(sam::SymbolicAWEModel, pulley_idx, segment_idx) =
+    rope_mass(run_value(sam, :pulleys, pulley_idx, :sum_len),
+                     run_value(sam, :segments, segment_idx, :density),
+                     run_value(sam, :segments, segment_idx, :diameter))
 
 """Hamilton product of two scalar-first quaternions."""
 quaternion_product(q, p) = [q[1] * p[1] - dot(q[2:4], p[2:4]);
@@ -178,8 +198,8 @@ end
 
 function EquilibriumProblem(sam::SymbolicAWEModel)
     layout = EquilibriumLayout(sam)
-    (; transforms) = sam.state
-    base = collect(KiteGeometry.base_position(KiteGeometry.Pose(sam.state), transforms,
+    (; transforms) = sam
+    base = collect(KiteGeometry.base_position(KiteGeometry.Pose(sam), transforms,
                                               first(transforms)))
     rows = [layout.velocity; vec(layout.spin); layout.scalar_rate]
     inertia = [layout.mass; vec(layout.inertia); layout.scalar_inertia]
@@ -424,16 +444,18 @@ The kite's weight plus the size of its wings' aerodynamic force [N], the scale a
 residual is judged against.
 """
 kite_load(sam::SymbolicAWEModel) =
-    sam.set.g_earth * sum(point -> point.total_mass, sam.state.points) +
-    sum(wing -> norm(wing.aero_force_b), sam.state.wings; init = 0.0)
+    sam.set.g_earth * sum(idx -> run_value(sam, :points, idx, :total_mass),
+                          eachindex(sam.definition.points)) +
+    sum(idx -> norm(run_value(sam, :wings, idx, :aero_force_b)),
+        eachindex(sam.definition.wings); init = 0.0)
 
 """
     settle!(sam, u)
 
-Put `sam`'s integrator and state at `u`.
+Put `sam`'s integrator and run state at `u`.
 """
 function settle!(sam::SymbolicAWEModel, u)
     SciMLBase.set_u!(sam.integrator, copy(u))
-    update_sys_struct!(sam.prob, sam.integrator, sam.state)
+    update_run_state!(sam.prob, sam.integrator, sam)
     return sam
 end

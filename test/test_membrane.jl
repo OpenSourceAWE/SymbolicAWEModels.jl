@@ -13,8 +13,9 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KernelBackend, MonolithBackend, update_sys_struct!,
+using SymbolicAWEModels: KernelBackend, MonolithBackend, update_run_state!, membrane_faces,
     membrane_strain_energy, membrane_dissipation, membrane_corner_forces
+using SymbolicAWEModels.KiteGeometry: row_index
 using SymbolicAWEModels.ForwardDiff
 using SymbolicAWEModels.Symbolics
 using KiteUtils
@@ -42,7 +43,7 @@ stretched(corners, sx, sy) = Diagonal([sx, sy, 1.0]) * corners
 @testset "membrane triangles" begin
     @testset "corner forces are minus the gradient of the energy and dissipation" begin
         rest_lengths = edge_lengths(UNIT_TRIANGLE)
-        params = (; membranes = [(; FABRIC..., rest_lengths, slack_frac = 1e-4)])
+        params = (; canopy_faces = [(; FABRIC..., rest_lengths, slack_frac = 1e-4)])
         tilt = 0.01 .* [0.0 0.1 -0.1; 0.0 0.2 0.03; 0.0 0.05 0.02]
         velocities = [0.3 -0.2 0.1; 0.0 0.4 -0.1; 0.2 0.0 -0.3]
         @testset "$state" for (state, sx, sy) in (("taut", 1.05, 1.02),
@@ -135,6 +136,15 @@ function membrane_geometry()
     return path
 end
 
+"""The membrane rest lengths of `sam`, by canopy face, shortened by `factor`."""
+function shorten_membranes!(sam, factor)
+    for face in sam.topology.membranes
+        lengths = run_value(sam, :canopy_faces, face, :rest_lengths)
+        set_run_value!(sam, :canopy_faces, face, :rest_lengths, factor .* lengths)
+    end
+    return sam
+end
+
 @testset "a membrane canopy" begin
     # `init!` writes the assembled model under the data path; an earlier test file may
     # have left it on a directory it has since removed.
@@ -143,51 +153,60 @@ end
     set_data_path(data_path)
 
     @testset "a canopy face without the membrane model adds no membrane" begin
-        sys, _, _ = load_2plate_sys("2plate_kite")
-        @test isempty(sys.membranes)
+        sys, _, _, _ = load_2plate_sys("2plate_kite")
+        @test isempty(membrane_faces(sys))
     end
 
-    sys, set, transforms = load_2plate_sys("2plate_membrane";
-                                           geometry = membrane_geometry())
+    sys, set, vsm_set, transforms = load_2plate_sys("2plate_membrane";
+                                                    geometry = membrane_geometry())
+    monolith = SymbolicAWEModel(set, sys; transforms, vsm_set, backend = MonolithBackend())
     @testset "loads from the canopy faces with its rest shape" begin
-        @test length(sys.membranes) == 4
-        membrane = sys.membranes[:canopy_1a]
-        @test membrane.point_idxs == Tuple(sys.points[name].idx
-                                           for name in (:le_left, :te_left, :te_center))
-        @test membrane.rest_lengths ≈ [norm(sys.points[:te_left].pos_ENU -
-                                            sys.points[:le_left].pos_ENU),
-                                       norm(sys.points[:te_center].pos_ENU -
-                                            sys.points[:te_left].pos_ENU),
-                                       norm(sys.points[:le_left].pos_ENU -
-                                            sys.points[:te_center].pos_ENU)]
+        @test length(membrane_faces(sys)) == 4
+        face = row_index(sys.canopy_faces, :canopy_1a)
+        corner_idxs = [row_index(sys.points, name)
+                       for name in (:le_left, :te_left, :te_center)]
+        corners = [sys.points[idx].pos_ENU for idx in corner_idxs]
+        @test sys.canopy_faces[face].points == corner_idxs
+        @test run_value(monolith, :canopy_faces, face, :rest_lengths) ≈
+              [norm(corners[2] - corners[1]), norm(corners[3] - corners[2]),
+               norm(corners[1] - corners[3])]
     end
 
-    for membrane in sys.membranes
-        membrane.rest_lengths .*= 0.98
+    @testset "its structure document reads back with its fabric" begin
+        reread = SymbolicAWEModels.KiteGeometry.SystemDefinition(structure_document(sys))
+        @test [face.model for face in reread.canopy_faces] ==
+              [face.model for face in sys.canopy_faces]
     end
-    monolith = SymbolicAWEModel(set, sys; transforms, backend = MonolithBackend())
-    kernel = SymbolicAWEModel(set, sys; transforms, backend = KernelBackend())
+
+    kernel = SymbolicAWEModel(set, sys; transforms, vsm_set, backend = KernelBackend())
     @testset "both backends put the same membrane force on the canopy" begin
         forces = map((monolith, kernel)) do sam
             init!(sam; prn = false)
-            update_sys_struct!(sam.prob, sam.integrator, sam.state)
-            reduce(hcat, [point.force for point in sam.state.points])
+            shorten_membranes!(sam, 0.98)
+            update_run_state!(sam.prob, sam.integrator, sam)
+            reduce(hcat, [run_value(sam, :points, i, :force)
+                          for i in eachindex(sam.definition.points)])
         end
         @test forces[1] ≈ forces[2] rtol = 1e-8
+        @test maximum(norm.(eachcol(forces[1]))) > 1.0
     end
 
     @testset "find_equilibrium! finds where a long damped run of it comes to rest" begin
         start_at!(kernel; elevation = -90.0, v_wind = 0.0)
+        shorten_membranes!(kernel, 0.98)
         start_state = copy(kernel.integrator.u)
-        result = find_equilibrium!(kernel)
-        @test result.converged
+        @test find_equilibrium!(kernel).converged
         equilibrium = point_positions(kernel)
         SymbolicAWEModels.settle!(kernel, start_state)
-        set_world_frame_damping(kernel.state.points, 2.0)
+        damp_points!(kernel, 2.0)
         for _ in 1:6000
             next_step!(kernel; dt = 0.05)
         end
-        @test largest_distance(point_positions(kernel), equilibrium) < 2e-3
+        rest = point_positions(kernel)
+        damp_points!(kernel, 0.0)
+        # the run also turns the pose, which find_equilibrium! holds: solve at its pose
+        @test find_equilibrium!(kernel; rtol = 1e-7).converged
+        @test largest_distance(point_positions(kernel), rest) < 2e-3
         spring_net = kernel_2plate("particle_structural_geometry.yaml")
         start_at!(spring_net; elevation = -90.0, v_wind = 0.0)
         find_equilibrium!(spring_net)

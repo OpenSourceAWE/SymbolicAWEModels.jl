@@ -35,8 +35,8 @@ end
                            thickness, slack_frac)
 
 Strain energy [J] of a membrane triangle with corners at `x1`, `x2`, `x3` [m]. Taut,
-where the principal Green strains satisfy `e2 + ν e1 ≥ 0`, it is Saint-Venant–Kirchhoff in
-plane stress; wrinkled, where only `e1 > 0`, the uniaxial `Y e1² / 2`; slack, zero. A
+where the principal Green strains satisfy `e2 + ν e1 ≥ 0`, it is Saint-Venant–Kirchhoff
+in plane stress; wrinkled, where only `e1 > 0`, the uniaxial `Y e1² / 2`; slack, zero. A
 `slack_frac` of the taut energy is kept everywhere.
 """
 function membrane_strain_energy(x1, x2, x3, rest_lengths, youngs_modulus, poisson_ratio,
@@ -90,11 +90,11 @@ end
 Force on each corner of membrane `idx` [N], one column per corner: minus the gradient of
 its [`membrane_strain_energy`](@ref) in the corner positions and of its
 [`membrane_dissipation`](@ref) in the corner velocities, both differentiated symbolically.
-`positions` and `velocities` hold one 3-vector per corner; the fabric's properties are
-read from `params.membranes[idx]`.
+`positions` and `velocities` hold one 3-vector per corner; the fabric and rest lengths are
+read from `params.canopy_faces[idx]`.
 """
 function membrane_corner_forces(params, idx, positions, velocities)
-    fabric = params.membranes[idx]
+    fabric = params.canopy_faces[idx]
     rest_lengths = [fabric.rest_lengths[i] for i in 1:3]
     @variables corner_pos[1:3, 1:3] corner_vel[1:3, 1:3]
     x, v = collect(corner_pos), collect(corner_vel)
@@ -134,7 +134,7 @@ end
 """
     MembraneTriangle(params, idx; name)
 
-The kernel component of membrane `idx`: its corner forces
+The kernel component of the membrane that is canopy face `idx`: its corner forces
 ([`membrane_corner_forces`](@ref)) from its corners' positions and velocities.
 """
 function MembraneTriangle(params, idx; name)

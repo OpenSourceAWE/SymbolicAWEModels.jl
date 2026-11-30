@@ -51,11 +51,11 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test result.converged
         equilibrium = point_positions(particle)
         SymbolicAWEModels.settle!(particle, start_state)
-        set_world_frame_damping(particle.state.points, 2.0)
+        damp_points!(particle, 2.0)
         for _ in 1:6000
             next_step!(particle; dt = 0.05)
         end
-        set_world_frame_damping(particle.state.points, 0.0)
+        damp_points!(particle, 0.0)
         @test largest_distance(point_positions(particle), equilibrium) < 2e-3
         @test largest_distance(equilibrium, start) > 0.1
     end
@@ -81,9 +81,9 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         find_equilibrium!(particle)
         undamped = point_positions(particle)
         SymbolicAWEModels.settle!(particle, start)
-        set_world_frame_damping(particle.state.points, 5.0)
+        damp_points!(particle, 5.0)
         find_equilibrium!(particle)
-        set_world_frame_damping(particle.state.points, 0.0)
+        damp_points!(particle, 0.0)
         @test largest_distance(point_positions(particle), undamped) < 1e-9
     end
 
@@ -93,8 +93,9 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test result.converged
         problem = EquilibriumProblem(particle)
         g = particle.set.g_earth
-        weight_moment = sum(particle.state.points) do point
-            cross(point.pos_w .- problem.base, [0.0, 0.0, -point.total_mass * g])
+        weight_moment = sum(eachindex(particle.definition.points)) do idx
+            cross(run_value(particle, :points, idx, :pos_w) .- problem.base,
+                  [0.0, 0.0, -run_value(particle, :points, idx, :total_mass) * g])
         end
         @test norm(weight_moment) > 10
         @test result.moment ≈ weight_moment rtol = 1e-5
@@ -110,8 +111,8 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
     end
 
     @testset "a model on the monolith backend is refused by name" begin
-        sys, set, transforms = load_2plate_sys("2plate_kite")
-        monolith = SymbolicAWEModel(set, sys; transforms,
+        sys, set, vsm_set, transforms = load_2plate_sys("2plate_kite")
+        monolith = SymbolicAWEModel(set, sys; transforms, vsm_set,
                                     backend = SymbolicAWEModels.MonolithBackend())
         @test_throws "KernelBackend" find_equilibrium!(monolith)
     end
