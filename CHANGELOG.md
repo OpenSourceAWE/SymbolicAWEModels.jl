@@ -88,7 +88,7 @@
   - the apparent wind, the elevation and azimuth rates, the turn rate and the winch force.
 - BREAKING: A point's `pos_b` is gone.
 - BREAKING: `place!(sam; reset_vel=true)` places the model's own rows, a copy of the definition it was built from, and starts its run there; the definition and other models built on it stay where they were.
-- BREAKING: Placing is KiteGeometry's `place!(sys, transforms; ignore_l0)` on every route, a point riding a tube included, and takes no `prn`.
+- BREAKING: Placing is KiteGeometry's `place!(sys, transforms; ignore_l0)` on every route, a point riding a tube included, and takes no `prn`; it logs nothing, so the `@info` that a multi-tether cluster is placed at its tethers' mean length is gone.
 - BREAKING: `apply_tether_init_stretched_lens!`, `update_segment_lengths!`, `apply_tether_init_forces!`, `init_pulley_lengths!` and `relax_segments!` are gone; use `place!`.
 - Setting a tether's `init_tether_force` no longer clears its `init_stretch_frac`, nor the other way round; placing refuses a tether that gives both.
 - BREAKING: A body's `pos_ENU` is the centre of its own mass, which placing moves; its frame's origin is `origin_ENU(sam, body)`.
