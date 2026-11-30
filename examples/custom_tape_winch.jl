@@ -91,13 +91,12 @@ function SymbolicAWEModels.winch_component(model::CascadedLengthWinch,
                    inertia_total, friction_eps]; name)
 end
 
-materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
     Point(; name=:mass, pos_ENU=[0.0, 0.0, -50.0], extra_mass=10.0),
 ]
 segments = [
-    KiteGeometry.line_segment(:line, (:ground, :mass), set, materials;
+    KiteGeometry.line_segment(:line, (:ground, :mass), set;
                               rest_length=50.0, diameter=0.005, unit_stiffness=50_000.0,
                               model=SegmentSpring(; unit_damping=500.0)),
 ]
@@ -108,7 +107,7 @@ winches = [Winch(; name=:winch, tethers=[:main], winch_point=:ground,
                      dynamics=CascadedLengthWinch(v_max=1.0, K_pos=50.0, K_p=10.0)))]
 
 sys = system_definition("custom_winch_vel", set;
-                      points, segments, materials, tethers, winches)
+                      points, segments, tethers, winches)
 sam = SymbolicAWEModel(set, sys)
 init!(sam; remake=true, prn=false)
 

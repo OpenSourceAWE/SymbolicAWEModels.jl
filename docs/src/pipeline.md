@@ -35,13 +35,12 @@ symbolic name references and a SymbolicAWEModels model ([`PointModel`](@ref),
 knows it connects `:anchor` to `:mass`, but doesn't know their numeric indices yet.
 
 ```julia
-materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
     Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),
 ]
 # :anchor and :mass are just names here, not yet resolved
-segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set;
     diameter=0.004, unit_stiffness=614600.0, model=SegmentSpring(; unit_damping=473.0))]
 ```
 
@@ -52,8 +51,8 @@ Alternatively, components can be parsed from a YAML file using
 
 [`system_definition`](@ref) takes the component vectors and:
 
-1. **Builds the definition** — the rows and the `materials` they name become a
-   KiteGeometry `SystemDefinition`
+1. **Builds the definition** — the rows become a KiteGeometry `SystemDefinition`,
+   which lists each distinct material the rows carry in its `materials` block
 2. **Completes the wings** — KiteGeometry's `complete_wings!` puts every wing's body
    in its design pose from where its points stand
 3. **Places it** — KiteGeometry's `place!` gives each unset (zero) segment rest length
@@ -63,7 +62,7 @@ Alternatively, components can be parsed from a YAML file using
    makes every rest length its placed length)
 
 ```julia
-sys = system_definition("my_model", set; points, segments, materials)
+sys = system_definition("my_model", set; points, segments)
 ```
 
 Nothing else is computed here: the definition holds only what was authored and where

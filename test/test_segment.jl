@@ -744,12 +744,11 @@ end
     @test count(==(:free), values(roles)) == 10
     @test count(==(:winched_tether), values(roles)) == 6
 
-    materials = KiteGeometry.MaterialTable()
     points = [Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
               Point(; name=:knot, pos_ENU=[0.0, 0.0, 10.0]),
               Point(; name=:line_end, pos_ENU=[5.0, 0.0, 0.0]),
               Point(; name=:loose_end, pos_ENU=[-1.0, 0.0, 11.0])]
-    line(name, ends) = KiteGeometry.line_segment(name, ends, set, materials;
+    line(name, ends) = KiteGeometry.line_segment(name, ends, set;
         diameter=0.01, unit_stiffness=1e4, model=SegmentSpring(; unit_damping=10.0))
     segments = [line(:main, (:ground, :knot)),
                 line(:line, (:ground, :line_end)),
@@ -757,7 +756,7 @@ end
     tethers = [Tether(; name=:main_tether, segments=[:main], init_stretched_length=10.0),
                Tether(; name=:line_tether, segments=[:line], init_stretched_length=5.0)]
     winches = [Winch(; name=:winch, tethers=[:main_tether], winch_point=:ground)]
-    sys = system_definition("segment_role_tethers", set; points, segments, materials,
+    sys = system_definition("segment_role_tethers", set; points, segments,
                           tethers, winches)
     @test [segment_role(sys, segment) for segment in sys.segments] ==
           [:winched_tether, :unwinched_tether, :free]

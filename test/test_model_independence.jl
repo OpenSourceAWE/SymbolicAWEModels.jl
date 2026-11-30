@@ -16,14 +16,13 @@ using KiteUtils
     set = Settings("system.yaml")
     physical_model = set.physical_model
 
-    materials = KiteGeometry.MaterialTable()
     points = [Point(; name=:ground, pos_ENU=zeros(3), fixed=true),
               Point(; name=:kite, pos_ENU=[0.0, 0.0, 10.0], extra_mass=1.0)]
-    segments = [KiteGeometry.line_segment(:line, (:ground, :kite), set, materials;
+    segments = [KiteGeometry.line_segment(:line, (:ground, :kite), set;
                     diameter=0.004, unit_stiffness=1e4, model=SegmentSpring())]
     tethers = [Tether(; name=:tether, segments=[:line], init_stretched_length=10.0)]
     winches = [Winch(; name=:winch, tethers=[:tether], winch_point=:ground)]
-    sys = system_definition("model_independence", set; points, segments, materials,
+    sys = system_definition("model_independence", set; points, segments,
                             tethers, winches)
     transforms = [Transform(; name=:tf, elevation=deg2rad(80), azimuth=0.0, heading=0.0,
                             base_pos=zeros(3), base_point=1, rot_point=[2 => 1.0],
@@ -100,7 +99,7 @@ using KiteUtils
                        Point(; name=:right, pos_ENU=[0.0, -1.0, 10.0], body=:wing)]
         bodies = [Body(; name=:wing, pos_ENU=[0.0, 0.0, 10.0], extra_mass=0.0,
                        extra_inertia_KA=zeros(3, 3))]
-        wings = [Wing(; name=:wing, pos_ENU=zeros(3), body=:wing,
+        wings = [KiteGeometry.Wing(; name=:wing, pos_ENU=zeros(3), body=:wing,
                       model=WingModel(; aero_mode="AeroNone"))]
         wing_set, heavy_set = Settings("system.yaml"), Settings("system.yaml")
         wing_set.mass, heavy_set.mass = 4.0, 8.0
