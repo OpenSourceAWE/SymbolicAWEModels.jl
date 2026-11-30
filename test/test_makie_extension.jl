@@ -22,8 +22,8 @@ using Test
 
 # GLMakie requires OpenGL — skip tests on CI runners without GPU drivers
 const GLMAKIE_AVAILABLE = try
-    @eval using GLMakie
-    @eval using MakieControlPlots
+    @eval import GLMakie
+    @eval import MakieControlPlots
     GLMakie.activate!(; visible=false)
     true
 catch e
@@ -139,8 +139,8 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     set = Settings("system.yaml")
 
     # Build SAM once (expensive) and reuse
-    sys1, transforms = load_sys_struct_from_yaml(
-        yaml_path; system_name="makie_test_1", set=set)
+    sys1, transforms = load_authoring(
+        yaml_path; name="makie_test_1", set=set)
     sam = SymbolicAWEModel(set, sys1; transforms)
     test_init!(sam)
 
@@ -151,30 +151,30 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     test_init!(sam; prn=false)
     lg2 = build_test_syslog(sam, sys1, 5, 0.05)
 
-    # Second SystemStructure for multi-system tests
-    sys2, _ = load_sys_struct_from_yaml(
-        yaml_path; system_name="makie_test_2", set=set)
+    # Second SystemDefinition for multi-system tests
+    sys2, _ = load_authoring(
+        yaml_path; name="makie_test_2", set=set)
 
-    # Reset sys structs to first frame for plotting
-    state1, state2 = SystemState(sys1), SystemState(sys2)
-    update_from_sysstate!(state1, lg1.syslog[1])
-    update_from_sysstate!(state2, lg2.syslog[1])
+    # Runs of both structures set to the first frame for plotting
+    run1, run2 = SymbolicAWEModel(set, sys1; transforms), SymbolicAWEModel(set, sys2)
+    update_from_sysstate!(run1, lg1.syslog[1])
+    update_from_sysstate!(run2, lg2.syslog[1])
 
     # ================================================================
     # Test 1: Multi-system plot creates vector-typed colors
     # ================================================================
     @testset "Multi-system plot vector colors" begin
-        scene = MakieControlPlots.plot([state1, state2]; use_observables=true)
+        scene = MakieControlPlots.plot([run1, run2]; use_observables=true)
         @test scene isa GLMakie.Scene
     end
 
     @testset "segment_color takes one colour per segment, or a function of it" begin
         red, blue = GLMakie.to_color(:red), GLMakie.to_color(:blue)
-        plots = GLMakie.plot!(GLMakie.Scene(), state1; segment_color=[:red, :blue])
+        plots = GLMakie.plot!(GLMakie.Scene(), run1; segment_color=[:red, :blue])
         @test plots[:segment_colors_obs][] == [red, blue]
-        plots = GLMakie.plot!(GLMakie.Scene(), state1; segment_color=seg1_blue)
+        plots = GLMakie.plot!(GLMakie.Scene(), run1; segment_color=seg1_blue)
         @test plots[:segment_colors_obs][] == [blue, red]
-        @test_throws ArgumentError GLMakie.plot!(GLMakie.Scene(), state1;
+        @test_throws ArgumentError GLMakie.plot!(GLMakie.Scene(), run1;
             segment_color=[:red])
     end
 
@@ -184,7 +184,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     @testset "Single-system record" begin
         outfile = joinpath(tmpdir, "single.mp4")
         scene = SymbolicAWEModels.record(
-            lg1, sys1, outfile; framerate=10)
+            lg1, run1, outfile; framerate=10)
         @test scene isa GLMakie.Scene
         @test isfile(outfile)
         @test filesize(outfile) > 0
@@ -196,7 +196,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     @testset "Multi-system record" begin
         outfile = joinpath(tmpdir, "multi.mp4")
         scene = SymbolicAWEModels.record(
-            [lg1, lg2], [sys1, sys2], outfile; framerate=10)
+            [lg1, lg2], [run1, run2], outfile; framerate=10)
         @test scene isa GLMakie.Scene
         @test isfile(outfile)
         @test filesize(outfile) > 0
@@ -206,7 +206,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     # Test 4: Replay single system
     # ================================================================
     @testset "Single-system replay" begin
-        scene = replay(lg1, sys1)
+        scene = replay(lg1, run1)
         @test scene isa GLMakie.Scene
     end
 
@@ -214,18 +214,18 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     # Test 5: Replay multiple systems
     # ================================================================
     @testset "Multi-system replay" begin
-        scene = replay([lg1, lg2], [sys1, sys2])
+        scene = replay([lg1, lg2], [run1, run2])
         @test scene isa GLMakie.Scene
     end
 
     # ================================================================
     # Test 6: The replay checkbox colours the segments by spring force
     # ================================================================
-    # `sys2` never ran the simulation, so the only forces it can colour by are
+    # `run2` never ran the simulation, so the only forces it can colour by are
     # the ones the replayed log put there.
     @testset "Spring force checkbox recolours the replayed segments" begin
         ext = Base.get_extension(SymbolicAWEModels, :SymbolicAWEModelsMakieExt)
-        replay(lg2, sys2)
+        replay(lg2, run2)
         colors = ext.PLOT_SEGMENT_COLORS_OBS[]
         @test allequal(colors[])            # plain segment colour by default
 
@@ -238,11 +238,11 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
         @test allequal(colors[])
 
         # Starting the replay with the box ticked needs no click.
-        replay(lg2, sys2; force_color=true)
+        replay(lg2, run2; force_color=true)
         @test !allequal(ext.PLOT_SEGMENT_COLORS_OBS[][])
 
         # Unticking goes back to the colours the replay was given.
-        replay(lg2, sys2; segment_color=[:red, :blue])
+        replay(lg2, run2; segment_color=[:red, :blue])
         ext.apply_view_toggle!(:segment_colors_obs, true)
         ext.apply_view_toggle!(:segment_colors_obs, false)
         @test ext.PLOT_SEGMENT_COLORS_OBS[][] ==

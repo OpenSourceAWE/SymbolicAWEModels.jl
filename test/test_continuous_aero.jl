@@ -8,7 +8,7 @@
 #   struts as 0.75·force + couple at the LE station and 0.25·force − couple at
 #   the TE station, so the force splits 3:1 and the couple cancels
 # - the model bin name and hash tell apart builds whose polar interpolant or winch
-#   model types differ, which the compiled problem bakes in
+#   dynamics types differ, which the compiled problem bakes in
 #
 # The contract ContinuousAero shares with AeroPressure is in
 # test_continuous_modes.jl, and the one it shares with every aero mode in
@@ -24,16 +24,17 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, aero_scatter_entries,
-    aero_section_columns, wing_points
+    aero_section_columns
 using KiteUtils
 using LinearAlgebra
 
 """
     load_continuous_sys(data_path, set; billowing, remove_nan=true)
 
-`SystemStructure` for the particle 2plate kite carrying [`ContinuousAero`](@ref),
-with the VSM spanwise distribution either left at the file's `SPLIT_PROVIDED` or
-switched to `BILLOWING`, and the polars extrapolated (`remove_nan`) or not.
+`SystemDefinition` for the particle 2plate kite, its VSM settings and its wings'
+aero modes, each a [`ContinuousAero`](@ref), with the VSM spanwise distribution
+either left at the file's `SPLIT_PROVIDED` or switched to `BILLOWING`, and the polars
+extrapolated (`remove_nan`) or not.
 """
 function load_continuous_sys(data_path, set; billowing, remove_nan=true)
     vsm_set = VortexStepMethod.VSMSettings(
@@ -44,21 +45,20 @@ function load_continuous_sys(data_path, set; billowing, remove_nan=true)
         vsm_wing_settings.spanwise_panel_distribution = VortexStepMethod.BILLOWING
         vsm_wing_settings.billowing_percentage = 8.0
     end
-    return first(load_sys_struct_from_yaml(
+    sys, _ = load_authoring(
         joinpath(data_path, "particle_structural_geometry.yaml");
-        system_name="continuous_test", set, vsm_set, aero_mode=ContinuousAero()))
+        name="continuous_test", set)
+    aero = Dict(wing.name => ContinuousAero() for wing in sys.wings)
+    return sys, vsm_set, aero
 end
 
 """
-    model_key(set, sys)
+    model_key(sam)
 
-The model bin name and structure hash a build of `sys` is cached under.
+The model bin name and structure hash the run `sam` is cached under.
 """
-function model_key(set, sys)
-    state = SystemState(sys)
-    return (SymbolicAWEModels.get_model_name(set, state),
-            SymbolicAWEModels.get_sys_struct_hash(state))
-end
+model_key(sam) =
+    (SymbolicAWEModels.get_model_name(sam), SymbolicAWEModels.structure_hash(sam))
 
 @testset "ContinuousAero" begin
     tmpdir = mktempdir()
@@ -68,21 +68,20 @@ end
     set = Settings("system.yaml")
 
     @testset "BILLOWING is required" begin
-        @test_throws ErrorException load_continuous_sys(
-            data_path, set; billowing=false)
+        sys, vsm_set, aero = load_continuous_sys(data_path, set; billowing=false)
+        @test_throws ErrorException SymbolicAWEModel(set, sys; vsm_set, aero)
     end
 
-    sys = load_continuous_sys(data_path, set; billowing=true)
-    wing = sys.wings[1]
-    mode = wing.aero
-    n_panels = length(wing.vsm_aero.panels)
+    sys, vsm_set, aero = load_continuous_sys(data_path, set; billowing=true)
+    sam = SymbolicAWEModel(set, sys; vsm_set, aero)
+    mode = sam.aero[1]
+    n_panels = length(mode.vsm_aero.panels)
 
     @testset "quarter-chord strut couple" begin
-        nodes = wing_points(sys, wing)
-        column = aero_section_columns(wing, nodes)
+        column = aero_section_columns(sam, 1)
         leading = Set(k for ((_, station), k) in column if station === :LE)
         trailing = Set(k for ((_, station), k) in column if station === :TE)
-        entries = aero_scatter_entries(mode, wing, nodes)
+        entries = aero_scatter_entries(mode, sam, 1)
         @test !isempty(entries)
         for panel in 1:n_panels
             reached = [e for e in entries if e[1] == panel]
@@ -96,21 +95,25 @@ end
         end
     end
 
-    @testset "model bin name and hash follow the polar and winch-model types" begin
-        rebuilt = load_continuous_sys(data_path, set; billowing=true)
-        @test model_key(set, rebuilt) == model_key(set, sys)
-        unextrapolated = load_continuous_sys(
+    @testset "model bin name and hash follow the aero-mode and winch-dynamics types" begin
+        rebuilt, _, rebuilt_aero = load_continuous_sys(data_path, set; billowing=true)
+        @test model_key(SymbolicAWEModel(set, rebuilt; vsm_set, aero=rebuilt_aero)) ==
+              model_key(sam)
+        raw_sys, raw_vsm_set, raw_aero = load_continuous_sys(
             data_path, set; billowing=true, remove_nan=false)
-        @test typeof(unextrapolated.wings[1].aero) != typeof(mode)
-        @test all(model_key(set, unextrapolated) .!= model_key(set, sys))
+        unextrapolated = SymbolicAWEModel(set, raw_sys; vsm_set=raw_vsm_set, aero=raw_aero)
+        @test typeof(unextrapolated.aero[1]) != typeof(mode)
+        @test all(model_key(unextrapolated) .!= model_key(sam))
         torque_winch = rebuilt.winches[1]
-        cascaded_winch = Winch(torque_winch.name, set, torque_winch.tethers;
-            winch_point=torque_winch.winch_point, model=CascadedLengthWinch(;
-                v_max=8.0, position_gain=1.0, velocity_gain=1.0))
-        cascaded_winch.idx = torque_winch.idx
-        cascaded_winch.tether_idxs = torque_winch.tether_idxs
-        rebuilt.winches[1] = cascaded_winch
-        @test all(model_key(set, rebuilt) .!= model_key(set, sys))
+        kept = (field => getfield(torque_winch.model, field)
+                for field in fieldnames(WinchModel) if field !== :dynamics)
+        cascaded = WinchModel(; kept..., dynamics=CascadedLengthWinch(;
+            v_max=8.0, position_gain=1.0, velocity_gain=1.0))
+        rebuilt.winches[1] = Winch(torque_winch.name, torque_winch.tethers,
+            torque_winch.winch_point, torque_winch.gear_ratio, torque_winch.drum_radius,
+            cascaded)
+        @test all(model_key(SymbolicAWEModel(set, rebuilt; vsm_set, aero=rebuilt_aero)) .!=
+                  model_key(sam))
     end
 
     rm(tmpdir; recursive=true, force=true)
