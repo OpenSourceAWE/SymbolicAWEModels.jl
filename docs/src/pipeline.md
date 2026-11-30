@@ -13,29 +13,32 @@ diagrams links to the docstring of the type or function it stands for.
 
 ```mermaid
 flowchart LR
-    subgraph model["SymbolicAWEModel"]
-        direction LR
-        subgraph definition_part["Definition"]
-            definition["definition :: SystemDefinition"]
-            transforms["transforms :: Rows{Transform}"]
-        end
-        subgraph aero_part["Aerodynamics, one per wing"]
-            aero["aero[wing_idx] :: AbstractAeroModel"]
-            engine["engine :: VSMEngine"]
-            vsm["vsm_aero, vsm_wing, vsm_solver"]
-            aero --> engine --> vsm
-        end
-        subgraph state_part["State"]
-            sysstate["sysstate :: SysState"]
-            integrator["integrator :: ODEIntegrator"]
-        end
-        subgraph compiled_part["Compiled model"]
-            serialized["serialized_model :: SerializedModel"]
-            prob["prob :: ProbWithAttributes"]
-            serialized --> prob
-        end
+    sam["SymbolicAWEModel"]
+    subgraph definition_part["Definition"]
+        definition["definition :: SystemDefinition"]
+        transforms["transforms :: Rows{Transform}"]
+        definition ~~~ transforms
     end
-    prob -->|"init! builds"| integrator
+    subgraph aero_part["Aerodynamics, one per wing"]
+        aero["aero[wing_idx] :: AbstractAeroModel"]
+        engine["engine :: VSMEngine"]
+        vsm["vsm_aero, vsm_wing, vsm_solver"]
+        aero --> engine --> vsm
+    end
+    subgraph state_part["State"]
+        sysstate["sysstate :: SysState"]
+        integrator["integrator :: ODEIntegrator"]
+        sysstate ~~~ integrator
+    end
+    subgraph compiled_part["Compiled model"]
+        serialized["serialized_model :: SerializedModel"]
+        prob["prob :: ProbWithAttributes"]
+        serialized --> prob
+    end
+    sam --> definition_part
+    sam --> aero_part
+    sam --> state_part
+    sam --> compiled_part
 
     classDef kitegeometry fill:#dbeafe,stroke:#1d4ed8
     classDef kiteutils fill:#dcfce7,stroke:#15803d
@@ -45,9 +48,10 @@ flowchart LR
     class definition,transforms kitegeometry
     class sysstate kiteutils
     class vsm vortexstep
-    class aero,engine,serialized,prob sam
+    class sam,aero,engine,serialized,prob sam
     class integrator scimlbase
 
+    click sam "../exported_types/#SymbolicAWEModels.SymbolicAWEModel"
     click definition "https://OpenSourceAWE.github.io/KiteGeometry.jl/dev/structure/#KiteGeometry.SystemDefinition"
     click transforms "https://OpenSourceAWE.github.io/KiteGeometry.jl/dev/structure/#KiteGeometry.Transform"
     click aero "../exported_types/#SymbolicAWEModels.AbstractAeroModel"
@@ -85,7 +89,7 @@ flowchart TD
     rows["Point, Segment, Wing, ... rows"] -->|"system_definition"| placed
     placed["placed SystemDefinition + transforms"] -->|"SymbolicAWEModel(set, sys)"| model
     model["model: VSM engines built, SysState at the placed pose"] -->|"init!"| name
-    name["get_model_name"] --> cached{"bin on disk with the same hashes?"}
+    name["get_model_name"] --> cached{"matching bin on disk?"}
     cached -->|"yes"| load["load_serialized_model!"]
     cached -->|"no"| create["create_sys!"] --> build["build_prob!"] --> write["serialize the SerializedModel to the bin"]
     load --> reinit
@@ -102,7 +106,7 @@ flowchart TD
     click build "../private_functions/#SymbolicAWEModels.build_prob!"
     click write "../private_functions/#SymbolicAWEModels.SerializedModel"
     click reinit "../private_functions/#SymbolicAWEModels.reinit!"
-    click run "../exported_functions/#KiteUtils.next_step!-Tuple{SymbolicAWEModel}"
+    click run "../exported_functions/#KiteUtils.next_step!"
 ```
 
 Building the model compiles nothing. It builds each wing's aero mode and VSM engine,
@@ -111,13 +115,13 @@ sizes a `SysState` for the system and starts the run at the placed pose
 `create_sys!` writes the equations with ModelingToolkit and `build_prob!` runs
 `mtkcompile` and builds the `ODEProblem` with its getters.
 
-After the first [`init!`](@ref), exactly one file is on disk: the bin
-`model_v<version>_jl<julia>_<name>_..._<backend>.bin` in `KiteUtils.get_data_path()`.
+[`init!`](@ref) writes one file, the bin
+`model_v<version>_jl<julia>_<name>_...[_kernel].bin` in `KiteUtils.get_data_path()`.
 Its name carries the package and Julia version, the system's name, its wing
 dynamics, aero modes and component counts. Inside it are the hashes of the settings
 and of the structure, which must match for the bin to load.
 
-| In the bin (`SerializedModel`) | Rebuilt on every load |
+| In the bin (`SerializedModel`) | Not in the bin, built again in each session |
 |--------------------------------|------------------------|
 | the settings and structure hashes | the definition and transforms (the model's copy) |
 | the symbolic system, its defaults, inputs and outputs | each wing's aero mode and VSM engine |
@@ -136,13 +140,13 @@ flowchart TD
     controls --> sync["sync_params!: run values the equations read as parameters"]
     sync --> step["OrdinaryDiffEqCore.step!(integrator, dt)"]
     step --> state["update_run_state!: integrator state into the SysState"]
-    state --> due{"every vsm_interval steps, with a VSM wing"}
+    state --> due{"aero refresh due?"}
     due -->|"yes"| refresh["refresh_aero!: each wing's aero mode solves VSM"]
     refresh --> aerosync["sync_aero_params!: the new aero values into the integrator"]
     due -->|"no"| done["done"]
     aerosync --> done
 
-    click call "../exported_functions/#KiteUtils.next_step!-Tuple{SymbolicAWEModel}"
+    click call "../exported_functions/#KiteUtils.next_step!"
     click controls "../private_functions/#SymbolicAWEModels.ProbWithAttributes"
     click sync "../private_functions/#SymbolicAWEModels.sync_params!"
     click state "../private_definition/#SymbolicAWEModels.update_run_state!"
@@ -150,8 +154,8 @@ flowchart TD
     click aerosync "../private_functions/#SymbolicAWEModels.sync_aero_params!"
 ```
 
-The aerodynamics are refreshed after the step, so the forces of step `n` act in step
-`n + 1`. What a refresh computes depends on the aero mode: [`AeroDirect`](@ref) solves
+The aerodynamics are refreshed after the step, every `vsm_interval` steps (one by
+default) where a wing has a VSM aero mode, so the forces of step `n` act in step `n + 1`. What a refresh computes depends on the aero mode: [`AeroDirect`](@ref) solves
 VSM and freezes the forces, [`AeroLinearized`](@ref) also takes their Jacobian,
 [`ContinuousAero`](@ref) and [`AeroPressure`](@ref) freeze the induced velocity or
 the pressure pattern the right-hand side reads. [`AeroPlate`](@ref) computes its
@@ -166,15 +170,12 @@ definition.
 
 ```mermaid
 flowchart TD
-    shared["shared: SymbolicAWEModel, definition, aero modes, SysState, next_step!, run_value"]
-    physics["component physics, written once: src/components/"]
+    shared["shared: SymbolicAWEModel, definition, aero modes, SysState, component physics, next_step!, run_value"]
     shared -->|"init!"| choice{"sam.backend"}
     choice -->|"MonolithBackend"| mono["create_sys!: one flat ModelingToolkit system"]
     mono --> mtk["build_prob!: mtkcompile, one generated right-hand side"]
     choice -->|"KernelBackend"| kernel["init_backend!: one compiled kernel per component type"]
     kernel --> rhs["build_prob!: assemble, KernelRHS, analytic sparse Jacobian"]
-    physics --> mono
-    physics --> kernel
     mtk --> problem["ProbWithAttributes, serialized to the bin"]
     rhs --> problem
 
@@ -194,7 +195,7 @@ functions. Choose one with `SymbolicAWEModel(set, sys; backend=KernelBackend())`
 for every new model with [`default_backend!`](@ref).
 
 | | [`MonolithBackend`](@ref) | [`KernelBackend`](@ref) |
-|-|-|-|
+|---|---|---|
 | right-hand side | one function for the whole system | one kernel per component type, run from a schedule |
 | Jacobian | finite differences, dense | analytic, sparse, solved with KLU |
 | bin name | no tag | `_kernel` |

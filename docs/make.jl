@@ -50,7 +50,7 @@ makedocs(;
         repolink = "https://github.com/OpenSourceAWE/SymbolicAWEModels.jl",
         prettyurls=get(ENV, "CI", "false") == "true",
         canonical="https://OpenSourceAWE.github.io/SymbolicAWEModels.jl",
-        assets=String[],
+        assets=["assets/mermaid.css"],
         size_threshold=600 * 1024,
     ),
     pages=[
