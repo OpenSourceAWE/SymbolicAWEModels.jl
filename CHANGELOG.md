@@ -25,6 +25,7 @@
 
 ### Changed
 
+- BREAKING: The `KernelBackend`'s `ODEProblem` is the same type for every model: its parameter is the plain numeric buffer, the right-hand side holds the polars and rigidity laws, and the right-hand side and Jacobian go into the problem behind function wrappers (`FunctionWrapperSpecialize`). A model the precompile workload has not built therefore reuses the solver code compiled for the workload, in `init!` and on the first step; the warm step is unchanged. Called directly, `prob.f` and `prob.f.jac` accept only the solver's argument types; `SciMLBase.unwrapped_f` gives the raw functions.
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
 - Requires KiteGeometry 0.7.2.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
@@ -119,7 +120,6 @@
 - BREAKING: A wing's twist offset is taken at the middle of its span: with an odd number of stations, from its middle station, where it averaged that station with the one before.
 - `examples/kps4_comparison.jl` is gone, and nothing in the repository uses KitePodModels.
 - BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a `Matrix`, which a structure document cannot write, is refused.
-- The `KernelBackend` hands the solver its right-hand side behind a function wrapper (`AutoSpecialize`) rather than as the model's own type, so the first step of a large model the precompile workload has not built no longer compiles the solver again. The warm step is unchanged.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 
