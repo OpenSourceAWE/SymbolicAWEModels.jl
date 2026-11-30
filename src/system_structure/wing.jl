@@ -141,9 +141,7 @@ Low-level `Wing` constructor. The `idx` and `station_idxs` are resolved by
   c .* (ω - Rᵀ·Ω)` with `Ω` the rotation of the wing's
   [`small_earth_frame`](@ref). A scalar is broadcast to all three axes.
 - `world_frame_damping`, `body_frame_damping`: Per-mass translational damping
-  [1/s] of the COM velocity, resolved on the world and body axes. `body_frame_damping`
-  also damps the free points of the wing's tether, bridle and KCU chain
-  ([`free_point_wings`](@ref)).
+  [1/s] of the COM velocity, resolved on the world and body axes.
 - `dynamics_type::WingType`: `RIGID_DYNAMICS` (default) or `PARTICLE_DYNAMICS`.
 - `aero::AbstractAeroModel`: Aerodynamic model (defaults by `dynamics_type`).
 - `group_points_moment::Bool=true`: When `false`, in-group (station) points

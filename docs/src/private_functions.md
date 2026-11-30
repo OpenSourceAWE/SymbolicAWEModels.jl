@@ -600,7 +600,8 @@ SymbolicAWEModels.transform_base_point
 SymbolicAWEModels.transform_base
 SymbolicAWEModels.damping_base
 SymbolicAWEModels.point_wing
-SymbolicAWEModels.free_point_wings
+SymbolicAWEModels.damping_wings
+SymbolicAWEModels.loose_chain!
 SymbolicAWEModels.world_fixed_points
 ```
 

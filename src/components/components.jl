@@ -2616,19 +2616,18 @@ body_frame_damp_accel(vel, body_damp, orientation, frame, pos) =
         (orientation' * (collect(vel) .- frame_velocity(frame, pos))))
 
 """
-    WingNodePoint(s, params, idx; name, based=true, chain_wing=0)
+    WingNodePoint(s, params, idx; name, based=true)
 
 A free particle tied to a wing: the shared [`Particle`](@ref) motion plus the
 body-frame damping `point_eqs!` adds for a point that damps against its wing's
 [`small_earth_frame`](@ref) rather than the world, which reads the
 `wing_frame`/`wing_com`/`wing_velocity`/`wing_spin` the wing's body supplies and the
 `base_pos` of its tether, dropped with `based = false` where no transform moves the
-wing. A node of the wing damps with its own coefficient, a free particle of the
-tether, bridle or KCU chain of wing `chain_wing` with that wing's
-([`free_point_wings`](@ref)). Its aerodynamic force arrives at `force_in` from
+wing. It is a node of the wing or a free particle of its tether, bridle or KCU chain
+([`damping_wings`](@ref)). Its aerodynamic force arrives at `force_in` from
 [`ParticleWingAero`](@ref), like any other load.
 """
-function WingNodePoint(s, params, idx; name, based = true, chain_wing = 0)
+function WingNodePoint(s, params, idx; name, based = true)
     io = point_variables()
     extra = @variables begin
         wing_frame(t)[1:9], [input = true]
@@ -2638,12 +2637,11 @@ function WingNodePoint(s, params, idx; name, based = true, chain_wing = 0)
     end
     @variables base_pos(t)[1:3] [input = true]
     orientation = reshape(collect(extra[1]), 3, 3)
-    coefficient = chain_wing > 0 ? params.bodies[chain_wing].body_frame_damping :
-        params.points[idx].body_frame_damping
     frame = small_earth_frame(based ? collect(base_pos) : nothing, extra[2], extra[3],
                               orientation[:, 2], extra[4])
     pars = point_particle_params(params, idx)
-    body_damping = body_frame_damp_accel(io.vel, coefficient, orientation, frame, io.pos)
+    body_damping = body_frame_damp_accel(io.vel, params.points[idx].body_frame_damping,
+                                         orientation, frame, io.pos)
     eqs = [dynamic_point_dynamics(s, io.pos, io.vel, io.force_in,
                                   pars.extra_mass + io.mass_in, pars, io.net_force;
                                   body_damping);

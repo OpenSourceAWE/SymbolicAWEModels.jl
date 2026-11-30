@@ -628,7 +628,7 @@ end
 
 The filename of the serialized model: the SymbolicAWEModels and Julia versions, the
 physical model, the wing and dynamics types, the component counts, the number of
-free points damped with a wing's coefficient ([`free_point_wings`](@ref)), and the
+free points damping against a wing's frame ([`damping_wings`](@ref)), and the
 `sparse`, `analytic_jacobian` and `backend` choices.
 """
 function get_model_name(set::Settings, sys_struct::SystemState; precompile=false,
@@ -672,7 +672,9 @@ function get_model_name(set::Settings, sys_struct::SystemState; precompile=false
     n_winches = length(sys_struct.winches)
     n_bodies = length(sys_struct.bodies)
     body_tag = n_bodies > 0 ? "_$(n_bodies)bdy" : ""
-    n_chain = count(>(0), free_point_wings(sys_struct))
+    wings = damping_wings(sys_struct)
+    n_chain = count(point -> point.wing_idx == 0 && point.body_idx == 0 &&
+                    wings[point.idx] > 0, sys_struct.points)
     chain_tag = n_chain > 0 ? "_$(n_chain)chn" : ""
     sparse_tag = sparse ? "_sparse" : ""
     jacobian_tag = analytic_jacobian ? "_analytic" : ""
