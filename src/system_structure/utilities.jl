@@ -444,8 +444,9 @@ lengths, twist angles, segment spring forces, the wings' circulation) into the r
 e.g. to plot one snapshot of a `SysLog` with the Makie extension or to resume from it,
 reading each body's pose, a wing's among them, at its body slot and frame, as
 [`update_sys_state!`](@ref) logs them. Fields `SysState` cannot supply
-(winch forces) are left as they are, a log without spring forces leaves them `NaN` and one
-without circulation leaves the wings none.
+(winch forces, a rigid VSM wing's linearisation and held twist moments) are left as they
+are, a log without spring forces leaves them `NaN` and one without circulation leaves the
+wings none.
 
 `sam` must have been created with the same model configuration as the simulation that
 produced the log; its point count must match the parametric type `P` of `SysState{P}`.
