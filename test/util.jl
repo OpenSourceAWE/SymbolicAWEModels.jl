@@ -8,8 +8,7 @@
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: panel_force_slots, panel_force_eqs
-using SymbolicAWEModels: Point, Segment, Tether, Winch, PlateWing, Station,
-    Transform, SystemStructure, create_plate_interpolations, PARTICLE_DYNAMICS
+using SymbolicAWEModels: Transform
 using KiteUtils
 using SymbolicAWEModels.ModelingToolkit: Symbolics
 using Profile
@@ -34,32 +33,39 @@ function wind_frame_force(force_b, va_b; span_b = [0.0, 1.0, 0.0])
 end
 
 """
-    pin_wing_nodes!(sys, wing, pinned)
+    wing_nodes(sam, wing_idx)
 
-Freeze (or release) every node of `wing` via `fix_static`, so a deformed shape can
-be held against the aero without the structure relaxing into it. Read live from
-the struct, so it needs no rebuild.
+The indices of the structural nodes of wing `wing_idx` of the run `sam`.
 """
-function pin_wing_nodes!(sys, wing, pinned::Bool = true)
-    for point in sys.points
-        point.is_wing_node && point.wing_idx == wing.idx &&
-            (point.fix_static = pinned)
+wing_nodes(sam, wing_idx) = [i for i in eachindex(sam.definition.points)
+    if run_value(sam, :points, i, :is_wing_node) &&
+       run_value(sam, :points, i, :owning_wing) == wing_idx]
+
+"""
+    pin_wing_nodes!(sam, wing_idx, pinned)
+
+Freeze (or release) every node of wing `wing_idx` of `sam` via its definition's
+`fix_static`, so a deformed shape can be held against the aero without the structure
+relaxing into it; a fresh `init!` reads it, without a rebuild.
+"""
+function pin_wing_nodes!(sam, wing_idx, pinned::Bool = true)
+    for i in wing_nodes(sam, wing_idx)
+        sam.definition.points[i].fix_static = pinned
     end
     return nothing
 end
 
 """
-    wing_node_positions(sys, wing)
+    wing_node_positions(sam, wing_idx)
 
-`point idx => copy(pos_w)` for every node of `wing`, the baseline a deformation is
-applied from.
+`point index => pos_w` for every node of wing `wing_idx` of `sam`, the baseline a
+deformation is applied from.
 """
-wing_node_positions(sys, wing) = Dict(point.idx => copy(point.pos_w)
-    for point in sys.points
-    if point.is_wing_node && point.wing_idx == wing.idx)
+wing_node_positions(sam, wing_idx) =
+    Dict(i => run_value(sam, :points, i, :pos_w) for i in wing_nodes(sam, wing_idx))
 
 """
-    deform_trailing_edge!(sys, wing, base_pos, delta)
+    deform_trailing_edge!(sam, wing_idx, base_pos, delta)
 
 Mirror-antisymmetric deformation from `base_pos`: each station's trailing
 edge moves `±delta` along the wing's body z, signed by its span station. Prescribed
@@ -67,32 +73,37 @@ twist cannot do this on a `PARTICLE_DYNAMICS` wing — there a multi-point `STAT
 surface is an inert aero-section marker (`station_eqs.jl`) and the free
 points carry the deformation.
 """
-function deform_trailing_edge!(sys, wing, base_pos, delta)
-    normal_w = (wing.R_b_to_w::Matrix{Float64})[:, 3]
-    for point in sys.points
-        haskey(base_pos, point.idx) && (point.pos_w .= base_pos[point.idx])
+function deform_trailing_edge!(sam, wing_idx, base_pos, delta)
+    normal_w = run_value(sam, :wings, wing_idx, :R_b_to_w)[:, 3]
+    for (i, pos) in base_pos
+        set_run_value!(sam, :points, i, :pos_w, pos)
     end
-    for surface in sys.stations
-        length(surface.point_idxs) >= 2 || continue
-        trailing = sys.points[surface.point_idxs[2]]
-        span = SymbolicAWEModels.initial_body_position(wing, trailing)[2]
+    body_idx = SymbolicAWEModels.wing_body(sam, wing_idx)
+    for surface in sam.definition.spanwise_stations
+        length(surface.points) >= 2 || continue
+        trailing = surface.points[2]
+        span = SymbolicAWEModels.initial_body_position(sam, body_idx,
+            sam.definition.points[trailing].pos_ENU)[2]
         abs(span) < 1e-9 && continue
-        side = sign(span)
-        trailing.pos_w .+= (side * delta) .* normal_w
+        pos = run_value(sam, :points, trailing, :pos_w)
+        set_run_value!(sam, :points, trailing, :pos_w,
+                       pos + (sign(span) * delta) * normal_w)
     end
     return nothing
 end
 
 """
-    set_twist!(sys, twists)
+    set_twist!(sam, twists)
 
 Prescribe `twist` per station name, e.g. `(; left=0.06, right=-0.06)`.
 Surfaces not named keep their value. Only meaningful for `STATIC` stations,
 where the angle is held rather than integrated.
 """
-function set_twist!(sys, twists)
-    for surface in sys.stations
-        haskey(twists, surface.name) && (surface.twist = twists[surface.name])
+function set_twist!(sam, twists)
+    for (station_idx, surface) in enumerate(sam.definition.spanwise_stations)
+        haskey(twists, surface.name) &&
+            set_run_value!(sam, :spanwise_stations, station_idx, :twist,
+                           twists[surface.name])
     end
     return nothing
 end
@@ -166,8 +177,8 @@ tears, so running this for every model the suite builds is what
 covers the combinations.
 
 Scrambling matters: without it an `update_from_sysstate!` that
-restored nothing would still pass, since the structure already
-holds the right values. `sys.state_vars` scrambles every field a
+restored nothing would still pass, since the run already
+holds the right values. `state_vars` scrambles every field a
 component can carry state in, with no `DynamicsType` filter — a
 field that never reaches `u0` is invisible to the assertion
 anyway, so filtering can only lose coverage.
@@ -177,7 +188,6 @@ and rebuilt into the principal frame, which costs a few ULP in
 the quaternion/matrix conversions.
 """
 function validate_sysstate_roundtrip(sam; rtol = 1e-10)
-    sys = sam.state
     expected = copy(sam.integrator.u)
     isempty(expected) && return nothing
     path = mktempdir()
@@ -186,8 +196,9 @@ function validate_sysstate_roundtrip(sam; rtol = 1e-10)
     save_log(logger, "roundtrip", false; path)
     reloaded = load_log("roundtrip"; path)
     # No teardown: load_log mmaps the Arrow file, and Windows locks a mapped file.
-    sys.state_vars = 1.5 .* vec(sys.state_vars) .+ 0.25
-    update_from_sysstate!(sys, reloaded.syslog[1])
+    SymbolicAWEModels.set_state_vars!(sam,
+        1.5 .* vec(SymbolicAWEModels.state_vars(sam)) .+ 0.25)
+    update_from_sysstate!(sam, reloaded.syslog[1])
     init!(sam; remake = false, prn = false)
     @test length(sam.integrator.u) == length(expected)
     @test isapprox(sam.integrator.u, expected; rtol)
@@ -216,10 +227,10 @@ function test_init!(
 end
 
 """
-    load_2plate_particle_sys(system_name) -> (sys, set)
+    load_2plate_particle_sys(system_name) -> (sys, set, vsm_set)
 
-The 2plate kite's particle `SystemStructure` and its settings, loaded from a scratch
-copy of `data/2plate_kite`; the global data path is left as it was.
+The 2plate kite's particle `SystemDefinition`, its settings and its VSM settings, loaded
+from a scratch copy of `data/2plate_kite`; the global data path is left as it was.
 """
 function load_2plate_particle_sys(system_name)
     data_path = joinpath(mktempdir(), "2plate_kite")
@@ -229,11 +240,14 @@ function load_2plate_particle_sys(system_name)
     set = Settings("system.yaml")
     vsm_set = SymbolicAWEModels.VortexStepMethod.VSMSettings(
         joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
-    sys, _ = load_sys_struct_from_yaml(
+    for wing in vsm_set.wings
+        wing.geometry_file = SymbolicAWEModels.optional_project_file("aero_geometry")
+    end
+    sys, _ = load_authoring(
         joinpath(data_path, "particle_structural_geometry.yaml");
-        system_name, set, vsm_set)
+        name=system_name, set)
     set_data_path(data_path_before)
-    return sys, set
+    return sys, set, vsm_set
 end
 
 """
@@ -371,44 +385,56 @@ function build_plate_kite(data_root; name="plate_aero_test", azimuth=0.0, tilt=n
         :right => pos_right, :left => pos_left)
     bridle_l0(a, b) = norm(pos_map[b] - pos_map[a]) * 0.9975
 
-    points = [
-        Point(:ground, zeros(3), STATIC),
-        Point(:kcu, pos_kcu, DYNAMIC; extra_mass=set.kcu_mass),
-        Point(:nose, pos_nose, DYNAMIC; extra_mass=k_nose),
-        Point(:top, pos_top, DYNAMIC; extra_mass=k_top, wing=:plate_wing),
-        Point(:right, pos_right, DYNAMIC; extra_mass=k_side, wing=:plate_wing),
-        Point(:left, pos_left, DYNAMIC; extra_mass=k_side, wing=:plate_wing),
+    points = KiteGeometry.Point[
+        Point(; name=:ground, pos_ENU=zeros(3), fixed=true),
+        Point(; name=:kcu, pos_ENU=pos_kcu, extra_mass=set.kcu_mass),
+        Point(; name=:nose, pos_ENU=pos_nose, extra_mass=k_nose),
+        Point(; name=:top, pos_ENU=pos_top, extra_mass=k_top),
+        Point(; name=:right, pos_ENU=pos_right, extra_mass=k_side),
+        Point(; name=:left, pos_ENU=pos_left, extra_mass=k_side),
     ]
     pairs = [(:kcu, :nose), (:right, :nose), (:right, :left), (:top, :right),
              (:left, :kcu), (:right, :kcu), (:top, :left), (:left, :nose),
              (:nose, :top)]
-    segments = [Segment(Symbol(a, :_, b), set, a, b; l0=bridle_l0(a, b),
-                        diameter_mm=set.d_line) for (a, b) in pairs]
-    tethers = [Tether(:main_tether, set.l_tethers[1]; start_point=:ground,
-                      end_point=:kcu, n_segments=set.segments)]
-    winches = [Winch(:winch, set, [:main_tether]; winch_point=:ground)]
+    materials = KiteGeometry.MaterialTable()
+    segments = KiteGeometry.Segment[
+        KiteGeometry.line_segment(Symbol(a, :_, b), (a, b), set, materials;
+                                  rest_length=bridle_l0(a, b), diameter=0.001 * set.d_line,
+                                  model=SegmentSpring())
+        for (a, b) in pairs]
+    tethers = [KiteGeometry.expand_tether!(points, segments, fill(nothing, length(points)),
+        :main_tether, :ground, :kcu, set.segments, set, materials;
+        init=(; init_stretched_length=set.l_tethers[1]), model=KiteGeometry.NoModel(),
+        segment_model=SegmentSpring())]
+    winches = [Winch(; name=:winch, tethers=[:main_tether], winch_point=:ground)]
 
     rel_side = set.rel_side_area / 100.0
     stations = [
-        Station(:main, [:top], STATIC, 0.0; x_airf=[1, 0, 0],
-            y_airf=[0, 1, 0], area=set.area, twist=deg2rad(set.alpha_zero)),
-        Station(:right_tip, [:right], STATIC, 0.0; x_airf=[1, 0, 0],
-            y_airf=[0, 0, -1], area=set.area * rel_side,
-            twist=deg2rad(set.alpha_ztip)),
-        Station(:left_tip, [:left], STATIC, 0.0; x_airf=[1, 0, 0],
-            y_airf=[0, 0, 1], area=set.area * rel_side,
-            twist=deg2rad(set.alpha_ztip)),
+        SpanwiseStation(; name=:main, wing=:plate_wing, points=[:top],
+            model=StationModel(; type="STATIC", moment_frac=0.0, chord=[1.0, 0.0, 0.0],
+                               y_airf=[0.0, 1.0, 0.0], area=set.area,
+                               twist=deg2rad(set.alpha_zero))),
+        SpanwiseStation(; name=:right_tip, wing=:plate_wing, points=[:right],
+            model=StationModel(; type="STATIC", moment_frac=0.0, chord=[1.0, 0.0, 0.0],
+                               y_airf=[0.0, 0.0, -1.0], area=set.area * rel_side,
+                               twist=deg2rad(set.alpha_ztip))),
+        SpanwiseStation(; name=:left_tip, wing=:plate_wing, points=[:left],
+            model=StationModel(; type="STATIC", moment_frac=0.0, chord=[1.0, 0.0, 0.0],
+                               y_airf=[0.0, 0.0, 1.0], area=set.area * rel_side,
+                               twist=deg2rad(set.alpha_ztip))),
     ]
-    cl_interp, cd_interp = create_plate_interpolations(set.alpha_cl, set.cl_list,
-        set.cd_list; alpha_cd=set.alpha_cd)
-    wing = PlateWing(:plate_wing, [:main, :right_tip, :left_tip],
-        cl_interp, cd_interp; dynamics_type=PARTICLE_DYNAMICS,
-        z_ref_points=([:right, :left], :top), y_ref_points=(:left, :right),
-        origin=:kcu, drag_corr=0.93 * (1.0 - rel_side))
-    sys = SystemStructure(name, set; points, stations,
-        segments, tethers, winches, wings=[wing])
+    wing = KiteGeometry.Wing(; name=:plate_wing, pos_ENU=zeros(3), body=:plate_wing,
+        model=WingModel(; aero_mode="AeroPlate", dynamics_type="PARTICLE_DYNAMICS",
+            z_ref_points=[[:right, :left], :top], y_ref_points=[:left, :right],
+            origin_idx=:kcu, drag_corr=0.93 * (1.0 - rel_side)))
+    body = Body(; name=:plate_wing, pos_ENU=zeros(3), extra_mass=0.0,
+                extra_inertia_KA=Matrix(Diagonal(ones(3))),
+                model=BodyModel(; angular_damping=0.0))
+    sys = system_definition(name, set; points, spanwise_stations=stations,
+        segments, materials, tethers, winches, wings=[wing], bodies=[body])
     elevation = deg2rad(set.elevation)
-    wing_idxs = [sys.points[point].idx for point in (:top, :right, :left)]
+    wing_idxs = [KiteGeometry.row_index(sys.points, point)
+                 for point in (:top, :right, :left)]
     main_idxs = collect(2:length(sys.points))
     isnothing(tilt) || setdiff!(main_idxs, wing_idxs)
     transforms = [Transform(; name=:main_tf, elevation, azimuth, heading=0.0,
@@ -416,6 +442,6 @@ function build_plate_kite(data_root; name="plate_aero_test", azimuth=0.0, tilt=n
     isnothing(tilt) || push!(transforms, Transform(; name=:kite_tilt,
         elevation=elevation + tilt, azimuth, heading=0.0, base_transform=1,
         rot_point=[wing_idxs[1] => 1.0], points=wing_idxs))
-    place!(sys, transforms; prn=false)
+    place!(sys, transforms)
     return set, sys, transforms
 end
