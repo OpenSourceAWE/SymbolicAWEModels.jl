@@ -163,6 +163,7 @@ SymbolicAWEModels.tube_columns
 SymbolicAWEModels.tube_rest
 SymbolicAWEModels.tube_rest_value
 SymbolicAWEModels.tube_rigidity
+SymbolicAWEModels.check_tube_rigidities
 SymbolicAWEModels.update_run_state!
 SymbolicAWEModels.validate_run
 SymbolicAWEModels.vsm_point_to_struct

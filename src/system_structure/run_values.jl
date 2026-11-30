@@ -1042,6 +1042,14 @@ law_rigidity(::ElasticTubeModel, sam, tube_idx, column) =
     error("tube $(sam.definition.tubes[tube_idx].name): $column is unset; an elastic " *
           "tube takes no stiffness from its material")
 
+"""Read every rigidity of every tube of `sam`, so a row leaving one unset errors now."""
+function check_tube_rigidities(sam)
+    for (tube_idx, tube) in enumerate(sam.definition.tubes)
+        foreach(column -> tube_rigidity(sam, tube_idx, column),
+                rigidity_fields(tube_columns(tube)))
+    end
+end
+
 """The ends of tube `tube_idx` of `sam` on its two bodies, each from its body's frame
 origin, body frame [m]."""
 function tube_anchors_b(sam, tube_idx)

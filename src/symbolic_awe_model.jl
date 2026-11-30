@@ -341,6 +341,7 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
     start_lengths!(sam)
     foreach(w -> setup_model_aero!(sam, w), eachindex(modes))
     start_run!(sam)
+    check_tube_rigidities(sam)
     return sam
 end
 
