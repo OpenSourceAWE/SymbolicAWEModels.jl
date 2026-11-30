@@ -594,7 +594,8 @@ wing_frame(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).fram
 
 """The stations of wing `wing_idx` of definition `sys`, from +y to -y."""
 station_indices(sys, wing_idx) =
-    [s for (s, station) in enumerate(sys.spanwise_stations) if station.wing == wing_idx]
+    [station_idx for (station_idx, station) in enumerate(sys.spanwise_stations)
+     if station.wing == wing_idx]
 
 """The stations of wing `wing_idx` of `sam`, from +y to -y."""
 wing_station_idxs(sam, wing_idx) = sam.topology.wing_stations[wing_idx]

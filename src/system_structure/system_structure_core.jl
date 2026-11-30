@@ -4,27 +4,28 @@
 # ==================== STATION MAPPING ==================== #
 
 """
-    compute_spatial_station_mapping!(sam, w)
+    compute_spatial_station_mapping!(sam, wing_idx)
 
-Give each unrefined VSM section of wing `w` of `sam`, and each of its panels, to the
+Give each unrefined VSM section of wing `wing_idx` of `sam`, and each of its panels, to the
 station closest in the body frame, into its engine's `station_sections` and
 `station_panels`, and split the wing's own mass by panel ([`share_body_mass!`](@ref)).
 A station's twist moment sums over its panels, and one owning several sections drives
 them as a rigid unit. Errors if there are more stations than sections or a station
 claims none.
 """
-function compute_spatial_station_mapping!(sam, w)
-    engine = sam.aero[w].engine
-    station_idxs = wing_station_idxs(sam, w)
+function compute_spatial_station_mapping!(sam, wing_idx)
+    engine = sam.aero[wing_idx].engine
+    station_idxs = wing_station_idxs(sam, wing_idx)
     the_vsm_wing = engine.vsm_wing
     n_unrefined = the_vsm_wing.n_unrefined_sections
     n_stations = length(station_idxs)
 
     n_stations <= n_unrefined || error(
-        "Wing $w: n_stations ($n_stations) > n_unrefined sections ($n_unrefined). " *
+        "Wing $wing_idx: n_stations ($n_stations) > n_unrefined sections ($n_unrefined). " *
         "Reduce stations or increase aero resolution.")
 
-    station_centers = [station_center_b(sam, w, s) for s in station_idxs]
+    station_centers = [station_center_b(sam, wing_idx, station_idx)
+                       for station_idx in station_idxs]
     offset_vec = [0.0, 0.0, engine.aero_z_offset]
     unrefined_centers = [(section.LE_point + section.TE_point) / 2 .- offset_vec
                          for section in the_vsm_wing.unrefined_sections[1:n_unrefined]]
@@ -41,23 +42,24 @@ function compute_spatial_station_mapping!(sam, w)
               panel_idx)
     end
 
-    share_body_mass!(sam, w)
+    share_body_mass!(sam, wing_idx)
 
-    for (k, s) in enumerate(station_idxs)
+    for (k, station_idx) in enumerate(station_idxs)
         isempty(engine.station_sections[k]) && error(
-            "Wing $w: station $(sam.definition.spanwise_stations[s].name) claims no " *
+            "Wing $wing_idx: station " *
+            "$(sam.definition.spanwise_stations[station_idx].name) claims no " *
             "unrefined sections (likely coincident station centres).")
     end
     return nothing
 end
 
-"""The centre of the points of station `s` of `sam` in the frame of the body of wing
-`w`, from its origin, in the initial pose [m]."""
-function station_center_b(sam, w, s)
-    b = wing_body(sam, w)
-    points = sam.definition.spanwise_stations[s].points
+"""The centre of the points of station `station_idx` of `sam` in the frame of the body of
+wing `wing_idx`, from its origin, in the initial pose [m]."""
+function station_center_b(sam, wing_idx, station_idx)
+    body_idx = wing_body(sam, wing_idx)
+    points = sam.definition.spanwise_stations[station_idx].points
     positions = initial_positions(sam)
-    return sum(initial_body_position(sam, b, positions[i]) for i in points) /
+    return sum(initial_body_position(sam, body_idx, positions[i]) for i in points) /
         length(points)
 end
 
@@ -75,17 +77,17 @@ function nearest_station(position, station_centers)
 end
 
 """
-    share_body_mass!(sam, w)
+    share_body_mass!(sam, wing_idx)
 
-Set each station's `station_body_mass` in the engine of wing `w` of `sam`: the
+Set each station's `station_body_mass` in the engine of wing `wing_idx` of `sam`: the
 `extra_mass` of the wing's body, which sits on no point, times the station's share of
 the wing's panel area.
 """
-function share_body_mass!(sam, w)
-    engine = sam.aero[w].engine
+function share_body_mass!(sam, wing_idx)
+    engine = sam.aero[wing_idx].engine
     panels = engine.vsm_aero.panels
     wing_area = sum(panel.chord * panel.width for panel in panels)
-    extra_mass = something(sam.definition.bodies[wing_body(sam, w)].extra_mass, 0.0)
+    extra_mass = something(sam.definition.bodies[wing_body(sam, wing_idx)].extra_mass, 0.0)
     engine.station_body_mass = [
         extra_mass * sum(panels[i].chord * panels[i].width for i in station_panels;
                          init=0.0) / wing_area

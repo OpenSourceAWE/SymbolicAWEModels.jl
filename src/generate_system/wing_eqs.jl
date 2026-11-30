@@ -4,7 +4,7 @@
 # Wing rigid body dynamics equation generation
 
 """
-    wing_eqs!(s, eqs, defaults, params, initial; kwargs...)
+    wing_eqs!(sam, eqs, defaults, params, initial; kwargs...)
 
 Generate the differential equations for the wing's
 rigid body dynamics.
@@ -21,7 +21,7 @@ For PARTICLE_DYNAMICS wings:
 - Principal frame variables set to zero/aliases
 """
 function wing_eqs!(
-    s, eqs, defaults, params, initial;
+    sam, eqs, defaults, params, initial;
     ω_b, α_b, R_b_to_w, R_p_to_w,
     wing_pos, wing_vel, wing_acc,
     com_w, com_vel, com_acc, Q_p_to_w, ω_p, α_p,
@@ -30,11 +30,11 @@ function wing_eqs!(
 )
     get_ref_position(pos, refs) = KiteGeometry.ref_position(matrix_columns(pos), refs)
 
-    for body_idx in eachindex(s.definition.bodies)
+    for body_idx in eachindex(sam.definition.bodies)
         # KINEMATIC wings: body frame fitted from ref points; DYNAMIC via body_eqs!.
-        body_type(s, body_idx) == KINEMATIC || continue
-        wing_idx = body_wing(s, body_idx)
-        frame = wing_frame(s, wing_idx)
+        body_type(sam, body_idx) == KINEMATIC || continue
+        wing_idx = body_wing(sam, body_idx)
+        frame = wing_frame(sam, wing_idx)
         (z_p1, z_p2), (y_p1, y_p2) = frame.z_ref_points, frame.y_ref_points
         pos_z1 = collect(get_ref_position(pos, z_p1))
         pos_z2 = collect(get_ref_position(pos, z_p2))
@@ -59,9 +59,9 @@ function wing_eqs!(
             R_b_to_w[:, 1, body_idx] ~ xaxis
             R_b_to_w[:, 2, body_idx] ~ yaxis
             # Body frame output from origin ref points
-            wing_pos[:, body_idx] ~ get_ref_position(pos, wing_origin(s, wing_idx))
-            wing_vel[:, body_idx] ~ get_ref_position(vel, wing_origin(s, wing_idx))
-            wing_acc[:, body_idx] ~ get_ref_position(acc, wing_origin(s, wing_idx))
+            wing_pos[:, body_idx] ~ get_ref_position(pos, wing_origin(sam, wing_idx))
+            wing_vel[:, body_idx] ~ get_ref_position(vel, wing_origin(sam, wing_idx))
+            wing_acc[:, body_idx] ~ get_ref_position(acc, wing_origin(sam, wing_idx))
             Q_b_to_w[1, body_idx] ~ q_wing[1]
             Q_b_to_w[2, body_idx] ~ q_wing[2]
             Q_b_to_w[3, body_idx] ~ q_wing[3]

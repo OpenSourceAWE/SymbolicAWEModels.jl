@@ -73,13 +73,13 @@ mutable struct AeroHandle{BA}
     AeroHandle(body_aero::BA) where {BA} = new{BA}(body_aero)
 end
 
-function Serialization.serialize(s::Serialization.AbstractSerializer,
+function Serialization.serialize(serializer::Serialization.AbstractSerializer,
                                  handle::AeroHandle)
-    Serialization.serialize_type(s, typeof(handle))
+    Serialization.serialize_type(serializer, typeof(handle))
     return nothing
 end
 
-Serialization.deserialize(s::Serialization.AbstractSerializer,
+Serialization.deserialize(serializer::Serialization.AbstractSerializer,
                           ::Type{AeroHandle{BA}}) where {BA} = AeroHandle{BA}()
 
 """

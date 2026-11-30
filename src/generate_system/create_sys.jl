@@ -4,40 +4,40 @@
 # Main system creation entry point
 
 """
-    create_sys!(s::SymbolicAWEModel; prn=true)
+    create_sys!(sam::SymbolicAWEModel; prn=true)
 
-Create the full `ModelingToolkit.ODESystem` for the run `s`: calls the per-part
+Create the full `ModelingToolkit.ODESystem` for the run `sam`: calls the per-part
 equation generators (forces, wing dynamics, scalar kinematics, aerodynamics) and
 assembles their equations into a single `System`.
 
 # Arguments
-- `s::SymbolicAWEModel`: The run to be populated with the system.
+- `sam::SymbolicAWEModel`: The run to be populated with the system.
 - `prn::Bool=true`: If true, print progress information during system creation.
 
 # Returns
 - `set_values`: The symbolic variable representing the control inputs (winch torques).
 """
-function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
+function create_sys!(sam::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
     eqs = Equation[]
     defaults = Pair{Num, Any}[]
 
-    (; points, segments, pulleys, tethers, winches, wings, bodies) = s.definition
-    stations = s.definition.spanwise_stations
+    (; points, segments, pulleys, tethers, winches, wings, bodies) = sam.definition
+    stations = sam.definition.spanwise_stations
 
-    validate_station_modes(s)
+    validate_station_modes(sam)
 
     # Per-mode structural validation (e.g. VSM particle point↔panel mapping)
-    for (wing_idx, mode) in enumerate(s.aero)
-        validate_aero_structure(mode, s, wing_idx; prn)
+    for (wing_idx, mode) in enumerate(sam.aero)
+        validate_aero_structure(mode, sam, wing_idx; prn)
     end
 
     # Flattened-parameter registry + build-time `params` view (see flat_params.jl).
     param_registry = ParamRegistry()
-    params = ParamView(param_registry, s)
+    params = ParamView(param_registry, sam)
 
     # Initial-condition registry + build-time `initial` view (initial_conditions.jl).
     initial_registry = InitialRegistry()
-    initial = InitialView(initial_registry, s)
+    initial = InitialView(initial_registry, sam)
 
     if tunable_params
         @parameters fix_wing = false
@@ -172,7 +172,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # 1. Point equations (also accumulate wing-node loads into body_force/moment).
     eqs, defaults = point_eqs!(
-        s, eqs, defaults, params, initial;
+        sam, eqs, defaults, params, initial;
         R_b_to_w, com_w,
         wind_vec_gnd, twist_angle,
         pos, vel, acc, point_force, point_mass, spring_force_vec, drag_force, l0,
@@ -188,14 +188,14 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # 2. Station equations (deformable wing sections with twist dynamics)
     eqs, defaults = station_eqs!(
-        s, eqs, defaults, params, initial;
+        sam, eqs, defaults, params, initial;
         R_b_to_w, fix_wing, twist_angle, twist_ω, station_aero_moment,
         point_force, point_mass, station_y_airf, station_chord, station_le_pos
     )
 
     # 3. Segment equations (spring-damper forces, returns len and spring_force)
     eqs, len, spring_force = segment_eqs!(
-        s, eqs, params;
+        sam, eqs, params;
         pos, vel, wind_vec_gnd, wind_at_point, spring_force_vec, drag_force, l0,
         pulley_len, pulley_vel, tether_len, tether_vel
     )
@@ -220,7 +220,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # 5. Winch equations (motor dynamics, tether reeling)
     eqs, defaults, winch_subsystems = winch_eqs!(
-        s, eqs, defaults, params, initial;
+        sam, eqs, defaults, params, initial;
         spring_force_vec, set_values, tether_len, tether_vel,
         winch_vel, winch_acc, winch_force_vec, winch_force,
         winch_friction
@@ -231,12 +231,12 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # Live flap deflection δ per station (derived from body orientations).
     if length(stations) > 0
-        eqs = station_delta_eqs!(s, eqs; station_delta, body_R_b_to_w, pos)
+        eqs = station_delta_eqs!(sam, eqs; station_delta, body_R_b_to_w, pos)
     end
 
     # Aero: each wing's aero component is wired winch-style as a subsystem.
     eqs, aero_subsystems = aero_eqs!(
-        s, eqs, params;
+        sam, eqs, params;
         aero_force_b, aero_moment_b, station_aero_moment,
         twist_angle, twist_ω, va_wing_b, wing_pos, ω_b, R_b_to_w,
         pos, vel, va_point_b, height, aero_force_point_b,
@@ -245,7 +245,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # Wing frame: KINEMATIC wings fitted here; DYNAMIC wings via body_eqs!.
     eqs, defaults = wing_eqs!(
-        s, eqs, defaults, params, initial;
+        sam, eqs, defaults, params, initial;
         ω_b, α_b, R_b_to_w, R_p_to_w,
         wing_pos, wing_vel, wing_acc,
         com_w, com_vel, com_acc, Q_p_to_w, ω_p, α_p,
@@ -255,8 +255,8 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # Rigid wing aero wrench (body→world, transported to COM) into body loads.
     for wing_idx in eachindex(wings)
-        body_idx = wing_body(s, wing_idx)
-        body_dynamics_type(s, body_idx) == RIGID_DYNAMICS || continue
+        body_idx = wing_body(sam, wing_idx)
+        body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS || continue
         Rbw = body_R_b_to_w[:, :, body_idx]
         com_off = collect(params.bodies[body_idx].total_com_offset_b)
         body_force[:, body_idx] .+= collect(Rbw * collect(aero_force_b[:, wing_idx]))
@@ -266,20 +266,20 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # Tubes accumulate wrenches into body loads; must precede body_eqs!.
     eqs = elastic_tube_eqs!(
-        s, eqs, params;
+        sam, eqs, params;
         body_force, body_moment,
         body_com_w, body_pos_w, body_com_vel, body_ω_b, body_R_b_to_w,
     )
 
     eqs = timoshenko_tube_eqs!(
-        s, eqs, params;
+        sam, eqs, params;
         body_force, body_moment,
         body_com_w, body_pos_w, body_com_vel, body_ω_b, body_R_b_to_w,
     )
 
     # Build standalone rigid body dynamics equations
     eqs, defaults = body_eqs!(
-        s, eqs, defaults, params, initial;
+        sam, eqs, defaults, params, initial;
         pos, body_force, body_moment,
         body_com_w, body_com_vel, body_com_acc, body_Q_p_to_w, body_ω_p, body_α_p,
         body_pos_w, body_vel_w, body_acc_w, body_ω_b, body_α_b, body_Q_b_to_w,
@@ -288,7 +288,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
 
     # Build scalar kinematic and apparent wind equations
     eqs = scalar_eqs!(
-        s, eqs, params;
+        sam, eqs, params;
         R_b_to_w, wind_vec_gnd, va_wing_b, wing_pos, wing_vel,
         wing_acc, twist_angle, ω_b, α_b, R_v_to_w, pos
     )
@@ -308,9 +308,9 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
     end
     prn && println("\tCreated System in $time seconds.")
 
-    s.defaults = defaults
-    s.full_sys = sys
-    s.param_registry = param_registry
-    s.initial_registry = initial_registry
+    sam.defaults = defaults
+    sam.full_sys = sys
+    sam.param_registry = param_registry
+    sam.initial_registry = initial_registry
     return set_values
 end

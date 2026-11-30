@@ -88,9 +88,10 @@ struct RigidDynamics <: WingDynamics end
 """Dynamics tag for a `PARTICLE_DYNAMICS` wing (frame fitted from points)."""
 struct ParticleDynamics <: WingDynamics end
 
-"""The [`WingDynamics`](@ref) of wing `w` of `sam`, which its aero component dispatches
-on."""
-wing_dynamics(sam, w) = wing_dynamics_type(sam.definition.wings[w]) == RIGID_DYNAMICS ?
+"""The [`WingDynamics`](@ref) of wing `wing_idx` of `sam`, which its aero component
+dispatches on."""
+wing_dynamics(sam, wing_idx) =
+    wing_dynamics_type(sam.definition.wings[wing_idx]) == RIGID_DYNAMICS ?
     RigidDynamics() : ParticleDynamics()
 
 """

@@ -12,9 +12,10 @@ constant of the generated function. `nothing` when no wing has per-node forces.
 function point_aero_force_array(sam, sys)
     hasproperty(sys, :aero_force_point_b) || return nothing
     function particle_node(i)
-        w = point_wing(sam, i)
-        return !isnothing(w) && wing_node(sam.definition, i) && has_aero(sam.aero[w]) &&
-            body_dynamics_type(sam, wing_body(sam, w)) == PARTICLE_DYNAMICS
+        wing_idx = point_wing(sam, i)
+        return !isnothing(wing_idx) && wing_node(sam.definition, i) &&
+            has_aero(sam.aero[wing_idx]) &&
+            body_dynamics_type(sam, wing_body(sam, wing_idx)) == PARTICLE_DYNAMICS
     end
     points = eachindex(sam.definition.points)
     any(particle_node, points) || return nothing
@@ -48,87 +49,88 @@ function generate_prob_getters(sam, sys, param_registry=nothing,
     specs = NamedTuple[]
     if length(points) > 0
         pairs = Pair[
-            sys.pos           => (st, v) -> write_columns!(
-                xyz(run_columns(st), :X, :Y, :Z), v),
-            sys.vel           => (st, v) -> write_columns!(
-                xyz(run_columns(st), :VX, :VY, :VZ), v),
-            sys.point_force   => (st, v) -> write_columns!(
-                xyz(run_columns(st), :force_x, :force_y, :force_z), v),
-            sys.wind_at_point => (st, v) -> write_columns!(
-                xyz(run_columns(st), :wind_x, :wind_y, :wind_z), v),
-            sys.total_drag    => (st, v) -> write_columns!(xyz(run_columns(st),
+            sys.pos           => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :X, :Y, :Z), v),
+            sys.vel           => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :VX, :VY, :VZ), v),
+            sys.point_force   => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :force_x, :force_y, :force_z), v),
+            sys.wind_at_point => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :wind_x, :wind_y, :wind_z), v),
+            sys.total_drag    => (sam, v) -> write_columns!(xyz(run_columns(sam),
                 :drag_force_x, :drag_force_y, :drag_force_z), v)]
         aero_force = point_aero_force_array(sam, sys)
         isnothing(aero_force) || push!(pairs,
-            aero_force => (st, v) -> write_columns!(
-                xyz(run_columns(st), :aero_force_x, :aero_force_y, :aero_force_z), v))
+            aero_force => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :aero_force_x, :aero_force_y, :aero_force_z), v))
         push!(specs, scatter_spec(pairs...))
     end
     if length(pulleys) > 0
         push!(specs, scatter_spec(
-            sys.pulley_len => (st, v) -> write_column!(run_columns(st).pulley_len, v),
-            sys.pulley_vel => (st, v) -> write_column!(run_columns(st).pulley_vel, v)))
+            sys.pulley_len => (sam, v) -> write_column!(run_columns(sam).pulley_len, v),
+            sys.pulley_vel => (sam, v) -> write_column!(run_columns(sam).pulley_vel, v)))
     end
     if length(segments) > 0
         push!(specs, scatter_spec(
-            sys.spring_force => (st, v) -> write_column!(run_columns(st).spring_force, v)))
+            sys.spring_force => (sam, v) ->
+                write_column!(run_columns(sam).spring_force, v)))
     end
     if length(stations) > 0
         push!(specs, scatter_spec(
-            sys.twist_angle => (st, v) -> write_column!(run_columns(st).twist_angles, v),
-            sys.twist_ω     => (st, v) -> write_column!(run_columns(st).twist_vel, v)))
+            sys.twist_angle => (sam, v) -> write_column!(run_columns(sam).twist_angles, v),
+            sys.twist_ω     => (sam, v) -> write_column!(run_columns(sam).twist_vel, v)))
     end
     if length(winches) > 0
         push!(specs, scatter_spec(
-            sys.winch_acc      => (st, v) -> write_column!(run_columns(st).winch_acc, v),
-            sys.winch_vel      => (st, v) -> write_column!(run_columns(st).v_reelout, v),
-            sys.set_values     => (st, v) -> write_column!(run_columns(st).set_torque, v),
-            sys.winch_friction => (st, v) -> write_column!(
-                run_columns(st).winch_friction, v)))
+            sys.winch_acc      => (sam, v) -> write_column!(run_columns(sam).winch_acc, v),
+            sys.winch_vel      => (sam, v) -> write_column!(run_columns(sam).v_reelout, v),
+            sys.set_values     => (sam, v) -> write_column!(run_columns(sam).set_torque, v),
+            sys.winch_friction => (sam, v) -> write_column!(
+                run_columns(sam).winch_friction, v)))
         set_set_values = setp(sys, sys.set_values)
         get_set_values = getp(sys, sys.set_values)
     end
     if length(tethers) > 0
         push!(specs, scatter_spec(
-            sys.tether_len => (st, v) -> write_column!(run_columns(st).l_tether, v)))
+            sys.tether_len => (sam, v) -> write_column!(run_columns(sam).l_tether, v)))
     end
     if length(wings) > 0
         push!(specs, scatter_spec(
-            sys.wind_vel_wing => (st, v) -> write_wing_body_columns!(
-                xyz(run_columns(st), :wind_x, :wind_y, :wind_z), v, st),
-            sys.aero_force_b  => (st, v) -> write_columns!(xyz(run_columns(st),
+            sys.wind_vel_wing => (sam, v) -> write_wing_body_columns!(
+                xyz(run_columns(sam), :wind_x, :wind_y, :wind_z), v, sam),
+            sys.aero_force_b  => (sam, v) -> write_columns!(xyz(run_columns(sam),
                 :aero_force_KA_x, :aero_force_KA_y, :aero_force_KA_z), v),
-            sys.aero_moment_b => (st, v) -> write_columns!(xyz(run_columns(st),
+            sys.aero_moment_b => (sam, v) -> write_columns!(xyz(run_columns(sam),
                 :aero_moment_KA_x, :aero_moment_KA_y, :aero_moment_KA_z), v),
-            sys.elevation     => (st, v) -> write_column!(run_columns(st).elevations, v),
-            sys.azimuth       => (st, v) -> write_column!(run_columns(st).azimuths, v),
-            sys.heading       => (st, v) -> write_column!(run_columns(st).headings, v),
-            sys.turn_acc      => (st, v) -> write_columns!(xyz(run_columns(st),
+            sys.elevation     => (sam, v) -> write_column!(run_columns(sam).elevations, v),
+            sys.azimuth       => (sam, v) -> write_column!(run_columns(sam).azimuths, v),
+            sys.heading       => (sam, v) -> write_column!(run_columns(sam).headings, v),
+            sys.turn_acc      => (sam, v) -> write_columns!(xyz(run_columns(sam),
                 :turn_acc_x, :turn_acc_y, :turn_acc_z), v),
-            sys.course        => (st, v) -> write_column!(run_columns(st).courses, v),
-            sys.angle_of_attack => (st, v) -> write_column!(run_columns(st).AoAs, v)))
+            sys.course        => (sam, v) -> write_column!(run_columns(sam).courses, v),
+            sys.angle_of_attack => (sam, v) -> write_column!(run_columns(sam).AoAs, v)))
 
         # aero_input exists only for wings whose component exposes the connector.
         aero_inputs = [
-            getproperty(sys, Symbol("aero_$w")).aero_input
-            for w in eachindex(wings)
-            if body_dynamics_type(sam, wing_body(sam, w)) === RIGID_DYNAMICS &&
-                hasproperty(getproperty(sys, Symbol("aero_$w")), :aero_input)]
+            getproperty(sys, Symbol("aero_$wing_idx")).aero_input
+            for wing_idx in eachindex(wings)
+            if body_dynamics_type(sam, wing_body(sam, wing_idx)) === RIGID_DYNAMICS &&
+                hasproperty(getproperty(sys, Symbol("aero_$wing_idx")), :aero_input)]
         get_aero_input = isempty(aero_inputs) ? nothing :
             getu(sys, collect.(aero_inputs))
     end
     if length(bodies) > 0
         push!(specs, scatter_spec(
-            sys.body_Q_b_to_w => (st, v) -> write_columns!(
-                xyz(run_columns(st), :Qw, :Qx, :Qy, :Qz), v),
-            sys.body_ω_b      => (st, v) -> write_columns!(xyz(run_columns(st),
+            sys.body_Q_b_to_w => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :Qw, :Qx, :Qy, :Qz), v),
+            sys.body_ω_b      => (sam, v) -> write_columns!(xyz(run_columns(sam),
                 :turn_rate_x, :turn_rate_y, :turn_rate_z), v),
-            sys.body_pos_w    => (st, v) -> write_columns!(
-                xyz(run_columns(st), :X, :Y, :Z), v, body_slot0(st)),
-            sys.body_vel_w    => (st, v) -> write_columns!(
-                xyz(run_columns(st), :VX, :VY, :VZ), v, body_slot0(st)),
-            sys.body_acc_w    => (st, v) -> write_columns!(
-                xyz(run_columns(st), :acc_x, :acc_y, :acc_z), v, body_slot0(st))))
+            sys.body_pos_w    => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :X, :Y, :Z), v, body_slot0(sam)),
+            sys.body_vel_w    => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :VX, :VY, :VZ), v, body_slot0(sam)),
+            sys.body_acc_w    => (sam, v) -> write_columns!(
+                xyz(run_columns(sam), :acc_x, :acc_y, :acc_z), v, body_slot0(sam))))
     end
 
     get_all_state = build_inplace_getter(sys, specs)
@@ -178,13 +180,13 @@ end
 """
     write_wing_body_columns!(columns, v, sam)
 
-Write each column `w` of the matrix `v`, one per wing of `sam`, into the position slot of
-that wing's body in `columns`, one vector per row of `v`.
+Write each column `wing_idx` of the matrix `v`, one per wing of `sam`, into the position
+slot of that wing's body in `columns`, one vector per row of `v`.
 """
 @inline function write_wing_body_columns!(columns::Tuple, v, sam)
     topology = getfield(sam, :topology)
-    @inbounds for w in axes(v, 2), k in eachindex(columns)
-        columns[k][topology.body_slot0 + topology.wing_bodies[w]] = v[k, w]
+    @inbounds for wing_idx in axes(v, 2), k in eachindex(columns)
+        columns[k][topology.body_slot0 + topology.wing_bodies[wing_idx]] = v[k, wing_idx]
     end
     return nothing
 end
@@ -244,34 +246,34 @@ function build_inplace_getter(sys, specs)
 end
 
 """
-    serialize(s, g::InplaceGetter)
+    serialize(serializer, g::InplaceGetter)
 
 Julia's serializer does not preserve `SubArray.parent === buf` sharing, so
 serialize the generated function plus a cheap layout and rebuild the aliased
 buffer and views on load.
 """
-function Serialization.serialize(s::Serialization.AbstractSerializer,
+function Serialization.serialize(serializer::Serialization.AbstractSerializer,
                                  g::InplaceGetter)
-    Serialization.serialize_type(s, typeof(g))
-    serialize(s, g.fn)
-    serialize(s, length(g.buf))
-    serialize(s, length(g.groups))
+    Serialization.serialize_type(serializer, typeof(g))
+    serialize(serializer, g.fn)
+    serialize(serializer, length(g.buf))
+    serialize(serializer, length(g.groups))
     for group in g.groups
-        serialize(s, group.copyfns)
-        serialize(s, map(size, group.views))
+        serialize(serializer, group.copyfns)
+        serialize(serializer, map(size, group.views))
     end
 end
 
-function Serialization.deserialize(s::Serialization.AbstractSerializer,
+function Serialization.deserialize(serializer::Serialization.AbstractSerializer,
                                    ::Type{<:InplaceGetter})
-    fn = deserialize(s)
-    n = deserialize(s)
-    n_groups = deserialize(s)
+    fn = deserialize(serializer)
+    n = deserialize(serializer)
+    n_groups = deserialize(serializer)
     copyfns = Vector{Any}(undef, n_groups)
     shapes = Vector{Any}(undef, n_groups)
     for i in 1:n_groups
-        copyfns[i] = deserialize(s)
-        shapes[i] = deserialize(s)
+        copyfns[i] = deserialize(serializer)
+        shapes[i] = deserialize(serializer)
     end
     buf = Vector{SimFloat}(undef, n)
     grouped_views = build_grouped_views(buf, Tuple(shapes))
@@ -807,22 +809,22 @@ function structure_hash(sam)
     for (idx, winch) in enumerate(sys.winches)
         push!(data_parts, ("winch", idx, winch.tethers))
     end
-    for (w, mode) in enumerate(sam.aero)
-        b = wing_body(sam, w)
+    for (wing_idx, mode) in enumerate(sam.aero)
+        body_idx = wing_body(sam, wing_idx)
         # Polar format sets the panel interpolant dimensionality baked into the bin.
         polar_format = mode isa AbstractVSMAero && !isempty(mode.vsm_aero.panels) ?
             mode.vsm_aero.panels[1].aero_model : nothing
         # flow_curvature adds a moment term and the lag adds states, so both are
         # structure; their constants are parameters, as is the apparent mass.
-        frame = wing_frame(sam, w)
+        frame = wing_frame(sam, wing_idx)
         frame_refs = isnothing(frame) ? nothing :
             (frame.origin, frame.z_ref_points, frame.y_ref_points)
-        push!(data_parts, ("wing", w, b, wing_station_idxs(sam, w),
-                           Int(body_dynamics_type(sam, b)), nameof(typeof(mode)),
+        push!(data_parts, ("wing", wing_idx, body_idx, wing_station_idxs(sam, wing_idx),
+                           Int(body_dynamics_type(sam, body_idx)), nameof(typeof(mode)),
                            aero_hash_id(mode), polar_format,
                            flow_curvature_enabled(mode), wagner_enabled(mode),
-                           frame_refs, wing_origin(sam, w),
-                           transform_base_point(sam.transforms, b)))
+                           frame_refs, wing_origin(sam, wing_idx),
+                           transform_base_point(sam.transforms, body_idx)))
     end
     per_point_wind(sam) && push!(data_parts, ("wind_mode", :per_point))
     for (idx, body) in enumerate(sys.bodies)
