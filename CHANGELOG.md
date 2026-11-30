@@ -26,7 +26,7 @@
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
-- Requires KiteGeometry 0.7.
+- Requires KiteGeometry 0.7.1.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
 - BREAKING: `SystemStructure` is gone; use KiteGeometry's `SystemDefinition`.
 - BREAKING: `NamedCollection` is gone; use the definition's KiteGeometry row collections.
