@@ -40,7 +40,8 @@ function placed_tube(model)
                   material=:breukels2011, model)]
     sam = SymbolicAWEModel(set, system_definition("tube_energy", set; materials, bodies,
                                                   tubes))
-    tube = (; (name => run_value(sam, :tubes, 1, name) for name in keys(TUBE_QUANTITIES))...)
+    tube = (; (quantity => run_value(sam, :tubes, 1, quantity)
+               for quantity in keys(TUBE_QUANTITIES))...)
     return tube, (; sam, tubes=[tube])
 end
 

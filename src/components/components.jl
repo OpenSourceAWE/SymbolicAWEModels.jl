@@ -550,8 +550,8 @@ small_strain_rigidity(rigidity) = rigidity(0.0)
     timoshenko_strain_energy(tube, deformation) -> Real
 
 Strain energy [J] of a Timoshenko tube whose run quantities are `tube` at
-`deformation = (len − L0, θ_a, θ_b)`: `L0` times the [`strain_energy`](@ref) of each strain of
-[`timoshenko_strain_map`](@ref), the mean rotations at their
+`deformation = (len − L0, θ_a, θ_b)`: `L0` times the [`strain_energy`](@ref) of each
+strain of [`timoshenko_strain_map`](@ref), the mean rotations at their
 [`mean_rotation_rigidity`](@ref). The element's restoring wrench is minus its gradient.
 """
 function timoshenko_strain_energy(tube, deformation)
@@ -685,9 +685,10 @@ end
 """
     elastic_tube_deformation(tube, x_a, R_a, x_b, R_b) -> (offset, rotation)
 
-Deformation of an elastic tube whose run quantities are `tube` and whose anchors sit at `x_a`, `x_b` on
-bodies of rotation `R_a`, `R_b`: the anchor offset from its rest value in body A's frame,
-and the [`rotation_vector`](@ref) of the relative rotation from its rest value.
+Deformation of an elastic tube whose run quantities are `tube` and whose anchors sit at
+`x_a`, `x_b` on bodies of rotation `R_a`, `R_b`: the anchor offset from its rest value in
+body A's frame, and the [`rotation_vector`](@ref) of the relative rotation from its rest
+value.
 """
 elastic_tube_deformation(tube, x_a, R_a, x_b, R_b) =
     (R_a' * (x_b .- x_a) .- collect(tube.rest_offset_a),
