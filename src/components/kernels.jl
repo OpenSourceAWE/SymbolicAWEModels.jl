@@ -24,7 +24,7 @@ function segment_geometry(pos_src, pos_dst, vel_src, vel_dst)
 end
 
 """
-    segment_spring_force(len, l0, spring_vel, unit_stiffness, unit_damping,
+    segment_spring_force(len, rest_length, spring_vel, unit_stiffness, unit_damping,
                          compression_frac, compression_damping_frac=1.0)
 
 Scalar spring-damper force along a segment (the Real-`unit_stiffness` branch of
@@ -34,35 +34,36 @@ Scalar spring-damper force along a segment (the Real-`unit_stiffness` branch of
 `compression_damping_frac` of itself over the same branch.
 
 The default `compression_damping_frac = 1.0` leaves the damping unaffected and the
-force continuous at `len == l0`, but the damping ratio jumps by
+force continuous at `len == rest_length`, but the damping ratio jumps by
 `1/sqrt(compression_frac)` as a segment goes slack. `compression_damping_frac =
 compression_frac` keeps one damping ratio on both branches, and `0.0` with
 `compression_frac = 0.0` makes a slack segment carry no force at all — at the cost of
-a force step of `(1 - compression_damping_frac) · unit_damping / l0 · spring_vel` at
-the crossing, which a taut tether sits on.
+a force step of `(1 - compression_damping_frac) · unit_damping / rest_length · spring_vel`
+at the crossing, which a taut tether sits on.
 
 Multiply by the segment `unit_vec` for the force vector on the source endpoint.
 """
-function segment_spring_force(len, l0, spring_vel, unit_stiffness, unit_damping,
+function segment_spring_force(len, rest_length, spring_vel, unit_stiffness, unit_damping,
                               compression_frac, compression_damping_frac=1.0)
-    taut = len > l0
+    taut = len > rest_length
     damping = ifelse(taut, unit_damping,
                      compression_damping_frac * unit_damping) / len
     stiffness = ifelse(taut, unit_stiffness / len,
                        compression_frac * unit_stiffness / len)
-    return stiffness * (len - l0) - damping * spring_vel
+    return stiffness * (len - rest_length) - damping * spring_vel
 end
 
 """
-    segment_nonlinear_force(len, l0, spring_vel, force_law, unit_damping)
+    segment_nonlinear_force(len, rest_length, spring_vel, force_law, unit_damping)
 
 Scalar force along a segment whose `unit_stiffness` is a callable force law of the
-strain `(len − l0) / l0` (the callable branch of `segment_eqs!`). The law owns the
-whole curve, slack and compression included, so there is no `compression_frac`; the
-damping term `(unit_damping / len) · spring_vel` is the same as in the linear case.
+strain `(len − rest_length) / rest_length` (the callable branch of `segment_eqs!`). The
+law owns the whole curve, slack and compression included, so there is no
+`compression_frac`; the damping term `(unit_damping / len) · spring_vel` is the same as
+in the linear case.
 """
-function segment_nonlinear_force(len, l0, spring_vel, force_law, unit_damping)
-    return force_law((len - l0) / l0) - (unit_damping / len) * spring_vel
+function segment_nonlinear_force(len, rest_length, spring_vel, force_law, unit_damping)
+    return force_law((len - rest_length) / rest_length) - (unit_damping / len) * spring_vel
 end
 
 """
@@ -100,14 +101,14 @@ function point_drag_force(va, rho, drag_coeff, area)
 end
 
 """
-    segment_half_mass(l0, diameter, density)
+    segment_half_mass(rest_length, diameter, density)
 
-Mass [kg] of half a tether segment, `density · π (diameter/2)² · l0 / 2`. Each
+Mass [kg] of half a tether segment, `density · π (diameter/2)² · rest_length / 2`. Each
 endpoint of a segment carries this share, so the two halves sum to the full
 segment mass; a point's translational mass is `extra_mass` plus the halves of all
 incident segments.
 """
-function segment_half_mass(l0, diameter, density)
+function segment_half_mass(rest_length, diameter, density)
     mass_per_meter = density * π * (diameter / 2)^2
-    return mass_per_meter * l0 / 2
+    return mass_per_meter * rest_length / 2
 end
