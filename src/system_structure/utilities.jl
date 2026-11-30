@@ -314,18 +314,18 @@ end
     damping_wings(sys_struct) -> Vector{Int}
 
 For each point, the wing whose [`small_earth_frame`](@ref) its body-frame damping acts
-against: the wing it is part of ([`point_wing`](@ref)), or for a free `DYNAMIC` point
-of no wing the wing its tether, bridle or KCU chain hangs from. Such a point belongs to
-a wing when the free points it is joined to by segments, without crossing a
-world-fixed point ([`world_fixed_points`](@ref)), touch that wing and no other. 0 for
-any other point; a free point of no wing with a non-zero `body_frame_damping` errors.
+against: its own `wing_idx`, or for a free `DYNAMIC` point of no wing the wing its
+tether, bridle or KCU chain hangs from. Such a point belongs to a wing when the free
+points it is joined to by segments, without crossing a world-fixed point
+([`world_fixed_points`](@ref)), touch points of that wing ([`point_wing`](@ref)) and of
+no other. A free point of no wing with a non-zero `body_frame_damping` errors.
 """
 function damping_wings(sys_struct)
     points = sys_struct.points
     fixed = world_fixed_points(points, sys_struct.winches, sys_struct.bodies,
                                sys_struct.tubes)
-    wings = [point_wing(sys_struct, point) for point in points]
-    loose = [point.type == DYNAMIC && wings[point.idx] == 0 && point.body_idx == 0 &&
+    wings = [point.wing_idx for point in points]
+    loose = [point.type == DYNAMIC && point.wing_idx == 0 && point.body_idx == 0 &&
              point.tube_idx == 0 && !(point.idx in fixed) for point in points]
     neighbours = [Int[] for _ in points]
     for segment in sys_struct.segments
@@ -338,7 +338,8 @@ function damping_wings(sys_struct)
         seen[start] && continue
         chain, touched = loose_chain!(seen, neighbours, loose, start), Set{Int}()
         for idx in chain, next in neighbours[idx]
-            loose[next] || next in fixed || wings[next] == 0 || push!(touched, wings[next])
+            wing = point_wing(sys_struct, points[next])
+            loose[next] || next in fixed || wing == 0 || push!(touched, wing)
         end
         length(touched) == 1 && (wings[chain] .= only(touched))
     end
