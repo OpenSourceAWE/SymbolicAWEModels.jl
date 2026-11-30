@@ -277,8 +277,8 @@ using LinearAlgebra
         @test mode.section_left_strut == mode_t.section_left_strut
         @test mode.section_left_weight ≈ mode_t.section_left_weight
         # The two never share a serialized model: one wires δ into the RHS, one does not.
-        @test SymbolicAWEModels.aero_hash_id(mode) !=
-              SymbolicAWEModels.aero_hash_id(mode_t)
+        key(sam) = SymbolicAWEModels.model_key(sam; sparse=false, analytic_jacobian=false)
+        @test key(sam) != key(sam_t)
 
         set_apparent_wind!(sam_t, wing_idx, run_value(sam, :wings, wing_idx, :va_b))
         set_run_value!(sam_t, :wings, wing_idx, :ω_b,

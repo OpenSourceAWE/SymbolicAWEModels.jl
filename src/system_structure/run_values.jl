@@ -433,6 +433,10 @@ function run_topology(sys, n_corners)
             body_slot0 = first(slots.bodies) - 1)
 end
 
+"""The lookups of the run `sam` as its definition and aero modes stand."""
+run_topology(sam) =
+    run_topology(sam.definition, n_aero_log_points(sam.aero, sam.definition))
+
 """The indices of the segments on each point of `sys`."""
 function point_segments(sys)
     on_point = [Int[] for _ in sys.points]

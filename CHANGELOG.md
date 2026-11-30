@@ -22,12 +22,17 @@
 - Two models built on one definition and one settings object no longer change each other or what they were built from: each holds rows, row models and transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
 - The points of a wing that carries no mass of its own take their share of the kite mass of each model's own settings; a second model on the same definition with another `set.mass` kept the first one's.
 - A winch loaded from a YAML file that gives no `gear_ratio` or `drum_radius` takes them from the settings of the model run on it, not from the settings it was loaded with.
+- A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord` or polars, the kernel variant a point's damping or a wing's `group_points_moment` picks, a point's wing edited after the model was made, the VSM engine rebuilt by `init!(sam; remake_vsm=true)`, or the `sparse` or `analytic_jacobian` option of a second `init!`.
+- A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
+- Two models whose transforms start from different base points keep a cache file each; they overwrote each other's.
 
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
 - Requires KiteGeometry 0.7.2.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
+- A cache file is named by the model's key, `model_v<version>_jl<julia>_<name>_<key>.bin`, and holds no value of the run that wrote it; existing cache files are not read and rebuild once.
+- BREAKING: `aero_mode_tag` and `aero_hash_id` are gone: a custom aero mode needs neither, as every field of a mode enters the model's key.
 - BREAKING: `SystemStructure` is gone; use KiteGeometry's `SystemDefinition`.
 - BREAKING: `NamedCollection` is gone; use the definition's KiteGeometry row collections.
 - BREAKING: SymbolicAWEModels' `NameRef` is gone; `NameRef` is KiteGeometry's, re-exported.

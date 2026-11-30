@@ -115,10 +115,20 @@ initializes the ODE integrator. This stage is expensive on first run because Jul
 JIT-compiles the generated code.
 
 The compiled system is serialized to a binary cache file
-(`model_<pkg_ver>_<julia_ver>_<name>_<dynamics_type>_<aero_tag>_...bin`) in the data
+(`model_v<pkg_ver>_jl<julia_ver>_<name>_<key>.bin`) in the data
 directory. On subsequent runs, the cached model is deserialized instead of
 recompiled, reducing startup from minutes to seconds. The package version is part
 of the filename, so upgrading invalidates stale caches automatically.
+
+The file is named by the model's key ([`model_key`](@ref)), and a cached model is taken
+only when that key matches the run's. The key covers everything the model is compiled from: the definition and transforms, the aero
+modes with their engines, the air constants of the settings, the wind mode, the backend
+and the Jacobian options. Numbers the run hands a built model, its parameters and
+initial state, count by type and size only, so a model is reused across runs that
+differ in them. A cached model is also refused when a callable parameter of the run, a
+polar or the wind profile, has another type than the one compiled in. The cache file
+holds the compiled model and the readers that take a run's values into it, never a
+run's values.
 
 Force a rebuild by deleting the cache file or passing `init!(sam; remake=true)`.
 A model carrying a custom aero or winch component rebuilds by default — its
@@ -181,7 +191,7 @@ Changes that **do** require recompilation (rebuilding the symbolic system):
 - Adding or removing components (points, segments, wings, bodies, tubes)
 - Changing the system topology (which points connect to which)
 - Changing dynamics types (STATIC ↔ DYNAMIC)
-- Changing an aero mode, or any structural field it reports via `aero_hash_id`
+- Changing an aero mode, or any of its fields that is not a run value
 
 These require a new `SystemDefinition` and [`SymbolicAWEModel`](@ref), and
 [`init!`](@ref) to compile it.

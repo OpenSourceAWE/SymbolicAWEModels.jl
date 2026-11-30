@@ -157,7 +157,6 @@ SymbolicAWEModels.station_vsm
 SymbolicAWEModels.station_vsm_value
 SymbolicAWEModels.station_y_airf
 SymbolicAWEModels.law_rigidity
-SymbolicAWEModels.structure_hash
 SymbolicAWEModels.tube_anchors_b
 SymbolicAWEModels.tube_column
 SymbolicAWEModels.tube_columns

@@ -1,7 +1,8 @@
 # Copyright (c) 2025 Bart van de Lint and Uwe Fechner
 # SPDX-License-Identifier: LGPL-3.0-only
 
-const LinType = @NamedTuple{A::Matrix{SimFloat}, B::Matrix{SimFloat}, C::Matrix{SimFloat}, D::Matrix{SimFloat}}
+const LinType = @NamedTuple{A::Matrix{SimFloat}, B::Matrix{SimFloat},
+                            C::Matrix{SimFloat}, D::Matrix{SimFloat}}
 
 """
     ScatterGroup{Fns, Views}
@@ -161,9 +162,14 @@ into nested attribute structs (`ProbWithAttributes`, etc.).
 $(TYPEDFIELDS)
 """
 @with_kw mutable struct SerializedModel{D<:AbstractVector}
-    set_hash::Vector{UInt8}
-    "Hash of the topology the model was compiled for ([`structure_hash`](@ref))."
-    structure_hash::Vector{UInt8}
+    "Key of what the model was compiled from ([`model_key`](@ref))."
+    key::Vector{UInt8} = UInt8[]
+    "The reader of each callable parameter and the type it was compiled for."
+    callables::Vector{Pair{Any, Any}} = Pair{Any, Any}[]
+    "The flattened parameters and the run values each reads."
+    param_registry::Union{Nothing, ParamRegistry} = nothing
+    "The initial-condition bindings and the run values each reads."
+    initial_registry::Union{Nothing, InitialRegistry} = nothing
     "Unsimplified system of the mtk model"
     full_sys::Union{ModelingToolkit.System, Nothing} = nothing
     defaults::D = Pair{Num, Any}[]
@@ -249,10 +255,6 @@ $(TYPEDFIELDS)
     t_vsm::SimFloat  = zero(SimFloat)
     "Time spent in the ODE integration step"
     t_step::SimFloat = zero(SimFloat)
-    "Build-time flattened-parameter registry (transient, never serialized)."
-    param_registry::Union{Nothing, ParamRegistry} = nothing
-    "Build-time initial-condition registry (transient, never serialized)."
-    initial_registry::Union{Nothing, InitialRegistry} = nothing
     "Assembly/feature backend; defaults to [`MonolithBackend`](@ref)."
     backend::ModelBackend = default_backend()
 end
@@ -328,20 +330,17 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
                                          vsm_set)
                               for (w, (spec, wing)) in enumerate(zip(specs,
                                                                      definition.wings))]
-    n_corners = sum(n_aero_log_points(mode, definition, w)
-                    for (w, mode) in enumerate(modes); init=0)
+    n_corners = n_aero_log_points(modes, definition)
     P, counts = sysstate_counts(definition, n_corners, sum(n_vsm_panels, modes; init=0))
-    serialized_model = SerializedModel(;
-        set_hash = isnothing(set) ? UInt8[] : get_set_hash(set), structure_hash = UInt8[])
     sam = SymbolicAWEModel(; definition = copy(definition), set,
         transforms = Rows{Transform}(map(copy, transforms)), vsm_set,
         am = isnothing(set) ? nothing : AtmosphericModel(set), wind_mode, aero = modes,
         sysstate = SysState(P; counts..., precision=SimFloat),
-        topology = run_topology(definition, n_corners), serialized_model, kwargs...)
+        topology = run_topology(definition, n_corners),
+        serialized_model = SerializedModel(), kwargs...)
     start_lengths!(sam)
     foreach(w -> setup_model_aero!(sam, w), eachindex(modes))
     start_run!(sam)
-    sam.serialized_model.structure_hash = structure_hash(sam)
     return sam
 end
 
@@ -664,54 +663,14 @@ function update_run_state!(prob::ProbWithAttributes,
 end
 
 """
-    get_model_name(sam::SymbolicAWEModel; precompile=false, sparse=false,
-                   analytic_jacobian=false)
+    get_model_name(sam::SymbolicAWEModel, key) -> String
 
-Constructs a unique filename for the serialized model based on its configuration.
-The filename includes the SymbolicAWEModels version, Julia version, physical model,
-wing type, dynamics type, and component counts to ensure that the correct cached
-model is loaded. `sparse`, `analytic_jacobian` and the model's backend are part of
-the name because the cached `ODEProblem` carries its Jacobian prototype, its Jacobian
-and its backend's assembly, so those builds are different artefacts; naming them apart
-keeps all of them on disk rather than invalidating one with the other.
+The file name of the model serialized for the run `sam` under its [`model_key`](@ref)
+`key`: the SymbolicAWEModels and Julia versions, the system's name and the key.
 """
-function get_model_name(sam::SymbolicAWEModel; precompile=false, sparse=false,
-                        analytic_jacobian=false)
-    sys = sam.definition
-    suffix = precompile ? ".default" : ""
-    pkg_ver = pkgversion(SymbolicAWEModels)
-    ver = "$(VERSION.major).$(VERSION.minor)"
-
-    dynamics_types = [wing_dynamics_type(wing) for wing in sys.wings]
-    dynamics_type_str = if isempty(dynamics_types)
-        "no_wing"
-    elseif all(wt -> wt === RIGID_DYNAMICS, dynamics_types)
-        "rigid"
-    elseif all(wt -> wt === PARTICLE_DYNAMICS, dynamics_types)
-        "particle"
-    else
-        "mixed"
-    end
-
-    aero_tags = unique(aero_mode_tag(mode) for mode in sam.aero)
-    aero_mode_str = if isempty(aero_tags)
-        ""
-    elseif length(aero_tags) == 1
-        only(aero_tags)
-    else
-        "mixed_aero_modes"
-    end
-
-    n_bodies = length(sys.bodies)
-    body_tag = n_bodies > 0 ? "_$(n_bodies)bdy" : ""
-    sparse_tag = sparse ? "_sparse" : ""
-    jacobian_tag = analytic_jacobian ? "_analytic" : ""
-
-    return "model_v$(pkg_ver)_jl$(ver)_$(sys.metadata.name)_" *
-        "$(dynamics_type_str)_$(aero_mode_str)_dynamic_$(length(sys.points))pnt_" *
-        "$(length(sys.segments))seg_$(length(sys.spanwise_stations))grp_" *
-        "$(length(sys.wings))wng_$(length(sys.winches))wch$(body_tag)$(sparse_tag)" *
-        "$(jacobian_tag)$(backend_tag(sam.backend)).bin$suffix"
+function get_model_name(sam::SymbolicAWEModel, key)
+    version = "v$(pkgversion(SymbolicAWEModels))_jl$(VERSION.major).$(VERSION.minor)"
+    return "model_$(version)_$(sam.definition.metadata.name)_$(bytes2hex(key)[1:16]).bin"
 end
 
 """

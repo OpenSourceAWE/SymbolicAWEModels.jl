@@ -43,23 +43,6 @@ parameter sync.
 """
 has_vsm_wing(sam) = any(has_vsm_engine, sam.aero)
 
-# ==================== interface: required cache tag ==================== #
-
-"""
-    aero_mode_tag(mode::AbstractAeroModel) -> String
-
-Short identifier for the mode in the compiled-model cache filename, the same for a mode
-and for the [`AeroSpec`](@ref) a structure holds of it. Required: an aero mode declares
-its tag on its instance or its type, else this errors, so no silent default collides two
-distinct modes on one cache file. Built-ins: `"lin"`, `"dir"`, `"cont"`, `"press"`,
-`"none"`, `"plate"`.
-"""
-aero_mode_tag(mode::AbstractAeroModel) = aero_mode_tag(typeof(mode))
-aero_mode_tag(::AeroSpec{M}) where {M} = aero_mode_tag(M)
-aero_mode_tag(M::Type) = error(
-    "aero_mode_tag is not defined for aero mode $M; " *
-    "every aero mode must provide its own cache tag.")
-
 # ==================== interface: diagnostics ==================== #
 
 """
@@ -1483,8 +1466,7 @@ Freeze the refined-section → unrefined-strut interpolation of `vsm_wing`: refi
 section `s` sits at `weight[s]·strut[left[s]] + (1−weight[s])·strut[left[s]+1]`.
 `le_offset`/`te_offset` (3 × n_sections) are each refined section's body-frame
 displacement off that straight strut line (nonzero only for `BILLOWING`). All are
-constants of the mesh, baked into the generated equations, so they enter the
-model-cache hash via each mode's `aero_hash_id`.
+constants of the mesh, baked into the generated equations.
 """
 function build_section_interp(vsm_wing)
     n_panels = Int(vsm_wing.n_panels)
@@ -1700,6 +1682,11 @@ contributes (visualization geometry such as panel corners). Default 0; VSM modes
 """
 n_aero_log_points(::AbstractAeroModel, sys, wing_idx) = 0
 n_aero_log_points(mode::AbstractVSMAero, sys, wing_idx) = 4 * length(mode.vsm_aero.panels)
+
+"""The extra `SysState` log slots of all wings of definition `sys` flown with the aero
+`modes`."""
+n_aero_log_points(modes::AbstractVector, sys) =
+    sum(n_aero_log_points(mode, sys, w) for (w, mode) in enumerate(modes); init=0)
 
 """
     write_aero_log_points!(mode, sam, wing_idx, sys_state, point_idx, zoom) -> Int
