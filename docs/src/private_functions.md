@@ -39,6 +39,7 @@ SymbolicAWEModels.run_fields
 SymbolicAWEModels.scratch_fields
 SymbolicAWEModels.key_walk!
 SymbolicAWEModels.key_write!
+SymbolicAWEModels.TYPE_TEXT
 SymbolicAWEModels.callables_fit
 SymbolicAWEModels.callable_types
 ```

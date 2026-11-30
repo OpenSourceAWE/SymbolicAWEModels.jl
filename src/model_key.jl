@@ -100,13 +100,21 @@ function key_walk!(context, x, exact, seen)
     end
     return nothing
 end
-key_walk!(context, x::AbstractFloat, exact, seen) =
-    key_write!(context, exact ? (typeof(x), round(x; digits=10) + 0.0) : typeof(x))
-key_walk!(context, x::Union{Nothing, Symbol, AbstractString, AbstractChar, Integer, Enum},
-          exact, seen) = key_write!(context, (typeof(x), x))
+function key_walk!(context, x::AbstractFloat, exact, seen)
+    key_write!(context, typeof(x))
+    exact && key_write!(context, round(x; digits=10) + 0.0)
+    return nothing
+end
+function key_walk!(context,
+                   x::Union{Nothing, Symbol, AbstractString, AbstractChar, Integer, Enum},
+                   exact, seen)
+    key_write!(context, typeof(x))
+    return key_write!(context, x)
+end
 key_walk!(context, x::Union{Type, Module}, exact, seen) = key_write!(context, x)
 function key_walk!(context, x::Union{AbstractArray, Tuple, NamedTuple}, exact, seen)
-    key_write!(context, (typeof(x), length(x), x isa AbstractArray ? size(x) : ()))
+    key_write!(context, typeof(x))
+    key_write!(context, x isa AbstractArray ? size(x) : length(x))
     exact || !(eltype(x) <: AbstractFloat) || return nothing
     for item in x
         key_walk!(context, item, exact, seen)
@@ -114,7 +122,8 @@ function key_walk!(context, x::Union{AbstractArray, Tuple, NamedTuple}, exact, s
     return nothing
 end
 function key_walk!(context, x::Union{AbstractDict, AbstractSet}, exact, seen)
-    key_write!(context, (typeof(x), length(x)))
+    key_write!(context, typeof(x))
+    key_write!(context, length(x))
     entries = x isa OrderedDict ? collect(x) : sort!(collect(x); by=string)
     for entry in entries
         key_walk!(context, entry, exact, seen)
@@ -124,3 +133,8 @@ end
 
 """Feed the text of `x` into the SHA1 `context`."""
 key_write!(context, x) = SHA.update!(context, codeunits(string(x, ';')))
+key_write!(context, x::Type) =
+    SHA.update!(context, get!(() -> codeunits(string(x, ';')), TYPE_TEXT, x))
+
+"""The text [`key_write!`](@ref) feeds for each type it has met."""
+const TYPE_TEXT = IdDict{Type, Base.CodeUnits{UInt8, String}}()
