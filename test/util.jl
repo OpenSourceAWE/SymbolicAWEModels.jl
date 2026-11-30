@@ -200,8 +200,8 @@ function validate_sysstate_roundtrip(sam; rtol = 1e-10)
     columns = SymbolicAWEModels.QUANTITY_COLUMNS
     foreach(name -> getfield(sam.sysstate, name) .+= 0.25, columns)
     update_from_sysstate!(sam, reloaded.syslog[1])
-    @test isempty(filter(name -> getfield(sam.sysstate, name) !=
-                                 getfield(reloaded.syslog[1], name), columns))
+    @test isempty(filter(name -> !isequal(getfield(sam.sysstate, name),
+                                          getfield(reloaded.syslog[1], name)), columns))
     init!(sam; remake = false, prn = false)
     @test length(sam.integrator.u) == length(expected)
     @test isapprox(sam.integrator.u, expected; rtol)
