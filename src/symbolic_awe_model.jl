@@ -377,7 +377,7 @@ sysstate_counts(sam::SymbolicAWEModel) = sysstate_counts(sam.definition,
     update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
 
 Update a `SysState` from the model's integrator: converts units (e.g. radians to
-degrees) and computes derived values like AoA. Roll, pitch and yaw are
+degrees) and computes derived values like side slip. Roll, pitch and yaw are
 `KiteUtils.euler_KS(ss.orient)`. Each body's pose, a wing's among them, is logged at
 its body slot and frame.
 
@@ -404,21 +404,9 @@ function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
         b = wing_body(sam, 1)
         ss.acc = norm(value(:bodies, b, :acc_w))
         ss.turn_rates .= value(:wings, 1, :turn_rate)
-        ss.elevation = value(:wings, 1, :elevation)
-        ss.azimuth = value(:wings, 1, :azimuth)
-        ss.heading = value(:wings, 1, :heading)
-        ss.course = value(:wings, 1, :course)
         ss.v_app = norm(value(:bodies, b, :va_b))
         ss.v_wind_kite .= value(:bodies, b, :wind_vec)
-        if ss.v_app > 1e-6
-            ss.AoA = calc_aoa(sam.aero[1], sam, 1)
-            ss.side_slip = calc_side_slip(sam, 1)
-        else
-            ss.AoA = NaN
-            ss.side_slip = NaN
-        end
-        ss.aero_force_KA .= value(:wings, 1, :aero_force_b)
-        ss.aero_moment_KA .= value(:wings, 1, :aero_moment_b)
+        ss.side_slip = ss.v_app > 1e-6 ? calc_side_slip(sam, 1) : NaN
         ss.vel_kite .= value(:bodies, b, :vel_w)
     end
     corner_idx = length(sys.points)

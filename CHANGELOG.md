@@ -27,6 +27,7 @@
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
+- BREAKING: A `SysState` holds the first wing's `AoA`, `elevation`, `azimuth`, `heading`, `course`, `aero_force_KA` and `aero_moment_KA` as the run holds them, as for every other wing. Its `AoA` is the equations' angle of attack; it was `calc_aoa`'s value for the wing's aero mode, and `NaN` below 1e-6 m/s apparent wind.
 - Requires KiteGeometry 0.7.2.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
 - BREAKING: `SystemStructure` is gone; use KiteGeometry's `SystemDefinition`.
