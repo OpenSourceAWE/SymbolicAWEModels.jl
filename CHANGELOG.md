@@ -22,6 +22,7 @@
 - Two models built on one definition and one settings object no longer change each other or what they were built from: each holds rows, row models and transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
 - The points of a wing that carries no mass of its own take their share of the kite mass of each model's own settings; a second model on the same definition with another `set.mass` kept the first one's.
 - A winch loaded from a YAML file that gives no `gear_ratio` or `drum_radius` takes them from the settings of the model run on it, not from the settings it was loaded with.
+- `update_from_sysstate!` restores every `SysState` column a run quantity is held in, on every wing: point forces, drag and wind, body accelerations, `turn_acc` and the winches' acceleration and friction came back stale, and a run with several wings got none of its wing angles back. A column the log lacks reads zero.
 
 ### Changed
 
