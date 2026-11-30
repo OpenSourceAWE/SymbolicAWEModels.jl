@@ -11,11 +11,11 @@ if Pkg.project().path != joinpath(docs_project, "Project.toml")
 end
 
 generated_figures = [
-    "tether_sys_struct.png",
+    "tether_structure.png",
     "tether_sim.gif",
-    "winch_sys_struct.png",
+    "winch_structure.png",
     "winch_sim.gif",
-    "pulley_sys_struct.png",
+    "pulley_structure.png",
     "pulley_sim.gif",
     "2plate_kite_structure.png",
 ]
