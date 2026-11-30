@@ -420,9 +420,10 @@ aero_poses = [
                     # Linear-model logging reads the compiled symbolic system.
                     if sam.backend isa MonolithBackend
                         outputs = sam.outputs
-                        lin_state = try
+                        lin_state = SysState(sam)
+                        try
                             sam.outputs = [sam.prob.sys.body_ω_b[3, 1]]
-                            SymbolicAWEModels.make_lin_sys_state([0.7], sam, 0.0)
+                            update_sys_state!(lin_state, [0.7], sam, 0.0)
                         finally
                             sam.outputs = outputs
                         end
