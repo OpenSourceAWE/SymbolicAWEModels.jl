@@ -374,7 +374,8 @@ function set_spec_value!(spec::Columns{Names}, sam, ::Val, i, ::Val, value) wher
 end
 
 """The columns of `sysstate` named `names`, as a tuple."""
-@inline column_vectors(sysstate, names::Tuple) = map(name -> getfield(sysstate, name), names)
+@inline column_vectors(sysstate, names::Tuple) =
+    map(name -> getfield(sysstate, name), names)
 
 """
     column_entry(sam, collection::Val, i, quantity::Val) -> (columns, entry)

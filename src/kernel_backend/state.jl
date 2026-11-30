@@ -46,16 +46,15 @@ struct PulleyReadout
 end
 
 """
-    WinchReadout(winch, vel, force, acc, friction, set_value, tether_lengths)
+    WinchReadout(winch, vel, acc, friction, set_value, tether_lengths)
 
 Where one winch's results live: `vel` and its per-tether lengths in the state
-vector, the force/acceleration/friction in the observable buffer, and the control
+vector, the acceleration and friction in the observable buffer, and the control
 setpoint in the parameter buffer.
 """
 struct WinchReadout
     winch::Int
     vel::Int
-    force::Int
     acc::Int
     friction::Int
     set_value::Int
@@ -319,7 +318,6 @@ function winch_readouts(model::KernelModel, sam)
         push!(readouts, WinchReadout(role.winch_idx,
             only(winch_state_slots(system, instance, :winch_vel,
                                    Symbol("motor₊vel"))),
-            only(buffer_slots(system, instance, :observables, :winch_force)),
             only(buffer_slots(system, instance, :observables, :winch_acc)),
             only(buffer_slots(system, instance, :observables, :winch_friction)),
             only(buffer_slots(system, instance, :params, :set_value)), lengths))
