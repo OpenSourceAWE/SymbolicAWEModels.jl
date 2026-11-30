@@ -7,9 +7,9 @@ const LinType = @NamedTuple{A::Matrix{SimFloat}, B::Matrix{SimFloat}, C::Matrix{
     ScatterGroup{Fns, Views}
 
 One component group of an [`InplaceGetter`](@ref). `copyfns` is a tuple of
-`(state, view) -> _` closures, one per output array, each writing that array into the
-run state's columns; `views` is the matching tuple of zero-copy reshaped views into
-the getter's buffer.
+[`QuantityWriter`](@ref)s, one per output array, each writing that array into the run
+state's columns; `views` is the matching tuple of zero-copy reshaped views into the
+getter's buffer.
 """
 struct ScatterGroup{Fns, Views}
     copyfns::Fns
@@ -32,7 +32,7 @@ struct InplaceGetter{F, B, G}
     groups::G
 end
 
-"Apply each `(state, view)` copy closure of one group (tuple recursion)."
+"Apply each writer of one group to its view (tuple recursion)."
 @inline scatter_arrays(::Tuple{}, ::Tuple{}, state) = nothing
 @inline function scatter_arrays(copyfns::Tuple, views::Tuple, state)
     first(copyfns)(state, first(views))
