@@ -13,23 +13,35 @@ end
 
 using Test
 using SymbolicAWEModels
+using KiteUtils
 using LinearAlgebra
-using SymbolicAWEModels: ForwardDiff, cross_matrix, element_frame_matrix,
-    timoshenko_node_rotations, timoshenko_strain_energy, timoshenko_nodal_wrench,
-    elastic_tube_deformation, elastic_tube_strain_energy, elastic_tube_kinematic_map,
-    tube_stiffness_term
+using SymbolicAWEModels: ForwardDiff, KiteGeometry, TUBE_QUANTITIES, cross_matrix,
+    element_frame_matrix, timoshenko_node_rotations, timoshenko_strain_energy,
+    timoshenko_nodal_wrench, elastic_tube_deformation, elastic_tube_strain_energy,
+    elastic_tube_kinematic_map, tube_stiffness_term
 
-"""A tube of `model` between two bodies placed apart, its rest geometry captured."""
+"""
+The run quantities of a tube of `model` between two bodies placed apart, as the run reads
+them, and that view of the run: `(tube, params)`.
+"""
 function placed_tube(model)
-    inertia = [0.01, 0.01, 0.01]
-    body_a = Body(:a; extra_mass=1.0, inertia_principal=inertia, pos=[0.0, 0.0, 0.0])
-    body_b = Body(:b; extra_mass=1.0, inertia_principal=inertia, pos=[1.0, 0.2, 0.1])
-    tube = Tube(:tube, :a, :b; diameter=0.15, pressure=3e4, model)
-    tube.body_a_idx = 1
-    tube.body_b_idx = 2
-    tube.model.idx = 1
-    SymbolicAWEModels.init_tube_rest!(tube, [body_a, body_b])
-    return tube
+    data_path_before = get_data_path()
+    set_data_path(joinpath(dirname(@__DIR__), "data", "2plate_kite"))
+    set = Settings("system.yaml")
+    set_data_path(data_path_before)
+    inertia = Matrix(Diagonal([0.01, 0.01, 0.01]))
+    bodies = [Body(; name=:a, pos_ENU=[0.0, 0.0, 0.0], extra_mass=1.0,
+                   extra_inertia_KA=inertia),
+              Body(; name=:b, pos_ENU=[1.0, 0.2, 0.1], extra_mass=1.0,
+                   extra_inertia_KA=inertia)]
+    materials = [Material(; name=:breukels2011, law="breukels2011",
+                          parameters=KiteGeometry.tube_law_parameters(:breukels2011))]
+    tubes = [Tube(; name=:tube, bodies=(:a, :b), diameter=0.15, pressure=3e4,
+                  material=:breukels2011, model)]
+    sam = SymbolicAWEModel(set, system_definition("tube_energy", set; materials, bodies,
+                                                  tubes))
+    tube = (; (name => run_value(sam, :tubes, 1, name) for name in keys(TUBE_QUANTITIES))...)
+    return tube, (; sam, tubes=[tube])
 end
 
 """`R` turned by the spin `φ` to first order, which is all a gradient at `φ = 0` sees."""
@@ -47,36 +59,34 @@ pose_gradient(energy) = ForwardDiff.gradient(motion -> energy(
     ANCHOR_B .+ motion[7:9], turned(motion[10:12], ROTATION_B)), zeros(12))
 
 @testset "Tube wrenches are minus their energy's gradient" begin
-    @testset "TimoshenkoTube with Breukels laws" begin
+    @testset "Timoshenko tube with Breukels laws" begin
         bending = tube_bending_law(0.075, 0.3)
-        tube = placed_tube(TimoshenkoTube(; EA=1e4, GA=1500.0,
+        tube, params = placed_tube(TimoshenkoTubeModel(; EA=1e4, GA=1500.0,
             GJ=tube_torsion_law(0.075, 0.3), EIy=bending, EIz=bending,
             shear_coeff=TUBE_SHEAR_COEFF))
-        model = tube.model
         function energy(x_a, R_a, x_b, R_b)
             frame, len = element_frame_matrix(x_a, x_b, R_a)
-            θ_a, θ_b = timoshenko_node_rotations(model, frame, R_a, R_b)
-            return timoshenko_strain_energy(model, [len - model.rest_length; θ_a; θ_b])
+            θ_a, θ_b = timoshenko_node_rotations(tube, frame, R_a, R_b)
+            return timoshenko_strain_energy(tube, [len - tube.rest_length; θ_a; θ_b])
         end
         frame, len = element_frame_matrix(ANCHOR_A, ANCHOR_B, ROTATION_A)
-        θ_a, θ_b = timoshenko_node_rotations(model, frame, ROTATION_A, ROTATION_B)
-        wrench = timoshenko_nodal_wrench(tube, (; tubes=[tube]), frame, len,
-            ROTATION_A, ROTATION_B, θ_a, θ_b, zeros(12))
+        θ_a, θ_b = timoshenko_node_rotations(tube, frame, ROTATION_A, ROTATION_B)
+        wrench = timoshenko_nodal_wrench(1, params, frame, len, ROTATION_A, ROTATION_B,
+                                         θ_a, θ_b, zeros(12))
         gradient = pose_gradient(energy)
         @test maximum(abs, wrench .+ gradient) < 1e-12 * maximum(abs, gradient)
     end
 
-    @testset "ElasticTube" begin
-        tube = placed_tube(ElasticTube(; stiffness_axial=1e4, stiffness_shear=3e3,
-            stiffness_torsion=50.0, stiffness_bending=80.0))
-        model = tube.model
-        energy(x_a, R_a, x_b, R_b) = elastic_tube_strain_energy(model,
-            vcat(elastic_tube_deformation(model, x_a, R_a, x_b, R_b)...))
-        deformation = vcat(elastic_tube_deformation(model, ANCHOR_A, ROTATION_A,
+    @testset "Elastic tube" begin
+        tube, params = placed_tube(ElasticTubeModel(; stiffness_axial=1e4,
+            stiffness_shear=3e3, stiffness_torsion=50.0, stiffness_bending=80.0))
+        energy(x_a, R_a, x_b, R_b) = elastic_tube_strain_energy(tube,
+            vcat(elastic_tube_deformation(tube, x_a, R_a, x_b, R_b)...))
+        deformation = vcat(elastic_tube_deformation(tube, ANCHOR_A, ROTATION_A,
                                                     ANCHOR_B, ROTATION_B)...)
-        generalized = [tube_stiffness_term(tube, (; tubes=[tube]), kind, deformation[i])
+        generalized = [tube_stiffness_term(1, params, kind, deformation[i])
                        for (i, kind) in enumerate((1, 2, 2, 3, 4, 4))]
-        wrench = -(elastic_tube_kinematic_map(ROTATION_A, model.R_rel0, ROTATION_B,
+        wrench = -(elastic_tube_kinematic_map(ROTATION_A, tube.R_rel0, ROTATION_B,
                                               ANCHOR_B .- ANCHOR_A)' * generalized)
         gradient = pose_gradient(energy)
         @test maximum(abs, wrench .+ gradient) < 1e-12 * maximum(abs, gradient)
