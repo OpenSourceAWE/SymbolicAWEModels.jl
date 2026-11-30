@@ -444,6 +444,16 @@ end
         @test_throws "does not describe" SystemDefinition(document)
     end
 
+    @testset "a point's damping is per unit mass, and a document in N*s/m is refused" begin
+        document = structure_document(first(two_plate_kite(set, vsm_set)))
+        points = document["points"]
+        columns = [findfirst(==(name), points["headers"])
+                   for name in ("body_frame_damping", "world_frame_damping")]
+        @test all(==("1/s"), points["units"][columns])
+        points["units"][columns] .= "N*s/m"
+        @test_throws "must be in 1/s" SystemDefinition(document)
+    end
+
     @testset "a document of another major version is refused" begin
         document = structure_document(bodies_and_tubes(set))
         document["metadata"]["awesIO_version"] = "1.0.0"
