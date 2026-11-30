@@ -402,7 +402,7 @@ end
                     for column in KiteGeometry.model_columns(M)
                         written = getfield(row.model, column)
                         isnothing(written) ||
-                            push!(filled, (Symbol(Base.typename(M).wrapper), column))
+                            push!(filled, (nameof(M), column))
                         same_cell(getfield(reread_row.model, column), written) ||
                             push!(mismatches, (block, row.name, column, written))
                     end
@@ -410,7 +410,7 @@ end
             end
         end
         @test isempty(mismatches)
-        declared = Set((Symbol(M), column) for models in SAM_MODELS for M in models
+        declared = Set((nameof(M), column) for models in SAM_MODELS for M in models
                        for column in KiteGeometry.model_columns(M))
         @test isempty(setdiff(declared, filled))
         @test (:WinchModel, :dynamics) in declared
