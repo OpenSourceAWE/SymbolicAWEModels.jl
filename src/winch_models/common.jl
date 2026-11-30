@@ -4,9 +4,9 @@
 # Code shared by all winch models: dispatch interface + connector validation.
 
 """
-    winch_component(model::AbstractWinchModel, sys_struct, winch_idx; name, params)
+    winch_component(model::AbstractWinchModel, sam, winch_idx; name, params)
 
-Build the winch motor subsystem for `sys_struct.winches[winch_idx]`, selected by
+Build the winch motor subsystem for winch `winch_idx` of the run `sam`, selected by
 dispatch on the winch's `model.dynamics`. The component is pure-algebraic at its connector
 boundary (see [`validate_winch_component`](@ref)) but may declare arbitrary
 internal `D(x) ~ …` states. Common drum parameters are read live via the flat
@@ -79,3 +79,29 @@ function differential_inner_name(expr)
         return nothing
     end
 end
+
+"""
+    winch_dynamics(cell, friction_epsilon) -> AbstractWinchModel
+
+The motor dynamics of a winch whose `dynamics` cell is `cell`: a [`TorqueWinch`](@ref) of
+`friction_epsilon` where it is `nothing`, else the built-in [`AbstractWinchModel`](@ref)
+the table names under `model`, built from its other entries. Refuses a name that is no
+built-in model.
+"""
+winch_dynamics(::Nothing, friction_epsilon) = torque_winch(friction_epsilon)
+function winch_dynamics(cell::AbstractDict, friction_epsilon)
+    models = (TorqueWinch=TorqueWinch, CascadedLengthWinch=CascadedLengthWinch)
+    name = Symbol(cell["model"])
+    haskey(models, name) || throw(ArgumentError(
+        "no built-in winch dynamics named $name; a document can name " *
+        join(keys(models), " or ")))
+    return models[name](; (Symbol(key) => value for (key, value) in cell
+                           if key != "model")...)
+end
+
+"""The `dynamics` cell of a winch row as a structure document writes it: the name of the
+type of `dynamics` under `model`, then its fields."""
+KiteGeometry.document_cell(dynamics::AbstractWinchModel) =
+    OrderedDict{String, Any}("model" => String(nameof(typeof(dynamics))),
+                             (String(field) => getfield(dynamics, field)
+                              for field in fieldnames(typeof(dynamics)))...)

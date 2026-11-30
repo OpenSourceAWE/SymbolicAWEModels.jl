@@ -4,25 +4,122 @@
 
 ### Added
 
-- `sam.state`, a `SystemState`, holds what a run holds of each component: positions, velocities, forces, twist, lengths and the aero outputs, one record per point, station, segment, pulley, tether, winch and body. A record reads every other property through to the structure's component, so `sam.state.points[:kite].pos_w` and `sam.state.points[:kite].extra_mass` both work. `SystemState(sys)` builds one for a structure with no model, e.g. to replay a log into.
-- `place!(sam; reset_vel=true)` places the model's structure and starts its run there; `start_run!(state)` starts a run state from the pose its structure is placed in.
-- A `SystemStructure` holds the KiteGeometry `SystemDefinition` of its initial pose, `sys.definition`, and `SystemStructure(definition, set)` builds one from a definition. The columns only SymbolicAWEModels reads are models it registers with KiteGeometry, for every block; tubes read the model their `model` column names, `timoshenko` (the default) or `elastic`.
-- `sys_struct_from_document` and `load_structure_document` read a document with wings.
+- `run_value(sam, collection, id, name)` reads a value of a run, such as `run_value(sam, :points, :kite, :pos_w)`.
+- `set_run_value!` writes a run value: a `SysState` column, or a parameter of the run's integrator.
+- SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads.
+- A tube's `model` column picks `timoshenko` (the default) or `elastic`.
+
+### Fixed
+
+- `wing_spec` from SymbolicAWEModels is KiteGeometry's; it was a function of a run, so `wing_spec(model)` threw a `MethodError`.
+- A wing's `dynamics_type` is read without regard to case: lower-case `particle_dynamics` made a particle wing for the run but a rigid one when its frame and mass were completed.
+- On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
+- `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
+- Runs that reposition, such as `sim_reposition!`, give different results.
+- A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor; it read back a default `TorqueWinch`.
+- A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
+- A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
+- Two models built on one definition and one settings object no longer change each other or what they were built from: each holds rows, row models and transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
+- The points of a wing that carries no mass of its own take their share of the kite mass of each model's own settings; a second model on the same definition with another `set.mass` kept the first one's.
+- A winch loaded from a YAML file that gives no `gear_ratio` or `drum_radius` takes them from the settings of the model run on it, not from the settings it was loaded with.
 
 ### Changed
 
+- BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
+- Requires KiteGeometry 0.7.2.
+- The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
+- BREAKING: `SystemStructure` is gone; use KiteGeometry's `SystemDefinition`.
+- BREAKING: `NamedCollection` is gone; use the definition's KiteGeometry row collections.
+- BREAKING: SymbolicAWEModels' `NameRef` is gone; `NameRef` is KiteGeometry's, re-exported.
+- BREAKING: `WeightedRefPoints` is gone; use KiteGeometry's `WeightedRefs`.
+- BREAKING: `AbstractWing`, `RigidWing`, `ParticleWing`, `VSMWing` and `PlateWing` are gone; use KiteGeometry's `Wing` with `model=WingModel(; …)`.
+- BREAKING: `SegmentType` (`POWER_LINE`, `STEERING_LINE`, `BRIDLE`) is gone.
+- BREAKING: `TetherModel` is gone.
+- BREAKING: `AbstractTubeModel` is gone; `TimoshenkoTube` is `TimoshenkoTubeModel` and `ElasticTube` is `ElasticTubeModel`.
+- BREAKING: `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; `Station` is KiteGeometry's `SpanwiseStation`.
+- Each row carries SymbolicAWEModels' model of its columns: `PointModel`, `SegmentSpring`, `StationModel`, `PulleyModel`, `WinchModel`, `WingModel`, `BodyModel`, `TimoshenkoTubeModel` or `ElasticTubeModel`.
+- BREAKING: Rows are built with KiteGeometry's keyword constructors:
+  - `Point(name, pos, type; …)` is `Point(; name, pos_ENU, fixed, body, tube, extra_mass, model=PointModel(; …))`.
+  - `Station(name, points, type, moment_frac; …)` is `SpanwiseStation(; name, wing, points, model=StationModel(; type, moment_frac, …))`; its `x_airf` is `chord`.
+  - `Segment(name, p_i, p_j, …)` and `Segment(name, set, p_i, p_j; …)` are `line_segment(name, (p_i, p_j), set, materials; diameter, unit_stiffness, …, model=SegmentSpring(; …))`.
+  - `Pulley(name, s_i, s_j, type; …)` is `Pulley(; name, segments, model=PulleyModel(; type, …))`.
+  - `Tether(name, segments, length; …)` is `Tether(; name, segments, init_stretched_length, …)`; a tether by segment count is KiteGeometry's `expand_tether!`.
+  - `Winch(name, set, tethers; …)` is `Winch(; name, tethers, winch_point, model=WinchModel(; …))`.
+  - `Body(name; pos, inertia_principal, …)` is `Body(; name, pos_ENU, extra_inertia_KA, fixed, model=BodyModel(; …))`.
+  - `Tube(name, a, b; law, model=TimoshenkoTube(…), anchor_a, …)` is `Tube(; name, bodies, diameter, pressure, material, model=TimoshenkoTubeModel(; …, anchor_a, …))`.
+  - `Wing(…)` and the wing types are `Wing(; name, pos_ENU, body, model=WingModel(; aero_mode, dynamics_type, origin_idx, z_ref_points, y_ref_points, …))` beside the `Body` it flies as.
+- BREAKING: A station's and a pulley's `type` is required.
+- BREAKING: A segment that gives no diameter errors.
+- BREAKING: `SystemStructure(name, set; …)` is gone; use `system_definition(name, set; points, segments, materials, …)`, which completes the wings and places the definition.
+- BREAKING: `load_sys_struct_from_yaml(path; system_name, set)` is gone; use KiteGeometry's `load_authoring(path; name, set)`, which returns the definition and its transforms.
+- BREAKING: `sys_struct_from_document` is gone; use KiteGeometry's `SystemDefinition(document)`.
+- BREAKING: `save_structure_document` is gone; use KiteGeometry's `to_yaml` or `to_json`.
+- BREAKING: `load_structure_document` is gone; use KiteGeometry's `from_yaml`, `from_json` or `load_structure`.
+- BREAKING: A structure document is KiteGeometry's awesIO 0.1.0 document, with no `description` or `note`.
+- BREAKING: `sys.stations` is gone; use `sys.spanwise_stations`.
+- BREAKING: `sys.name` is gone; use `sys.metadata.name`.
+- BREAKING: A segment's `l0` is gone; use `rest_length`.
+- BREAKING: A tether's `init_stretched_len` is gone; use `init_stretched_length`.
+- BREAKING: `point_refs`/`point_idxs` are gone; use `points`.
+- BREAKING: `segment_refs`/`segment_idxs` are gone; use `segments`.
+- BREAKING: `tether_refs`/`tether_idxs` are gone; use `tethers`.
+- BREAKING: `winch_point_ref`/`winch_point_idx` is gone; use `winch_point`.
+- BREAKING: A tether's `start_point_idx`/`end_point_idx` are gone; use `start_point`/`end_point`.
+- BREAKING: A tube's `body_a_idx`/`body_b_idx` are gone; use `bodies`.
+- BREAKING: A tube's `law` is gone; use `material`.
+- BREAKING: A station's `wing_idx` is gone; use `wing`.
+- BREAKING: `WingModel`'s `stations` is gone; a wing's stations are those whose `wing` names it.
+- BREAKING: A point's run quantity `wing_idx` is gone; use `owning_wing`.
+- BREAKING: A point's `body_idx`/`tube_idx` are gone; use `body`/`tube`.
+- BREAKING: `Q_KA_to_ENU` is gone; use `Q_KA2ENU`.
+- BREAKING: A point's `disturb` is gone; use `ext_force_w`.
+- BREAKING: A reference holds the index KiteGeometry resolved it to, `nothing` for none; a row's position is `KiteGeometry.row_index`.
+- BREAKING: `.type` and `.dynamics_type` are gone; use `point_type(p)`, `body_type(b)`, `station_type(s)`, `pulley_type(p)` or `body_dynamics_type(w)`.
+- BREAKING: The model is the run: `SymbolicAWEModel(set, sys; transforms, vsm_set, aero, wind_mode)` starts a run of `sys` at its placed pose and compiles nothing until `init!`.
+- BREAKING: `sam.sys_struct` is gone; use `sam.definition`, which a run never writes.
+- BREAKING: `init_sys_struct!`, `update_mass_properties!`, `init_rest_geometry!` and `init_derived_properties!` are gone.
+- BREAKING: A run's values are read with `run_value` and written with `set_run_value!`; a value with a `SysState` column is in `sam.sysstate`.
+- A segment's stiffness, damping and rest length, a tube's rigidities, the apparent masses, and the dampings, drag, external forces and settings of points, bodies, pulleys and winches are parameters of the run's integrator.
+- Setting a parameter changes that run only; a fresh `init!` starts again from the definition; setting one before `init!` errors.
+- Every other run value is computed when read and cannot be set:
+  - a point's total mass; a body's mass, centre of mass (`total_com_offset_b`), inertia and principal frame;
+  - a station's geometry; a tube's anchors and rest state; a pulley's `sum_len`;
+  - the apparent wind, the elevation and azimuth rates, the turn rate and the winch force.
+- BREAKING: A point's `pos_b` is gone.
+- BREAKING: `place!(sam; reset_vel=true)` places the model's own rows, a copy of the definition it was built from, and starts its run there; the definition and other models built on it stay where they were.
+- BREAKING: Placing is KiteGeometry's `place!(sys, transforms; ignore_l0)` on every route, a point riding a tube included, and takes no `prn`; it logs nothing, so the `@info` that a multi-tether cluster is placed at its tethers' mean length is gone.
+- BREAKING: `apply_tether_init_stretched_lens!`, `update_segment_lengths!`, `apply_tether_init_forces!`, `init_pulley_lengths!` and `relax_segments!` are gone; use `place!`.
+- Setting a tether's `init_tether_force` no longer clears its `init_stretch_frac`, nor the other way round; placing refuses a tether that gives both.
+- BREAKING: A body's `pos_ENU` is the centre of its own mass, which placing moves; its frame's origin is `origin_ENU(sam, body)`.
+- BREAKING: A tube's anchors are measured from each body's frame origin.
+- BREAKING: `Point` no longer takes `vel_w`, nor `Body` `vel` or `ω_b`: a run's starting velocities come from its transforms' rates.
+- BREAKING: The YAML loader no longer reads saved velocities, station twist rates, a pulley's `sum_len`, a station's `twist`, a tether's `len`, a wing's `Q_b_to_w`, `wing_type`, `REFINE` or `QUATERNION`.
+- BREAKING: Each wing's aero mode and VSM engine are the model's, `sam.aero[wing_idx]`; a definition holds no VSM object or settings.
+- BREAKING: `vsm_set` is the model's; without one a model reads the project's `vsm_settings`.
+- BREAKING: The `aero` keyword of the wing constructors is gone; a wing's mode is its row's `aero_mode`, or `SymbolicAWEModel(set, sys; aero=Dict(:wing => mode))` for a mode with options of its own.
+- BREAKING: `init!` rebuilds the aero engines only with `remake_vsm=true`.
+- BREAKING: A run's aerodynamic state is the circulation of each VSM panel, in its `SysState`'s `gamma_distribution`: every solve starts from it and leaves its converged circulation there.
+- A log carries the circulation and `update_from_sysstate!` restores it, so a run resumed from a logged state gets the same aerodynamics.
+- A new run and `place!(sam)` start with no circulation, and `init!` solves from the circulation the run holds.
+- BREAKING: `safe_vsm_solve!` takes its start explicitly and no longer restores the solver after a failed solve; the circulation stays as the last converged solve left it.
+- BREAKING: The `cold_start` keyword of `refresh_aero!`, `refresh_rigid_aero!`, `refresh_particle_aero!` and the mode solves is gone.
+- BREAKING: `update_from_sysstate!`, `set_unstretched_length!`, `plot`, `plot!`, `update_plot_observables!`, `replay`, `record`, `plot_body_frame` and `plot_aoa` take a model, not a definition.
+- BREAKING: `ObjAdapter` is gone.
+- `plot(SymbolicAWEModel(nothing, sys))` draws a definition at the pose a run of it starts from.
+- BREAKING: A segment's `unit_damping` is resolved when a run is built: from `unit_damping`, else `damping_per_stiffness`, else `set.rel_damping`.
+- BREAKING: A segment's stiffness and density come from its material through KiteGeometry; `resolve_material` is gone.
+- BREAKING: A winch's `coulomb_friction`, `viscous_coefficient` and `inertia_total` are columns its run defaults from the settings (`f_coulomb`, `c_vf`, `inertia_total`).
+- BREAKING: `tube_law_rigidities(material, diameter, pressure)` takes a KiteGeometry tube material (was a law name).
+- BREAKING: The Breukels functions take their constants as an optional last argument, `breukels_constants(parameters)`, by default KiteGeometry's.
+- BREAKING: `BREUKELS_BENDING`, `BREUKELS_COLLAPSE` and `BREUKELS_TORSION` are gone; use `breukels_constants`.
+- An elastic tube with an unset stiffness errors, naming the tube and the column.
+- BREAKING: `azimuth`, `azimuth_vel` and `azimuth_acc` turn anti-clockwise, east towards north, in and out (KiteUtils 0.14): a non-zero azimuth now places the kite mirrored about the east axis.
+- BREAKING: A `SysState` has one position slot and one orientation frame per body; a wing's pose is its body's.
+- BREAKING: `position_slots` has no `wings` group; a wing's pose is logged at its body's slot and frame `b` (was a wing slot and frame `w`, bodies after the wings); a log written before reads back wrong.
+- BREAKING: A wing's twist offset is taken at the middle of its span: with an odd number of stations, from its middle station, where it averaged that station with the one before.
+- `examples/kps4_comparison.jl` is gone, and nothing in the repository uses KitePodModels.
+- BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a `Matrix`, which a structure document cannot write, is refused.
 - The `KernelBackend` hands the solver its right-hand side behind a function wrapper (`AutoSpecialize`) rather than as the model's own type, so the first step of a large model the precompile workload has not built no longer compiles the solver again. The warm step is unchanged.
-- A point holds its row of `sys.definition`: setting `extra_mass`, `area`, `drag_coeff`, the dampings, `fix_sphere`, `fix_static` or `pos_ENU` on a point changes the definition too, and a change to the row reads back on the point.
-- A segment holds its row of `sys.definition`: setting `name`, `l0`, `diameter`, `unit_damping`, `compression_frac` or `compression_damping_frac` on a segment changes the definition too, and a change to the row reads back on the segment.
-- A station, a pulley, a tether, a winch, a body and a wing are their rows of `sys.definition`, so a value set on one is the definition's and an unset column reads as its default. A wing is its `bodies` row, reading what that row leaves unset from its `wings` row. A winch's motor dynamics are `winch.model.dynamics`, and `winch.model.<field>` reads and sets them as before; a winch read from a definition takes the `gear_ratio` and `drum_radius` its row gives, the settings' only where the row leaves them unset. A structure document names no `spring` segment model: segments carry SymbolicAWEModels' own.
-- A `Tube` is a KiteGeometry `tubes` row whose model is the element it is simulated as, a `TimoshenkoTube` or an `ElasticTube`, which also holds the tube's anchors. A `Tube` copies the element it is given, so two tubes never share one.
-- BREAKING: A `Tube`'s name is a `Symbol` (`Tube(1, …)` is named `Symbol("1")`), and once its structure resolves the tube's bodies, `body_a_ref` and `body_b_ref` read their indices.
-- BREAKING: A `SystemStructure` holds no run state. Its points, bodies, segments, stations, pulleys, tethers and winches carry their initial pose and parameters only; read what a run does from `sam.state`. `place!(sys)` writes the placed pose to `pos_ENU`, `Q_KA_to_ENU`, segment `l0` and tether `len`, and takes no `reset_vel`.
-- BREAKING: `update_from_sysstate!`, `reposition!(state)`, `set_unstretched_length!` and the Makie live plot (`plot`, `plot!`, `update_plot_observables!`) act on a `SystemState`; `plot`, `replay` and `record` of a `SystemStructure` draw the pose a run of it starts from.
-- BREAKING: A run's state is a KiteUtils `SysState` of `Float64` the model owns, beside columns for the outputs it has no field for yet (OpenSourceAWE/KiteUtils.jl#166); `sam.state`'s records read and write it in place. A segment's `len`, a tether's `stretched_len` and a body's principal-frame state (`com_w`, `com_vel`, `Q_p_to_w`, `ω_p`, `R_p_to_w`) follow from the rest of the state and cannot be set, and a point no longer has `pos_b`.
-- BREAKING: `Point` no longer takes `vel_w`, and `Body` no longer takes `vel` or `ω_b`: a run's starting velocities come from its transforms' rates. The YAML loader no longer reads saved point and body velocities or station twist rates.
-- BREAKING: `load_sys_struct_from_yaml` reads the YAML with KiteGeometry's `load_authoring`, which refuses a column nothing reads: the saved-state columns pulley `sum_len`, station `twist`, tether `len` and wing `Q_b_to_w` are no longer read. It no longer takes the deprecated `wing_type`, nor the wing types `REFINE` and `QUATERNION`.
-- BREAKING: A structure document is KiteGeometry's awesIO 0.1.0 document (`structure_document` is KiteGeometry's, with a method for a `SystemStructure`) in place of SymbolicAWEModels' own 1.0.0 one, and takes no `description` or `note`. A body's `pos_ENU` there is the centre of its own mass.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 
