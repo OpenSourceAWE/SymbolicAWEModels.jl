@@ -179,7 +179,8 @@ restored nothing would still pass, since the run already
 holds the right values. `state_vars` scrambles every field a
 component can carry state in, with no `DynamicsType` filter — a
 field that never reaches `u0` is invisible to the assertion
-anyway, so filtering can only lose coverage.
+anyway, so filtering can only lose coverage. Every `SysState` column a
+run quantity is held in is scrambled too, and must come back as logged.
 
 `rtol` is not zero because bodies are logged in the body frame
 and rebuilt into the principal frame, which costs a few ULP in
@@ -196,7 +197,11 @@ function validate_sysstate_roundtrip(sam; rtol = 1e-10)
     # No teardown: load_log mmaps the Arrow file, and Windows locks a mapped file.
     SymbolicAWEModels.set_state_vars!(sam,
         1.5 .* vec(SymbolicAWEModels.state_vars(sam)) .+ 0.25)
+    columns = SymbolicAWEModels.QUANTITY_COLUMNS
+    foreach(name -> getfield(sam.sysstate, name) .+= 0.25, columns)
     update_from_sysstate!(sam, reloaded.syslog[1])
+    @test isempty(filter(name -> getfield(sam.sysstate, name) !=
+                                 getfield(reloaded.syslog[1], name), columns))
     init!(sam; remake = false, prn = false)
     @test length(sam.integrator.u) == length(expected)
     @test isapprox(sam.integrator.u, expected; rtol)
