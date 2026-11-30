@@ -22,6 +22,7 @@ SymbolicAWEModels.wing_aero_spec
 SymbolicAWEModels.wing_dynamics_type
 SymbolicAWEModels.wing_station_idxs
 SymbolicAWEModels.unit_inertia_tensor
+SymbolicAWEModels.matrix_rows
 KiteGeometry.wing_spec(::SymbolicAWEModels.WingModel)
 SymbolicAWEModels.BodyModel
 SymbolicAWEModels.register_definition_models
@@ -50,6 +51,7 @@ SymbolicAWEModels.origin_ENU
 ```@docs
 SymbolicAWEModels.torque_winch
 SymbolicAWEModels.winch_dynamics
+SymbolicAWEModels.WINCH_DYNAMICS
 KiteGeometry.document_cell(::SymbolicAWEModels.AbstractWinchModel)
 ```
 
