@@ -475,148 +475,15 @@ using LinearAlgebra
     end
 
     # ================================================================
-    # Chained Transform Tests (using kps4_plate-style programmatic API)
+    # Chained Transform Tests (kps4 plate kite with a tilted child transform)
     # ================================================================
     @testset "Chained Transforms" begin
-        using SymbolicAWEModels: SystemDefinition
-
-        # Use kps4 settings (2plate_kite has no tethers)
-        kps4_data = joinpath(tmpdir, "kps4")
-        cp(joinpath(pkg_root, "data", "kps4"),
-            kps4_data; force=true)
-        set_data_path(kps4_data)
-        set_c = Settings("system.yaml")
-        set_c.upwind_dir = rad2deg(-pi/2)
-
-        # Geometry from KiteUtils
-        particles = KiteUtils.get_particles(
-            set_c.height_k, set_c.h_bridle,
-            set_c.width, set_c.m_k)
-        pos_kcu = particles[2]
-        pos_nose = particles[3]
-        pos_top = particles[4]
-        pos_right = particles[5]
-        pos_left = particles[6]
-
-        kite_mass = set_c.mass
-        k_nose = set_c.rel_nose_mass * kite_mass
-        k_top = set_c.rel_top_mass *
-            (1.0 - set_c.rel_nose_mass) * kite_mass
-        k_side = 0.5 * (1.0 - set_c.rel_top_mass) *
-            (1.0 - set_c.rel_nose_mass) * kite_mass
-        set_c.mass = 0.0
-
-        pre_stress = 0.9975
-        pos_map = Dict(:kcu => pos_kcu, :nose => pos_nose,
-            :top => pos_top, :right => pos_right,
-            :left => pos_left)
-        bridle_l0(a, b) =
-            norm(pos_map[b] - pos_map[a]) * pre_stress
-
-        points_c = KiteGeometry.Point[
-            Point(; name=:ground, pos_ENU=zeros(3), fixed=true),
-            Point(; name=:kcu, pos_ENU=pos_kcu,
-                extra_mass=set_c.kcu_mass),
-            Point(; name=:nose, pos_ENU=pos_nose,
-                extra_mass=k_nose),
-            Point(; name=:top, pos_ENU=pos_top,
-                extra_mass=k_top),
-            Point(; name=:right, pos_ENU=pos_right,
-                extra_mass=k_side),
-            Point(; name=:left, pos_ENU=pos_left,
-                extra_mass=k_side),
-        ]
-
-        materials_c = KiteGeometry.MaterialTable()
-        segments_c = KiteGeometry.Segment[
-            KiteGeometry.line_segment(:kcu_nose, (:kcu, :nose), set_c, materials_c;
-                rest_length=bridle_l0(:kcu, :nose),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:right_nose, (:right, :nose), set_c, materials_c;
-                rest_length=bridle_l0(:right, :nose),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:right_left, (:right, :left), set_c, materials_c;
-                rest_length=bridle_l0(:right, :left),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:top_right, (:top, :right), set_c, materials_c;
-                rest_length=bridle_l0(:top, :right),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:left_kcu, (:left, :kcu), set_c, materials_c;
-                rest_length=bridle_l0(:left, :kcu),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:right_kcu, (:right, :kcu), set_c, materials_c;
-                rest_length=bridle_l0(:right, :kcu),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:top_left, (:top, :left), set_c, materials_c;
-                rest_length=bridle_l0(:top, :left),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:left_nose, (:left, :nose), set_c, materials_c;
-                rest_length=bridle_l0(:left, :nose),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:nose_top, (:nose, :top), set_c, materials_c;
-                rest_length=bridle_l0(:nose, :top),
-                diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-        ]
-
-        tethers_c = [KiteGeometry.expand_tether!(points_c, segments_c,
-            fill(nothing, length(points_c)), :main_tether, :ground, :kcu,
-            set_c.segments, set_c, materials_c;
-            init=(; init_stretched_length=set_c.l_tethers[1]),
-            model=KiteGeometry.NoModel(), segment_model=SegmentSpring())]
-
-        winches_c = [Winch(; name=:winch,
-            tethers=[:main_tether], winch_point=:ground)]
-
-        rel_side = set_c.rel_side_area / 100.0
-        K = 1.0 - rel_side
-        stations_c = [
-            SpanwiseStation(; name=:main, wing=:plate_wing, points=[:top],
-                model=StationModel(; type="STATIC", moment_frac=0.0,
-                    chord=[1.0, 0.0, 0.0], y_airf=[0.0, 1.0, 0.0],
-                    area=set_c.area, twist=deg2rad(set_c.alpha_zero))),
-            SpanwiseStation(; name=:right_tip, wing=:plate_wing, points=[:right],
-                model=StationModel(; type="STATIC", moment_frac=0.0,
-                    chord=[1.0, 0.0, 0.0], y_airf=[0.0, 0.0, -1.0],
-                    area=set_c.area * rel_side,
-                    twist=deg2rad(set_c.alpha_ztip))),
-            SpanwiseStation(; name=:left_tip, wing=:plate_wing, points=[:left],
-                model=StationModel(; type="STATIC", moment_frac=0.0,
-                    chord=[1.0, 0.0, 0.0], y_airf=[0.0, 0.0, 1.0],
-                    area=set_c.area * rel_side,
-                    twist=deg2rad(set_c.alpha_ztip))),
-        ]
-        wing_c = KiteGeometry.Wing(; name=:plate_wing, pos_ENU=zeros(3), body=:plate_wing,
-            model=WingModel(; aero_mode="AeroPlate", dynamics_type="PARTICLE_DYNAMICS",
-                z_ref_points=[[:right, :left], :top], y_ref_points=[:left, :right],
-                origin_idx=:kcu, drag_corr=0.93 * K))
-        body_c = Body(; name=:plate_wing, pos_ENU=zeros(3), extra_mass=0.0,
-                      extra_inertia_KA=Matrix(Diagonal(ones(3))),
-                      model=BodyModel(; angular_damping=0.0))
-
-        elev = deg2rad(set_c.elevation)
-        azim = deg2rad(10.0)
         kite_angle = deg2rad(3.83)
-
-        sys_c = system_definition("chained_test", set_c;
-            points=points_c, spanwise_stations=stations_c,
-            segments=segments_c, materials=materials_c,
-            tethers=tethers_c, winches=winches_c,
-            wings=[wing_c], bodies=[body_c])
-
-        point_idx(name) = KiteGeometry.row_index(sys_c.points, name)
-        tether_idxs = [i for (i, point) in enumerate(sys_c.points)
-                       if startswith(String(point.name), "main_tether_point")]
-        transforms_c = [
-            Transform(; name=:main_tf, elevation=elev, azimuth=azim, heading=0.0,
-                base_pos=zeros(3), base_point=point_idx(:ground), body=1,
-                points=[point_idx(:kcu), point_idx(:nose), tether_idxs...],
-                bodies=[1]),
-            Transform(; name=:kite_tilt, elevation=elev + kite_angle, azimuth=azim,
-                heading=0.0, base_transform=1, rot_point=[point_idx(:top) => 1.0],
-                points=point_idx.([:top, :right, :left])),
-        ]
-        place!(sys_c, transforms_c)
-
+        set_c, sys_c, transforms_c = build_plate_kite(tmpdir; name="chained_test",
+            azimuth=deg2rad(10.0), tilt=kite_angle)
+        particles = KiteUtils.get_particles(set_c.height_k, set_c.h_bridle,
+            set_c.width, set_c.m_k)
+        pos_top, pos_right, pos_left = particles[4], particles[5], particles[6]
         sam_c = SymbolicAWEModel(set_c, sys_c; transforms=transforms_c, vsm_set)
         init!(sam_c)
 
@@ -653,12 +520,6 @@ using LinearAlgebra
             @test norm(top_pos - wing_pos) < 50.0
             @test norm(right_pos - wing_pos) < 50.0
             @test norm(left_pos - wing_pos) < 50.0
-
-            println("  wing_pos=" *
-                "$(round.(wing_pos, digits=2))")
-            dist = round(
-                norm(top_pos - wing_pos), digits=2)
-            println("  dist(top, wing)=$dist")
         end
 
         @testset "Distances preserved (rigid body)" begin
@@ -711,6 +572,7 @@ using LinearAlgebra
 
         @testset "Different child elevation changes pos" begin
             tf_child = sam_c.transforms[:kite_tilt]
+            elev = tf_child.elevation - kite_angle
 
             # Elevation 1
             tf_child.elevation = elev + kite_angle
@@ -726,10 +588,6 @@ using LinearAlgebra
 
             # Different elevation should give different pos
             @test !(top_pos1 ≈ top_pos2)
-            println("  top_pos(tilt1)=" *
-                "$(round.(top_pos1, digits=2))")
-            println("  top_pos(tilt2)=" *
-                "$(round.(top_pos2, digits=2))")
         end
     end
 
