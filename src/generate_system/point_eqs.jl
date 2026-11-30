@@ -22,39 +22,38 @@ function flight_frame(state, body_idx, pos; body_com_w, body_com_vel, body_R_b_t
 end
 
 """
-    point_frame_damping(state, point, pos, vel; R_b_to_w, body_com_w, body_com_vel,
-                        body_R_b_to_w, body_ω_b)
+    point_frame_damping(state, params, point, chain_wing, pos; R_b_to_w, body_com_w,
+                        body_com_vel, body_R_b_to_w, body_ω_b)
 
-The axes and frame a DYNAMIC point's body-frame damping acts on: the axes and
-[`flight_frame`](@ref) of the wing it is a node of or whose tether it is an inner
-point of, or for a tether with no kite the world axes and the [`small_earth_frame`](@ref)
-through the tether's free end ([`tether_damping`](@ref)); `nothing` for any other
-point.
+The `coefficient` [1/s], `axes` and `frame` a DYNAMIC point's body-frame damping acts
+with: the axes and [`flight_frame`](@ref) of the wing it is a node of, with its own
+coefficient, or of the wing `chain_wing` whose tether, bridle or KCU chain it is a free
+particle of ([`free_point_wings`](@ref)), with that wing's coefficient; `nothing` for a
+point of no wing.
 """
-function point_frame_damping(state, point, pos, vel; R_b_to_w, body_com_w, body_com_vel,
-                             body_R_b_to_w, body_ω_b)
-    tether = point.wing_idx > 0 ? nothing : tether_damping(state, point.idx)
-    kite = point.wing_idx > 0 ? point.wing_idx : isnothing(tether) ? 0 : tether.kite
-    kite > 0 && return (; axes = collect(R_b_to_w[:, :, kite]),
-        frame = flight_frame(state, kite, pos; body_com_w, body_com_vel, body_R_b_to_w,
-                             body_ω_b))
-    isnothing(tether) && return nothing
-    return (; axes = I, frame = small_earth_frame(pos[:, tether.anchor],
-        pos[:, tether.free], vel[:, tether.free], nothing, nothing))
+function point_frame_damping(state, params, point, chain_wing, pos; R_b_to_w,
+                             body_com_w, body_com_vel, body_R_b_to_w, body_ω_b)
+    wing = point.wing_idx > 0 ? point.wing_idx : chain_wing
+    wing == 0 && return nothing
+    coefficient = point.wing_idx > 0 ? params.points[point.idx].body_frame_damping :
+        params.bodies[wing].body_frame_damping
+    return (; coefficient, axes = collect(R_b_to_w[:, :, wing]),
+            frame = flight_frame(state, wing, pos; body_com_w, body_com_vel,
+                                 body_R_b_to_w, body_ω_b))
 end
 
 """
     point_damping_accel(point, params, damping, pos_w, vel_w)
 
 Per-mass damping acceleration for a DYNAMIC point at `pos_w`: a world-frame term against
-its world velocity `vel_w`, plus the [`body_frame_damp_accel`](@ref) on the axes and
-against the frame of its [`point_frame_damping`](@ref) `damping`, where it has one.
+its world velocity `vel_w`, plus the [`body_frame_damp_accel`](@ref) of its
+[`point_frame_damping`](@ref) `damping`, where it has one.
 """
 function point_damping_accel(point, params, damping, pos_w, vel_w)
     accel = collect(params.points[point.idx].world_frame_damping .* vel_w)
     isnothing(damping) && return accel
-    return accel .+ body_frame_damp_accel(vel_w,
-        params.points[point.idx].body_frame_damping, damping.axes, damping.frame, pos_w)
+    return accel .+ body_frame_damp_accel(vel_w, damping.coefficient, damping.axes,
+                                          damping.frame, pos_w)
 end
 
 """
@@ -177,6 +176,7 @@ function point_eqs!(s, eqs, defaults, points, segments, stations, params, initia
                     body_com_vel, body_ω_b)
 
     wind_gnd = collect(wind_vec_gnd)
+    chain_wings = free_point_wings(s.state)
     for point in points
         F::Vector{Num} = zeros(Num, 3)
         seg_drag::Vector{Num} = zeros(Num, 3)
@@ -337,8 +337,9 @@ function point_eqs!(s, eqs, defaults, points, segments, stations, params, initia
             # Free particle: integrated position/velocity (DYNAMIC point or an
             # unanchored surface node).
             pars = point_particle_params(params, point.idx)
-            damping = point_frame_damping(s.state, point, pos, vel; R_b_to_w,
-                body_com_w, body_com_vel, body_R_b_to_w, body_ω_b)
+            damping = point_frame_damping(s.state, params, point,
+                chain_wings[point.idx], pos; R_b_to_w, body_com_w, body_com_vel,
+                body_R_b_to_w, body_ω_b)
             damp_accel = point_damping_accel(point, params, damping,
                 pos[:, point.idx], vel[:, point.idx])
             velocity, acceleration = confined_derivatives(

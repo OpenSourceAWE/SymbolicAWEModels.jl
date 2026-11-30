@@ -599,8 +599,8 @@ SymbolicAWEModels.fit_body_frames!
 SymbolicAWEModels.transform_base_point
 SymbolicAWEModels.transform_base
 SymbolicAWEModels.damping_base
-SymbolicAWEModels.tether_damping
-SymbolicAWEModels.tether_damping_ends
+SymbolicAWEModels.point_wing
+SymbolicAWEModels.free_point_wings
 SymbolicAWEModels.world_fixed_points
 ```
 

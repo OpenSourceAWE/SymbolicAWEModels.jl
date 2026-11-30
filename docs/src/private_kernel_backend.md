@@ -235,7 +235,6 @@ SymbolicAWEModels.add_kinematic_body!
 SymbolicAWEModels.wire_kinematic_body!
 SymbolicAWEModels.wire_wing_frame!
 SymbolicAWEModels.wire_damping_base!
-SymbolicAWEModels.wire_tether_ends!
 SymbolicAWEModels.add_ride_point!
 SymbolicAWEModels.add_hermite_ride_point!
 SymbolicAWEModels.add_wing_aero!
