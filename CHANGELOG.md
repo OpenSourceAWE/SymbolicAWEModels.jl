@@ -11,6 +11,7 @@
 - Several models can be built on one definition and one settings object: each holds rows, row models, winch dynamics and transforms of its own, and a winch with no `gear_ratio` or `drum_radius` takes its model's settings'.
 - `register_winch_dynamics!(T)` lets a structure document hold custom winch dynamics of type `T`; writing an unregistered one errors.
 - A wing's `unit_inertia` may be given as a 3×3 matrix.
+- The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 
 ### Fixed
 

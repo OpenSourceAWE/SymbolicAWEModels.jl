@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "1dd98caed0832bfffd21cb733dfd1fe2080d96d8"
+project_hash = "e9da63c87ef85f3aa31a9908eff9a9ff2e3876e4"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -873,6 +873,13 @@ git-tree-sha1 = "191e6bef0cf32cac3a3913cd4787d851715254c2"
 registries = "General"
 uuid = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 version = "1.19.0"
+
+[[deps.DocumenterMermaid]]
+deps = ["Documenter", "MarkdownAST"]
+git-tree-sha1 = "8d01950433fefa8865fbd4fd1fad944bde457231"
+registries = "General"
+uuid = "a078cd44-4d9c-4618-b545-3ab9d77f9177"
+version = "0.2.1"
 
 [[deps.DomainSets]]
 deps = ["CompositeTypes", "FunctionMaps", "IntervalSets", "LinearAlgebra", "StaticArrays"]
