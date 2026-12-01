@@ -8,6 +8,7 @@
 - `set_run_value!` writes a run value: a `SysState` column, or a parameter of the run's integrator.
 - SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads.
 - A tube's `model` column picks `timoshenko` (the default) or `elastic`.
+- The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 
 ### Fixed
 
