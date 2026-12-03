@@ -445,7 +445,8 @@ e.g. to plot one snapshot of a `SysLog` with the Makie extension or to resume fr
 reading each body's pose, a wing's among them, at its body slot and frame, as
 [`update_sys_state!`](@ref) logs them. Fields `SysState` cannot supply
 (winch forces) are left as they are, a log without spring forces leaves them `NaN` and one
-without circulation leaves the wings none.
+without circulation leaves the wings none. The ground wind stays that of the settings:
+the log's `v_wind_gnd` is not read.
 
 `sam` must have been created with the same model configuration as the simulation that
 produced the log; its point count must match the parametric type `P` of `SysState{P}`.
@@ -528,11 +529,6 @@ function update_from_sysstate!(sam::SymbolicAWEModel, sys_state::SysState{P}) wh
         corner_idx = read_aero_log_points!(mode, sam, w, sys_state, corner_idx)
         restore_flap_delta!(mode, sam, w, sys_state)
         restore_live_shape!(mode, sam, w)
-    end
-
-    set = sam.set
-    if !isnothing(set) && set.use_wind_vec
-        set.wind_vec = MVec3(sys_state.v_wind_gnd)
     end
 
     # Only the force is logged; a segment's length follows from its points.
