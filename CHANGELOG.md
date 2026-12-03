@@ -8,21 +8,21 @@
 - `set_run_value!` writes a run value: a `SysState` column, or a parameter of the run's integrator.
 - SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads.
 - A tube's `model` column picks `timoshenko` (the default) or `elastic`.
+- Several models can be built on one definition and one settings object: each holds rows, row models, winch dynamics and transforms of its own, and a winch with no `gear_ratio` or `drum_radius` takes its model's settings'.
+- `register_winch_dynamics!(T)` lets a structure document hold custom winch dynamics of type `T`; writing an unregistered one errors.
+- A wing's `unit_inertia` may be given as a 3×3 matrix.
+- The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 
 ### Fixed
 
 - BREAKING: `SysState.turn_rates` holds the wing's angular velocity in its body frame (KA when the wing's reference points give aft-right-up), as KiteUtils defines it, instead of in the view frame. The linear-simulation log writes the body-frame yaw rate `body_ω_b[3, 1]` to `turn_rates[3]`, where it threw a `BoundsError` before. The `plot_turn_rates` panel and the heading-rate panel's yaw rate are labelled `ω_b`. A wing's `turn_rate` stays in the view frame.
-- `wing_spec` from SymbolicAWEModels is KiteGeometry's; it was a function of a run, so `wing_spec(model)` threw a `MethodError`.
-- A wing's `dynamics_type` is read without regard to case: lower-case `particle_dynamics` made a particle wing for the run but a rigid one when its frame and mass were completed.
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
 - Runs that reposition, such as `sim_reposition!`, give different results.
-- A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor; it read back a default `TorqueWinch`.
+- `sim_reposition!` holds each winch with its own drum radius, gear ratio and friction; it used the settings' drum radius for every winch.
+- A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor and its settings; it read back default fields, and a `CascadedLengthWinch` not at all.
 - A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
-- A run resumed from a `SysState` solves its first aerodynamics from the logged circulation, on one wing and on several; `init!` cleared it and started from the solver's initial distribution.
-- Two models built on one definition and one settings object no longer change each other or what they were built from: each holds rows, row models and transforms of its own, a winch with no `gear_ratio` or `drum_radius` takes its model's settings' when read instead of `system_definition` writing `set`'s into its row, and `SymbolicAWEModel` no longer writes `set.physical_model`.
-- The points of a wing that carries no mass of its own take their share of the kite mass of each model's own settings; a second model on the same definition with another `set.mass` kept the first one's.
-- A winch loaded from a YAML file that gives no `gear_ratio` or `drum_radius` takes them from the settings of the model run on it, not from the settings it was loaded with.
+- BREAKING: `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log into one model leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 
 ### Changed
 
@@ -31,7 +31,6 @@
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
 - BREAKING: `SystemStructure` is gone; use KiteGeometry's `SystemDefinition`.
 - BREAKING: `NamedCollection` is gone; use the definition's KiteGeometry row collections.
-- BREAKING: SymbolicAWEModels' `NameRef` is gone; `NameRef` is KiteGeometry's, re-exported.
 - BREAKING: `WeightedRefPoints` is gone; use KiteGeometry's `WeightedRefs`.
 - BREAKING: `AbstractWing`, `RigidWing`, `ParticleWing`, `VSMWing` and `PlateWing` are gone; use KiteGeometry's `Wing` with `model=WingModel(; …)`.
 - BREAKING: `SegmentType` (`POWER_LINE`, `STEERING_LINE`, `BRIDLE`) is gone.

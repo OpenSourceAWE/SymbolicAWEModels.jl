@@ -83,7 +83,7 @@ These examples demonstrate the building blocks without aerodynamics:
 ## Coupled examples
 
 These examples combine structural dynamics with aerodynamics. See the
-[compilation pipeline](pipeline.md) page for how models are built and run.
+[architecture](pipeline.md) page for how models are built and run.
 
 ### [2-Plate Kite](@id plate-kite-2)
 
