@@ -8,6 +8,7 @@
 - `set_run_value!` writes a run value: a `SysState` column, or a parameter of the run's integrator.
 - SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads.
 - A tube's `model` column picks `timoshenko` (the default) or `elastic`.
+- The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 
 ### Fixed
 
@@ -23,6 +24,7 @@
 - The points of a wing that carries no mass of its own take their share of the kite mass of each model's own settings; a second model on the same definition with another `set.mass` kept the first one's.
 - A winch loaded from a YAML file that gives no `gear_ratio` or `drum_radius` takes them from the settings of the model run on it, not from the settings it was loaded with.
 - `update_from_sysstate!` restores every `SysState` column a run quantity is held in, on every wing: point forces, drag and wind, body accelerations, `turn_acc` and the winches' acceleration and friction came back stale, and a run with several wings got none of its wing angles back. A column the log lacks reads zero.
+- BREAKING: `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log into one model leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 
 ### Changed
 
