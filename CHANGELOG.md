@@ -26,6 +26,7 @@
 - A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord` or polars, the kernel variant a point's damping or a wing's `group_points_moment` picks, a point's wing edited after the model was made, the VSM engine rebuilt by `init!(sam; remake_vsm=true)`, or the `sparse` or `analytic_jacobian` option of a second `init!`.
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - Two models whose transforms start from different base points keep a cache file each; they overwrote each other's.
+- BREAKING: `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log into one model leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 
 ### Changed
 

@@ -6,10 +6,11 @@
 
 Run the simulation for a short period to allow the system to settle.
 
-During this period, the winches are braked and the wing's elevation and azimuth
-angles are fixed, but it is free to move radially (in distance). This allows the
-dynamic components of the bridle and tethers to settle into a stable, steady-state
-equilibrium before starting a maneuver or analysis.
+During this period, the winches are braked and each `RIGID_DYNAMICS` wing's
+elevation and azimuth angles are fixed, but it is free to move radially (in
+distance); a `PARTICLE_DYNAMICS` wing is not held. This allows the dynamic components
+of the bridle and tethers to settle into a stable, steady-state equilibrium before
+starting a maneuver or analysis.
 
 # Arguments
 - `sam::SymbolicAWEModel`: The model to be stabilized.
@@ -21,7 +22,9 @@ equilibrium before starting a maneuver or analysis.
 """
 function find_steady_state!(sam::SymbolicAWEModel; t=2.0, dt=t/10, vsm_interval=1)
     winch_idxs = eachindex(sam.definition.winches)
-    body_idxs = [wing_body(sam, wing_idx) for wing_idx in eachindex(sam.definition.wings)]
+    wing_bodies = [wing_body(sam, wing_idx) for wing_idx in eachindex(sam.definition.wings)]
+    body_idxs = filter(body_idx -> body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS,
+                       wing_bodies)
     old_brakes = [run_value(sam, :winches, i, :brake) for i in winch_idxs]
     old_fixes = [run_value(sam, :bodies, body_idx, :fix_sphere) for body_idx in body_idxs]
     foreach(i -> set_run_value!(sam, :winches, i, :brake, 1.0), winch_idxs)
