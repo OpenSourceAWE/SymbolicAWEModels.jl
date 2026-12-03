@@ -123,7 +123,7 @@ export tether_length
 
 # --- Winch component API ---
 export AbstractWinchModel, TorqueWinch, CascadedLengthWinch
-export winch_component, is_builtin_winch, validate_winch_component
+export winch_component, is_builtin_winch, validate_winch_component, register_winch_dynamics!
 
 # --- Helper Functions ---
 export init_module
