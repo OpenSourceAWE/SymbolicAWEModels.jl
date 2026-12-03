@@ -49,25 +49,29 @@ positions(sam) = reduce(hcat, [run_value(sam, :points, i, :pos_w)
     vsm_set = VortexStepMethod.VSMSettings(joinpath(data_path, "vsm_settings.yaml");
                                            data_prefix=false)
     rigid = joinpath(data_path, "rigid_structural_geometry.yaml")
-    systems = ("one wing" => (rigid, "resume_one_wing"),
-               "two wings" => (two_kites(rigid), "resume_two_wings"))
+    one_wing = (rigid, "resume_one_wing")
+    cases = ("one wing" => (one_wing..., true, true),
+             "two wings" => (two_kites(rigid), "resume_two_wings", true, true),
+             "one wing, reeling out" => (one_wing..., false, true),
+             "one wing, aerodynamics not solved at init!" => (one_wing..., true, false))
+    built = Set{String}()
 
-    for (label, (authored, name)) in systems
-        function build(; remake)
+    for (label, (authored, name, brake, lin_vsm)) in cases
+        function build()
             set = Settings("system.yaml")
             set.abs_tol, set.rel_tol = 1e-7, 1e-7
             sys, transforms = load_authoring(authored; name, set)
-            # A braked winch keeps its tether's length, and with it the mass a run
-            # resumed later takes at init!.
-            foreach(winch -> winch.brake = true, sys.winches)
+            foreach(winch -> winch.brake = brake, sys.winches)
             sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
-            init!(sam; remake, prn=false)
+            init!(sam; remake=!(name in built), prn=false)
+            push!(built, name)
             return sam
         end
 
         @testset "$label" begin
-            uninterrupted = build(; remake=true)
-            @test length(uninterrupted.definition.wings) == (label == "one wing" ? 1 : 2)
+            uninterrupted = build()
+            @test length(uninterrupted.definition.wings) == (label == "two wings" ? 2 : 1)
+            start_length = run_value(uninterrupted, :tethers, 1, :len)
             for _ in 1:10
                 next_step!(uninterrupted; dt=0.05)
             end
@@ -75,27 +79,32 @@ positions(sam) = reduce(hcat, [run_value(sam, :points, i, :pos_w)
             @test all(eachindex(uninterrupted.aero)) do wing_idx
                 maximum(abs, SymbolicAWEModels.circulation(uninterrupted, wing_idx)) > 1
             end
+            brake || @test logged.l_tether[1] > start_length + 0.01
 
-            resumed = build(; remake=false)
+            resumed = build()
             update_from_sysstate!(resumed, logged)
             # From the logged circulation the first solve converges at once; from the
             # solver's initial distribution it needs hundreds of iterations.
             solvers = [mode.vsm_solver for mode in resumed.aero]
             iterations = [solver.max_iterations for solver in solvers]
             foreach(solver -> solver.max_iterations = 3, solvers)
-            init!(resumed; remake=false, prn=false)
+            init!(resumed; remake=false, lin_vsm, prn=false)
             foreach((solver, n) -> solver.max_iterations = n, solvers, iterations)
             @test isapprox(resumed.sysstate.gamma_distribution, logged.gamma_distribution;
                            rtol=1e-6)
 
-            for _ in 1:10
-                next_step!(uninterrupted; dt=0.05)
-                next_step!(resumed; dt=0.05)
+            # A log holds no linearisation or held twist moments, so only a solve from the
+            # logged circulation takes the run on as it was.
+            if lin_vsm
+                for _ in 1:10
+                    next_step!(uninterrupted; dt=0.05)
+                    next_step!(resumed; dt=0.05)
+                end
+                # The resumed integrator restarts its step history: ~1e-4 m in 10 steps.
+                @test maximum(abs, positions(resumed) .- positions(uninterrupted)) < 1e-3
+                @test resumed.sysstate.gamma_distribution ≈
+                      uninterrupted.sysstate.gamma_distribution rtol=1e-4
             end
-            # The resumed integrator restarts its step history: ~1e-4 m in 10 steps.
-            @test maximum(abs, positions(resumed) .- positions(uninterrupted)) < 1e-3
-            @test resumed.sysstate.gamma_distribution ≈
-                  uninterrupted.sysstate.gamma_distribution rtol=1e-4
         end
     end
 end
