@@ -431,8 +431,10 @@ transform_base_point(transforms, body_idx) =
 Copy the state a `SysState` carries into the run `sam`: every column a run quantity is
 held in, at the slots and frames [`update_sys_state!`](@ref) logs them, and the wings'
 circulation, e.g. to plot one snapshot of a `SysLog` with the Makie extension or to
-resume from it. A column the log lacks reads zero, its spring forces `NaN`.
-The ground wind stays that of the settings: the log's `v_wind_gnd` is not read.
+resume from it. A column the log lacks reads zero, its spring forces `NaN`. Fields
+`SysState` cannot supply (winch forces, a rigid VSM wing's linearisation and held twist
+moments) are left as they are. The ground wind stays that of the settings: the log's
+`v_wind_gnd` is not read.
 
 `sam` must have been created with the same model configuration as the simulation that
 produced the log; its point count must match the parametric type `P` of `SysState{P}`.

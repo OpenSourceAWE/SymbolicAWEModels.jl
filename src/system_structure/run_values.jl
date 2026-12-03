@@ -650,11 +650,11 @@ wing_origin(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).ori
 `WingFrame`, `nothing` for none."""
 wing_frame(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).frame
 
-"""The stations of wing `wing_idx` of definition `sys`, from +y to -y."""
+"""The stations of wing `wing_idx` of definition `sys`, in row order."""
 station_indices(sys, wing_idx) =
     [s for (s, station) in enumerate(sys.spanwise_stations) if station.wing == wing_idx]
 
-"""The stations of wing `wing_idx` of `sam`, from +y to -y."""
+"""The stations of wing `wing_idx` of `sam`, in row order."""
 wing_station_idxs(sam, wing_idx) = sam.topology.wing_stations[wing_idx]
 
 """The origin of the body frame of wing `wing_idx` of `sam` in its initial pose [m]: its

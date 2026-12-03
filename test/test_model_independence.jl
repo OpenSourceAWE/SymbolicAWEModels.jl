@@ -95,6 +95,15 @@ using KiteUtils
         @test drum(sam_c) == (other_set.gear_ratio, other_set.drum_radius)
     end
 
+    @testset "a winch's dynamics are each model's own" begin
+        epsilon(sys) = sys.winches[:winch].model.dynamics.friction_epsilon
+        design_epsilon = epsilon(sys)
+        sam_a.definition.winches[:winch].model.dynamics.friction_epsilon = 1.5
+        @test epsilon(sam_a.definition) == 1.5
+        @test epsilon(sam_b.definition) == design_epsilon
+        @test epsilon(sys) == design_epsilon
+    end
+
     @testset "replaying a log into one model leaves the shared ground wind alone" begin
         wind_set = Settings("system.yaml")
         wind_set.use_wind_vec = true

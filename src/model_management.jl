@@ -474,7 +474,8 @@ start from the design geometry again, [`place!`](@ref) the structure first.
 - `outputs`: vector of output variables (used by linearization / control funcs).
 - `create_prob`, `create_lin_prob`, `create_control_func`: which artefacts to build.
 - `lin_vsm`: solve the VSM aerodynamics from the run's circulation after init; `false`
-  keeps the forces and linearisation the model's engines last worked out.
+  keeps the forces and linearisation the model's engines last worked out, which for a run
+  resumed by [`update_from_sysstate!`](@ref) is not the logged run's linearisation.
 - `remake_vsm`: rebuild the VSM wing/aero from settings (after editing
   `aero_geometry.yaml` etc.).
 - `reset_integrator`: discard the existing integrator and build a fresh one, so no
