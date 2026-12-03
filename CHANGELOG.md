@@ -21,6 +21,7 @@
 - `sim_reposition!` holds each winch with its own drum radius, gear ratio and friction; it used the settings' drum radius for every winch.
 - A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor and its settings; it read back default fields, and a `CascadedLengthWinch` not at all.
 - A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
+- BREAKING: `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log into one model leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 
 ### Changed
 
