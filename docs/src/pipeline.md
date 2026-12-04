@@ -116,20 +116,25 @@ sizes a `SysState` for the system and starts the run at the placed pose
 `mtkcompile` and builds the `ODEProblem` with its getters.
 
 [`init!`](@ref) writes one file, the bin
-`model_v<version>_jl<julia>_<name>_...[_kernel].bin` in `KiteUtils.get_data_path()`.
-Its name carries the package and Julia version, the system's name, its wing
-dynamics, aero modes and component counts. Inside it are the hashes of the settings
-and of the structure, which must match for the bin to load.
+`model_v<version>_jl<julia>_<name>_<key>.bin` in `KiteUtils.get_data_path()`.
+Its name carries the package and Julia version, the system's name and the model's
+key ([`model_key`](@ref)), and a bin loads only when the key it holds matches the
+run's. The key covers everything the model is compiled from: the definition and
+transforms, the aero modes with their engines, the air constants of the settings, the
+wind mode, the backend and the Jacobian options. Numbers the run hands a built model,
+its parameters and initial state, count by type and size only, so a model is reused
+across runs that differ in them. A bin is also refused when a callable parameter of
+the run, a polar or the wind profile, has another type than the one compiled in.
 
 | In the bin (`SerializedModel`) | Not in the bin, built again in each session |
 |--------------------------------|------------------------|
-| the settings and structure hashes | the definition and transforms (the model's copy) |
+| the model's key and the type of each callable it was compiled for | the definition and transforms (the model's copy) |
 | the symbolic system, its defaults, inputs and outputs | each wing's aero mode and VSM engine |
-| the `ODEProblem` and its generated getters, setters and parameter syncs | the `SysState` |
+| the `ODEProblem` and its generated getters, setters and the readers that take a run's values into it, never a run's values | the `SysState` |
 | the linearization problem and control functions, where built | the integrator, by [`reinit!`](@ref) |
 
 Delete the bin or call `init!(sam; remake=true)` to compile again. A model with a
-custom aero or winch component compiles on every `init!`, since the hash does not
+custom aero or winch component compiles on every `init!`, since the key does not
 cover its equations.
 
 ## One time step
@@ -198,7 +203,6 @@ for every new model with [`default_backend!`](@ref).
 |---|---|---|
 | right-hand side | one function for the whole system | one kernel per component type, run from a schedule |
 | Jacobian | finite differences, dense | analytic, sparse, solved with KLU |
-| bin name | no tag | `_kernel` |
 | features | all | some; a missing one throws [`BackendUnsupportedError`](@ref) |
 | linearization, control functions | yes | no |
 
@@ -256,4 +260,4 @@ A changed value is set on the run. A changed structure needs a new definition, a
 - adding or removing points, segments, wings, bodies or tubes
 - connecting points differently
 - changing a wing's dynamics type
-- changing an aero mode, or any structural field it reports through `aero_hash_id`
+- changing an aero mode, or any of its fields that is not a run value

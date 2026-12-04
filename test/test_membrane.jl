@@ -14,7 +14,7 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: KernelBackend, MonolithBackend, update_run_state!, membrane_faces,
-    membrane_strain_energy, membrane_dissipation, membrane_corner_forces
+    membrane_strain_energy, membrane_dissipation, membrane_corner_forces, model_key
 using SymbolicAWEModels.KiteGeometry: row_index
 using SymbolicAWEModels.ForwardDiff
 using SymbolicAWEModels.Symbolics
@@ -170,6 +170,18 @@ end
         @test run_value(monolith, :canopy_faces, face, :rest_lengths) ≈
               [norm(corners[2] - corners[1]), norm(corners[3] - corners[2]),
                norm(corners[1] - corners[3])]
+    end
+
+    @testset "its fabric is a run value, not part of the compiled model's key" begin
+        key(sam) = model_key(sam; sparse = false, analytic_jacobian = false)
+        fabric = sys.canopy_faces[first(membrane_faces(sys))].model
+        built_key = key(monolith)
+        fabric.youngs_modulus *= 2
+        @test key(monolith) == built_key
+        fabric.youngs_modulus /= 2
+        spring_net, _, _, _ = load_2plate_sys("2plate_kite")
+        @test key(SymbolicAWEModel(set, spring_net; transforms, vsm_set,
+                                   backend = MonolithBackend())) != built_key
     end
 
     @testset "its structure document reads back with its fabric" begin

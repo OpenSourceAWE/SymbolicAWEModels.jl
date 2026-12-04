@@ -321,5 +321,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
     s.full_sys = sys
     s.param_registry = param_registry
     s.initial_registry = initial_registry
+    s.callables = callable_types((entry.read for entry in param_registry.entries
+                                  if entry.kind === :callable), s)
     return set_values
 end
