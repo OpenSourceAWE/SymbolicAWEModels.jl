@@ -8,9 +8,9 @@ const LinType = @NamedTuple{A::Matrix{SimFloat}, B::Matrix{SimFloat},
     ScatterGroup{Fns, Views}
 
 One component group of an [`InplaceGetter`](@ref). `copyfns` is a tuple of
-`(state, view) -> _` closures, one per output array, each writing that array into the
-run state's columns; `views` is the matching tuple of zero-copy reshaped views into
-the getter's buffer.
+[`QuantityWriter`](@ref)s, one per output array, each writing that array into the run
+state's columns; `views` is the matching tuple of zero-copy reshaped views into the
+getter's buffer.
 """
 struct ScatterGroup{Fns, Views}
     copyfns::Fns
@@ -33,7 +33,7 @@ struct InplaceGetter{F, B, G}
     groups::G
 end
 
-"Apply each `(state, view)` copy closure of one group (tuple recursion)."
+"Apply each writer of one group to its view (tuple recursion)."
 @inline scatter_arrays(::Tuple{}, ::Tuple{}, state) = nothing
 @inline function scatter_arrays(copyfns::Tuple, views::Tuple, state)
     first(copyfns)(state, first(views))
@@ -373,39 +373,11 @@ end
 sysstate_counts(sam::SymbolicAWEModel) = sysstate_counts(sam.definition,
     length(sam.topology.slots.panel_corners), sum(n_vsm_panels, sam.aero; init=0))
 
-"""Copy the columns a run writes directly from its state `from` into the log frame `to`."""
-function copy_run_columns!(to::SysState, from::SysState)
-    copyto!(to.force_x, from.force_x)
-    copyto!(to.force_y, from.force_y)
-    copyto!(to.force_z, from.force_z)
-    copyto!(to.wind_x, from.wind_x)
-    copyto!(to.wind_y, from.wind_y)
-    copyto!(to.wind_z, from.wind_z)
-    copyto!(to.aero_force_x, from.aero_force_x)
-    copyto!(to.aero_force_y, from.aero_force_y)
-    copyto!(to.aero_force_z, from.aero_force_z)
-    copyto!(to.acc_x, from.acc_x)
-    copyto!(to.acc_y, from.acc_y)
-    copyto!(to.acc_z, from.acc_z)
-    copyto!(to.turn_acc_x, from.turn_acc_x)
-    copyto!(to.turn_acc_y, from.turn_acc_y)
-    copyto!(to.turn_acc_z, from.turn_acc_z)
-    copyto!(to.winch_acc, from.winch_acc)
-    copyto!(to.winch_friction, from.winch_friction)
-    copyto!(to.elevations, from.elevations)
-    copyto!(to.azimuths, from.azimuths)
-    copyto!(to.headings, from.headings)
-    copyto!(to.courses, from.courses)
-    copyto!(to.AoAs, from.AoAs)
-    copyto!(to.gamma_distribution, from.gamma_distribution)
-    return to
-end
-
 """
     update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
 
 Update a `SysState` from the model's integrator: converts units (e.g. radians to
-degrees) and computes derived values like AoA. Roll, pitch and yaw are
+degrees) and computes derived values like side slip. Roll, pitch and yaw are
 `KiteUtils.euler_KS(ss.orient)`. Each body's pose, a wing's among them, is logged at
 its body slot and frame.
 
@@ -415,89 +387,35 @@ its body slot and frame.
 - `zoom::SimFloat=1.0`: A scaling factor for the position coordinates.
 """
 function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
-    copy_run_columns!(ss, sam.sysstate)
+    copy_quantity_columns!(ss, sam.sysstate, 0.0)
+    copyto!(ss.gamma_distribution, sam.sysstate.gamma_distribution)
+    if zoom != 1
+        ss.X .*= zoom
+        ss.Y .*= zoom
+        ss.Z .*= zoom
+    end
     ss.time = isnothing(sam.integrator) ? 0.0 : sam.integrator.t
     sys = sam.definition
     value(collection, i, quantity) = run_value(sam, Val(collection), i, Val(quantity))
-    copyto!(ss.l_tether, sam.sysstate.l_tether)
-    for (i, winch) in enumerate(sys.winches)
-        isempty(winch.tethers) && continue
-        ss.v_reelout[i] = value(:winches, i, :vel)
+    for i in eachindex(sys.winches)
         ss.winch_force[i] = norm(value(:winches, i, :force))
-        ss.set_torque[i] = value(:winches, i, :set_value)
     end
-    copyto!(ss.twist_angles, sam.sysstate.twist_angles)
-    copyto!(ss.twist_vel, sam.sysstate.twist_vel)
     if length(sys.wings) > 0
         b = wing_body(sam, 1)
         ss.acc = norm(value(:bodies, b, :acc_w))
-        ss.orient .= value(:bodies, b, :Q_b_to_w)
         ss.turn_rates .= value(:wings, 1, :turn_rate)
-        ss.elevation = value(:wings, 1, :elevation)
-        ss.azimuth = value(:wings, 1, :azimuth)
-        ss.heading = value(:wings, 1, :heading)
-        ss.course = value(:wings, 1, :course)
         ss.v_app = norm(value(:bodies, b, :va_b))
         ss.v_wind_kite .= value(:bodies, b, :wind_vec)
-        if ss.v_app > 1e-6
-            ss.AoA = calc_aoa(sam.aero[1], sam, 1)
-            ss.side_slip = calc_side_slip(sam, 1)
-        else
-            ss.AoA = NaN
-            ss.side_slip = NaN
-        end
-        ss.aero_force_KA .= value(:wings, 1, :aero_force_b)
-        ss.aero_moment_KA .= value(:wings, 1, :aero_moment_b)
+        ss.side_slip = ss.v_app > 1e-6 ? calc_side_slip(sam, 1) : NaN
         ss.vel_kite .= value(:bodies, b, :vel_w)
     end
-    run = sam.sysstate
-    for i in eachindex(sys.points)
-        ss.X[i] = run.X[i] * zoom
-        ss.Y[i] = run.Y[i] * zoom
-        ss.Z[i] = run.Z[i] * zoom
-        ss.VX[i], ss.VY[i], ss.VZ[i] = run.VX[i], run.VY[i], run.VZ[i]
-        ss.drag_force_x[i] = run.drag_force_x[i]
-        ss.drag_force_y[i] = run.drag_force_y[i]
-        ss.drag_force_z[i] = run.drag_force_z[i]
-    end
-    copyto!(ss.spring_force, run.spring_force)
-
     corner_idx = length(sys.points)
     for (w, mode) in enumerate(sam.aero)
         corner_idx = write_aero_log_points!(mode, sam, w, ss, corner_idx, zoom)
     end
     write_flap_deflections!(ss, sam)
-
-    for b in eachindex(sys.bodies)
-        write_body_state!(ss, sam, b, zoom)
-    end
-    copyto!(ss.pulley_len, run.pulley_len)
-    copyto!(ss.pulley_vel, run.pulley_vel)
-
     ss.v_wind_gnd .= sam.set.wind_vec
     nothing
-end
-
-"""
-    write_body_state!(ss, sam, b, zoom)
-
-Log the pose and rates of body `b` of `sam` into `ss`: position and velocity in
-`X/Y/Z` and `VX/VY/VZ` at its position slot, orientation and turn rate in `orients` and
-`turn_rate_x/y/z` at its frame.
-"""
-function write_body_state!(ss, sam, b, zoom)
-    slot, frame = body_position_slot(sam, b), body_frame(sam, b)
-    pos_w = run_value(sam, Val(:bodies), b, Val(:pos_w))
-    ss.X[slot] = pos_w[1] * zoom
-    ss.Y[slot] = pos_w[2] * zoom
-    ss.Z[slot] = pos_w[3] * zoom
-    ss.VX[slot], ss.VY[slot], ss.VZ[slot] = run_value(sam, Val(:bodies), b, Val(:vel_w))
-    ss.orients[frame] .= run_value(sam, Val(:bodies), b, Val(:Q_b_to_w))
-    ω_b = run_value(sam, Val(:bodies), b, Val(:ω_b))
-    ss.turn_rate_x[frame] = ω_b[1]
-    ss.turn_rate_y[frame] = ω_b[2]
-    ss.turn_rate_z[frame] = ω_b[3]
-    return nothing
 end
 
 """

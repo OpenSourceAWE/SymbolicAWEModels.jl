@@ -21,6 +21,7 @@
 - `sim_reposition!` holds each winch with its own drum radius, gear ratio and friction; it used the settings' drum radius for every winch.
 - A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor and its settings; it read back default fields, and a `CascadedLengthWinch` not at all.
 - A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
+- `update_from_sysstate!` restores every `SysState` column a run quantity is held in, on every wing: point forces, drag and wind, body accelerations, `turn_acc` and the winches' acceleration and friction came back stale, and a run with several wings got none of its wing angles back. A column the log lacks reads zero.
 - A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord` or polars, the kernel variant a point's damping or a wing's `group_points_moment` picks, a point's wing edited after the model was made, the VSM engine rebuilt by `init!(sam; remake_vsm=true)`, or the `sparse` or `analytic_jacobian` option of a second `init!`.
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - Two models whose transforms start from different base points keep a cache file each; they overwrote each other's.
@@ -29,6 +30,7 @@
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
+- BREAKING: A `SysState` holds the first wing's `AoA`, `elevation`, `azimuth`, `heading`, `course`, `aero_force_KA` and `aero_moment_KA` as the run holds them, as for every other wing. Its `AoA` is the equations' angle of attack; it was `calc_aoa`'s value for the wing's aero mode, and `NaN` below 1e-6 m/s apparent wind.
 - Requires KiteGeometry 0.7.2.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
 - A cache file is named by the model's key, `model_v<version>_jl<julia>_<name>_<key>.bin`, and holds no value of the run that wrote it; existing cache files are not read and rebuild once.

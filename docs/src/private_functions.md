@@ -154,13 +154,11 @@ SymbolicAWEModels.generate_control_funcs
 SymbolicAWEModels.generate_lin_getters
 SymbolicAWEModels.generate_prob_getters
 SymbolicAWEModels.scatter_spec
+SymbolicAWEModels.QuantityWriter
 SymbolicAWEModels.build_inplace_getter
 SymbolicAWEModels.build_grouped_views
 SymbolicAWEModels.scatter_arrays
 SymbolicAWEModels.scatter_groups
-SymbolicAWEModels.xyz
-SymbolicAWEModels.write_columns!
-SymbolicAWEModels.write_column!
 SymbolicAWEModels.LinProbWithAttributes
 SymbolicAWEModels.ProbWithAttributes
 SymbolicAWEModels.ControlFuncWithAttributes
@@ -264,7 +262,6 @@ SymbolicAWEModels.resize_aero_state!
 SymbolicAWEModels.init_aero_state!
 SymbolicAWEModels.n_aero_log_points
 SymbolicAWEModels.write_aero_log_points!
-SymbolicAWEModels.write_body_state!
 SymbolicAWEModels.read_aero_log_points!
 SymbolicAWEModels.restore_aero_twist!
 SymbolicAWEModels.plot_wing_aero!
@@ -358,7 +355,6 @@ SymbolicAWEModels.panel_reynolds
 SymbolicAWEModels.solve_with_live_polars!
 SymbolicAWEModels.contour_winding
 SymbolicAWEModels.accumulate_point_offset!
-SymbolicAWEModels.restore_point_aero_forces!
 SymbolicAWEModels.point_aero_force_b
 SymbolicAWEModels.sync_aero_params!
 SymbolicAWEModels.sync_run_params!

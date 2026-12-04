@@ -46,16 +46,15 @@ struct PulleyReadout
 end
 
 """
-    WinchReadout(winch, vel, force, acc, friction, set_value, tether_lengths)
+    WinchReadout(winch, vel, acc, friction, set_value, tether_lengths)
 
 Where one winch's results live: `vel` and its per-tether lengths in the state
-vector, the force/acceleration/friction in the observable buffer, and the control
+vector, the acceleration and friction in the observable buffer, and the control
 setpoint in the parameter buffer.
 """
 struct WinchReadout
     winch::Int
     vel::Int
-    force::Int
     acc::Int
     friction::Int
     set_value::Int
@@ -319,7 +318,6 @@ function winch_readouts(model::KernelModel, sam)
         push!(readouts, WinchReadout(role.winch_idx,
             only(winch_state_slots(system, instance, :winch_vel,
                                    Symbol("motor₊vel"))),
-            only(buffer_slots(system, instance, :observables, :winch_force)),
             only(buffer_slots(system, instance, :observables, :winch_acc)),
             only(buffer_slots(system, instance, :observables, :winch_friction)),
             only(buffer_slots(system, instance, :params, :set_value)), lengths))
@@ -343,58 +341,57 @@ end
 function (getter::KernelStateGetter)(integrator, sam)
     scratch = refresh_outputs!(getter.rhs, integrator.u, integrator.p, integrator.t)
     output, observable, u = scratch.output, scratch.observable, integrator.u
-    columns = run_columns(sam)
+    points, bodies = Val(:points), Val(:bodies)
     for readout in getter.points
         i = readout.point
-        copy_slots!(xyz(columns, :X, :Y, :Z), i, output, readout.pos)
-        copy_slots!(xyz(columns, :VX, :VY, :VZ), i, output, readout.vel)
-        copy_slots!(xyz(columns, :drag_force_x, :drag_force_y, :drag_force_z), i,
-                    observable, readout.drag)
-        copy_slots!(xyz(columns, :wind_x, :wind_y, :wind_z), i, observable,
-                    readout.wind)
-        copy_slots!(xyz(columns, :force_x, :force_y, :force_z), i, observable,
-                    readout.force)
-        copy_slots!(xyz(columns, :aero_force_x, :aero_force_y, :aero_force_z), i,
-                    output, readout.aero)
+        copy_to_run!(sam, points, i, Val(:pos_w), output, readout.pos)
+        copy_to_run!(sam, points, i, Val(:vel_w), output, readout.vel)
+        copy_to_run!(sam, points, i, Val(:drag_force), observable, readout.drag)
+        copy_to_run!(sam, points, i, Val(:wind_vec), observable, readout.wind)
+        copy_to_run!(sam, points, i, Val(:force), observable, readout.force)
+        copy_to_run!(sam, points, i, Val(:aero_force), output, readout.aero)
     end
     for readout in getter.segments
-        columns.spring_force[readout.segment] = observable[readout.spring_force]
+        copy_to_run!(sam, Val(:segments), readout.segment, Val(:force), observable,
+                     readout.spring_force)
     end
     for readout in getter.pulleys
-        columns.pulley_len[readout.pulley] = u[readout.len]
-        columns.pulley_vel[readout.pulley] = u[readout.vel]
+        copy_to_run!(sam, Val(:pulleys), readout.pulley, Val(:len), u, readout.len)
+        copy_to_run!(sam, Val(:pulleys), readout.pulley, Val(:vel), u, readout.vel)
     end
     for readout in getter.winches
-        columns.v_reelout[readout.winch] = u[readout.vel]
-        columns.winch_acc[readout.winch] = observable[readout.acc]
-        columns.winch_friction[readout.winch] = observable[readout.friction]
-        columns.set_torque[readout.winch] = integrator.p.numeric[readout.set_value]
+        winch = readout.winch
+        copy_to_run!(sam, Val(:winches), winch, Val(:vel), u, readout.vel)
+        copy_to_run!(sam, Val(:winches), winch, Val(:acc), observable, readout.acc)
+        copy_to_run!(sam, Val(:winches), winch, Val(:friction), observable,
+                     readout.friction)
+        copy_to_run!(sam, Val(:winches), winch, Val(:set_value), integrator.p.numeric,
+                     readout.set_value)
         for (tether, slot) in readout.tether_lengths
-            columns.l_tether[tether] = u[slot]
+            copy_to_run!(sam, Val(:tethers), tether, Val(:len), u, slot)
         end
     end
     for readout in getter.bodies
-        slot = body_position_slot(sam, readout.body)
-        frame = body_frame(sam, readout.body)
-        copy_slots!(xyz(columns, :X, :Y, :Z), slot, output, readout.pos)
-        copy_slots!(xyz(columns, :VX, :VY, :VZ), slot, output, readout.vel)
-        copy_slots!(xyz(columns, :acc_x, :acc_y, :acc_z), slot, observable, readout.acc)
-        copy_slots!(xyz(columns, :Qw, :Qx, :Qy, :Qz), frame, observable,
-                    readout.orientation)
-        copy_slots!(xyz(columns, :turn_rate_x, :turn_rate_y, :turn_rate_z), frame,
-                    observable, readout.omega_b)
+        body = readout.body
+        copy_to_run!(sam, bodies, body, Val(:pos_w), output, readout.pos)
+        copy_to_run!(sam, bodies, body, Val(:vel_w), output, readout.vel)
+        copy_to_run!(sam, bodies, body, Val(:acc_w), observable, readout.acc)
+        copy_to_run!(sam, bodies, body, Val(:Q_b_to_w), observable, readout.orientation)
+        copy_to_run!(sam, bodies, body, Val(:ω_b), observable, readout.omega_b)
     end
     for readout in getter.twist
-        columns.twist_angles[readout.surface] = output[readout.angle]
-        columns.twist_vel[readout.surface] = output[readout.rate]
+        surface = readout.surface
+        copy_to_run!(sam, Val(:spanwise_stations), surface, Val(:twist), output,
+                     readout.angle)
+        copy_to_run!(sam, Val(:spanwise_stations), surface, Val(:twist_ω), output,
+                     readout.rate)
     end
     for readout in getter.aero
-        copy_slots!(xyz(columns, :aero_force_KA_x, :aero_force_KA_y, :aero_force_KA_z),
-                    readout.wing, observable, readout.force)
-        copy_slots!(xyz(columns, :aero_moment_KA_x, :aero_moment_KA_y,
-                        :aero_moment_KA_z), readout.wing, observable, readout.moment)
-        copy_slots!(xyz(columns, :wind_x, :wind_y, :wind_z),
-                    body_position_slot(sam, readout.body), observable, readout.wind)
+        wing = readout.wing
+        copy_to_run!(sam, Val(:wings), wing, Val(:aero_force_b), observable, readout.force)
+        copy_to_run!(sam, Val(:wings), wing, Val(:aero_moment_b), observable,
+                     readout.moment)
+        copy_to_run!(sam, bodies, readout.body, Val(:wind_vec), observable, readout.wind)
     end
     for readout in getter.kinematic
         wing_kinematics_from_points!(sam, readout.wing, readout.frame,
@@ -408,19 +405,6 @@ function (getter::KernelStateGetter)(integrator, sam)
             alpha_b[k] = observable[readout.alpha_b[k]]
         end
         write_wing_scalars!(sam, readout.wing; base_point = readout.base_point, alpha_b)
-    end
-    return nothing
-end
-
-"""
-    copy_slots!(columns, entry, buffer, slots)
-
-Copy `buffer[slots[k]]` into entry `entry` of `columns[k]`, one column of a run's
-`SysState` per component; nothing for no slots.
-"""
-@inline function copy_slots!(columns::Tuple, entry, buffer, slots)
-    @inbounds for k in eachindex(slots)
-        columns[k][entry] = buffer[slots[k]]
     end
     return nothing
 end
