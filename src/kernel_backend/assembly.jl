@@ -14,6 +14,8 @@ const PULLEY_POINT_OUTPUTS = [:pos, :vel, :pulley_len_out, :pulley_vel_out]
 const WINCH_INPUTS = [PARTICLE_INPUTS; :tension_in]
 const SEGMENT_INPUTS = [:src_pos, :src_vel, :dst_pos, :dst_vel]
 const SEGMENT_OUTPUTS = [:src_force, :dst_force, :half_mass, :half_drag]
+const MEMBRANE_INPUTS = [:p1_pos, :p1_vel, :p2_pos, :p2_vel, :p3_pos, :p3_vel]
+const MEMBRANE_OUTPUTS = [:p1_force, :p2_force, :p3_force]
 const BODY_INPUTS = [:force_in, :moment_in]
 const WING_FRAME_INPUTS = [:wing_frame, :wing_com, :wing_velocity, :wing_spin]
 const PARENTED_BODY_INPUTS = [BODY_INPUTS; WING_FRAME_INPUTS]
@@ -362,6 +364,10 @@ function assemble(sam; verbose = false)
     for k in eachindex(sys.segments)
         wire_segment!(builder, sys, k, segment_roles[k],
                       point_instances, segment_instances, wrench_instances)
+    end
+    for face in sam.topology.membranes
+        add_membrane!(builder, table, bindings, sam, face, point_instances,
+                      wrench_instances)
     end
     for body_idx in eachindex(sys.bodies)
         body_type(sam, body_idx) == KINEMATIC || continue
@@ -1244,6 +1250,30 @@ function wire_segment!(builder, sys, k, role, point_instances, segment_instances
             connect!(builder, segment, :dst_tension, winch_point, :tension_in)
     end
     return nothing
+end
+
+"""
+    add_membrane!(builder, table, bindings, sam, face, point_instances,
+                  wrench_instances) -> Int
+
+Add the instance for the membrane that is canopy face `face` and connect it to its three
+corners: their pose into its inputs, its force on each back into theirs.
+"""
+function add_membrane!(builder, table, bindings, sam, face, point_instances,
+                       wrench_instances)
+    entry = kernel!(builder, table, sam, :membrane, face,
+                    params -> MembraneTriangle(params, face; name = :membrane),
+                    MEMBRANE_INPUTS, MEMBRANE_OUTPUTS)
+    membrane = add_instance!(builder, entry.index)
+    push!(bindings, (membrane, entry, Dict(:canopy_faces => face)))
+    for (corner, point_idx) in enumerate(sam.definition.canopy_faces[face].points)
+        point = point_instances[point_idx]
+        connect!(builder, point, :pos, membrane, Symbol(:p, corner, :_pos))
+        connect!(builder, point, :vel, membrane, Symbol(:p, corner, :_vel))
+        connect!(builder, membrane, Symbol(:p, corner, :_force),
+                 load_target(point_instances, wrench_instances, point_idx), :force_in)
+    end
+    return membrane
 end
 
 """

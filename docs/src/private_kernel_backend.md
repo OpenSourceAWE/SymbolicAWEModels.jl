@@ -149,6 +149,7 @@ SymbolicAWEModels.point_variables
 SymbolicAWEModels.point_wind_eqs
 SymbolicAWEModels.Particle
 SymbolicAWEModels.Anchor
+SymbolicAWEModels.rope_mass
 SymbolicAWEModels.pulley_rope_mass
 SymbolicAWEModels.PulleyParticle
 SymbolicAWEModels.WinchAnchor
@@ -157,6 +158,9 @@ SymbolicAWEModels.segment_eqs
 SymbolicAWEModels.SpringSegment
 SymbolicAWEModels.PulleySegment
 SymbolicAWEModels.TetherSegment
+SymbolicAWEModels.membrane_variables
+SymbolicAWEModels.MembraneTriangle
+SymbolicAWEModels.add_membrane!
 SymbolicAWEModels.body_variables
 SymbolicAWEModels.remove_along
 SymbolicAWEModels.keep_along
@@ -291,6 +295,13 @@ SymbolicAWEModels.copy_slots!
 SymbolicAWEModels.KernelControlSetter
 SymbolicAWEModels.segment_load_terms
 SymbolicAWEModels.segment_nonlinear_force
+SymbolicAWEModels.MEMBRANE_STRAIN_FLOOR
+SymbolicAWEModels.membrane_rest_metric
+SymbolicAWEModels.membrane_rest_area
+SymbolicAWEModels.membrane_strain_energy
+SymbolicAWEModels.membrane_dissipation
+SymbolicAWEModels.membrane_corner_forces
+SymbolicAWEModels.membrane_eqs!
 SymbolicAWEModels.workload_fixture
 SymbolicAWEModels.workload_model
 SymbolicAWEModels.run_workload

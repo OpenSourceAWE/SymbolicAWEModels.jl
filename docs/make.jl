@@ -70,6 +70,7 @@ makedocs(;
         "Private API" => "private_functions.md",
         "Private API — definition" => "private_definition.md",
         "Private API — kernel backend" => "private_kernel_backend.md",
+        "Private API — equilibrium solver" => "private_equilibrium.md",
     ],
 )
 

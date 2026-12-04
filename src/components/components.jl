@@ -1016,16 +1016,23 @@ function Anchor(s, params, idx; name)
 end
 
 """
+    rope_mass(sum_len, density, diameter)
+
+The mass `sum_len · ρ · π (d/2)²` of a rope `sum_len` [m] long of `density` [kg/m³]
+and `diameter` [m].
+"""
+rope_mass(sum_len, density, diameter) = sum_len * density * π * (diameter / 2)^2
+
+"""
     pulley_rope_mass(params, pulley_idx, segment_idx)
 
-The rope mass `sum_len · ρ · π (d/2)²` driving a pulley's rope split, built in
-equation from the pulley's `sum_len` and one of its segments' material, so it
-follows the run live.
+The [`rope_mass`](@ref) driving a pulley's rope split, built in equation from the
+pulley's `sum_len` and one of its segments' material, so it follows the run live.
 """
 function pulley_rope_mass(params, pulley_idx, segment_idx)
     segment = params.segments[segment_idx]
-    return params.pulleys[pulley_idx].sum_len * segment.density *
-           π * (segment.diameter / 2)^2
+    return rope_mass(params.pulleys[pulley_idx].sum_len, segment.density,
+                     segment.diameter)
 end
 
 """

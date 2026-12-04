@@ -272,12 +272,23 @@ const TUBE_QUANTITIES = (
     R_rel0 = Derived((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :R_rel0)),
 )
 
+"""The run's quantities of each canopy face, by name: its fabric where it is a
+membrane, `NaN` where it is not."""
+const CANOPY_FACE_QUANTITIES = (
+    youngs_modulus = Parameter((sam, i) -> membrane_column(sam, i, :youngs_modulus)),
+    poisson_ratio = Parameter((sam, i) -> membrane_column(sam, i, :poisson_ratio)),
+    thickness = Parameter((sam, i) -> membrane_column(sam, i, :thickness)),
+    damping = Parameter((sam, i) -> membrane_column(sam, i, :damping)),
+    slack_frac = Parameter((sam, i) -> membrane_column(sam, i, :slack_frac, 1e-4)),
+    rest_lengths = Parameter((sam, i) -> membrane_rest_lengths(sam, i)),
+)
+
 """The quantity tables of a run's collections, by collection."""
 const QUANTITIES = (points = POINT_QUANTITIES, spanwise_stations = STATION_QUANTITIES,
                     segments = SEGMENT_QUANTITIES, pulleys = PULLEY_QUANTITIES,
                     tethers = TETHER_QUANTITIES, winches = WINCH_QUANTITIES,
                     bodies = BODY_QUANTITIES, wings = WING_QUANTITIES,
-                    tubes = TUBE_QUANTITIES)
+                    tubes = TUBE_QUANTITIES, canopy_faces = CANOPY_FACE_QUANTITIES)
 
 """Whether `collection` names a collection of a run's items."""
 is_collection(collection) =
@@ -300,8 +311,8 @@ item_index(sam, collection, id::Symbol) =
 
 The value of `quantity` of item `id`, an index or a row name, of `collection` of the run
 `sam` (`:points`, `:spanwise_stations`, `:segments`, `:pulleys`, `:tethers`, `:winches`,
-`:bodies`, `:wings` or `:tubes`), as the tables [`POINT_QUANTITIES`](@ref) and its
-siblings define it. A wing's quantity that is not its own is its body's.
+`:bodies`, `:wings`, `:tubes` or `:canopy_faces`), as the tables
+[`POINT_QUANTITIES`](@ref) and its siblings define it. A wing's quantity that is not its own is its body's.
 """
 run_value(sam, collection::Symbol, id, quantity::Symbol) =
     run_value(sam, Val(collection), item_index(sam, collection, id), Val(quantity))
@@ -413,9 +424,10 @@ end
     run_topology(sys, n_corners)
 
 The lookups of the structure of definition `sys` a run reads its items by: each point's
-segments and wing, each segment's tether and pulley with its side of it, each wing's
-stations and body, each body's wing, and the slots of each group of `SysState`
-positions, `n_corners` of them for the wings' aero log points.
+segments, membranes and wing, each segment's tether and pulley with its side of it, each
+wing's stations and body, each body's wing, the canopy faces that are membranes, and the
+slots of each group of `SysState` positions, `n_corners` of them for the wings' aero log
+points.
 """
 function run_topology(sys, n_corners)
     body_wings = zeros(Int, length(sys.bodies))
@@ -423,7 +435,9 @@ function run_topology(sys, n_corners)
         body_wings[wing.body] = wing_idx
     end
     slots = position_slots(sys, n_corners)
-    return (; point_segments = point_segments(sys),
+    membranes = membrane_faces(sys)
+    return (; point_segments = point_segments(sys), membranes,
+            point_membranes = point_membranes(sys, membranes),
             point_wings = point_wings(sys, body_wings),
             segment_tethers = segment_tethers(sys),
             segment_pulleys = segment_pulleys(sys),
@@ -481,6 +495,29 @@ function segment_tethers(sys)
         tether_of[segment] = i
     end
     return tether_of
+end
+
+"""The indices of the canopy faces of `sys` that are membranes, refusing one that is not a
+triangle."""
+function membrane_faces(sys)
+    faces = [i for (i, face) in enumerate(sys.canopy_faces) if face.model isa MembraneModel]
+    for i in faces
+        corners = length(sys.canopy_faces[i].points)
+        corners == 3 || error("membrane $(sys.canopy_faces[i].name) has $corners " *
+                              "corners; it needs three")
+    end
+    return faces
+end
+
+"""The `(membrane, corner)` on each point of `sys`, `membrane` indexing `membranes`, the
+canopy faces that are membranes."""
+function point_membranes(sys, membranes)
+    on_point = [Tuple{Int, Int}[] for _ in sys.points]
+    for (k, face) in enumerate(membranes),
+            (corner, point_idx) in enumerate(sys.canopy_faces[face].points)
+        push!(on_point[point_idx], (k, corner))
+    end
+    return on_point
 end
 
 """The wing point `i` of `sam` belongs to, `nothing` for none."""
@@ -1192,4 +1229,24 @@ function set_state_vars!(sam, vars)
     foreach(i -> write_next!(:tethers, i, :len, 1), eachindex(sys.tethers))
     foreach(i -> write_next!(:winches, i, :vel, 1), eachindex(sys.winches))
     return sam
+end
+
+"""The `column` of the fabric of canopy face `i` of `sam`, `fallback` where it is
+`nothing`; `NaN` where the face is no membrane."""
+function membrane_column(sam, i, column, fallback=NaN)
+    model = sam.definition.canopy_faces[i].model
+    model isa MembraneModel || return NaN
+    return something(getproperty(model, column), fallback)
+end
+
+"""The rest lengths of the edges 1→2, 2→3 and 3→1 of canopy face `i` of `sam` [m]: their
+lengths in its built shape, `NaN` where the face is no membrane. Refuses a membrane with no
+area at rest."""
+function membrane_rest_lengths(sam, i)
+    face = sam.definition.canopy_faces[i]
+    face.model isa MembraneModel || return SVector(NaN, NaN, NaN)
+    corners = [sam.definition.points[point_idx].pos_ENU for point_idx in face.points]
+    lengths = SVector(ntuple(edge -> norm(corners[mod1(edge + 1, 3)] - corners[edge]), 3))
+    membrane_rest_area(lengths) > 0 || error("membrane $(face.name) has no area at rest")
+    return lengths
 end
