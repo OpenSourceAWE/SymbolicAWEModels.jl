@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "e9da63c87ef85f3aa31a9908eff9a9ff2e3876e4"
+project_hash = "313f44e2970c090f6d683ed2ede3d5899ed39791"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -1677,8 +1677,9 @@ version = "0.6.12"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "32ab58bf1f31477e2533e22da13efb5f1ad1977e"
-registries = "General"
+git-tree-sha1 = "ff321ff6f5770cd3296380969553f03c50033c55"
+repo-rev = "agent/SymbolicAWEModels.jl-489"
+repo-url = "https://github.com/OpenSourceAWE/KiteGeometry.jl"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
 version = "0.7.2"
 

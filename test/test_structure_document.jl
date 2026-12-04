@@ -55,28 +55,27 @@ function bodies_and_tubes(set)
     points = Point[
         Point(; name=:tip_anchor, pos_ENU=[1.0, 0.0, 0.0], body=:tip),
         Point(; name=:hub_anchor, pos_ENU=[2.0, 0.0, 0.0], body=:hub)]
-    materials = KiteGeometry.MaterialTable()
     segments = Segment[
-        KiteGeometry.line_segment(:link, (:tip_anchor, :hub_anchor), set, materials;
+        KiteGeometry.line_segment(:link, (:tip_anchor, :hub_anchor), set;
             rest_length=1.0, diameter=0.004, unit_stiffness=1000.0, density=724.0,
             model=SegmentSpring(; unit_damping=10.0, compression_frac=0.1,
                                 compression_damping_frac=1.0))]
-    push!(materials.rows, Material(; name=:breukels2011, law="breukels2011",
-        parameters=KiteGeometry.tube_law_parameters(:breukels2011)))
+    breukels = Material(; name=:breukels2011, law="breukels2011",
+        parameters=KiteGeometry.tube_law_parameters(:breukels2011))
     # A tube's anchors are from each body's frame origin.
     tubes = Tube[
         Tube(; name=:beam, bodies=(:root, :tip), diameter=0.12, pressure=3.0e4,
-             material=:breukels2011,
+             material=breukels,
              model=TimoshenkoTubeModel(; EA=1.0e4, GA=1500.0, GJ=50.0, EIy=100.0,
                                        EIz=100.0, shear_coeff=0.8333, damping=0.05)),
         Tube(; name=:spring, bodies=(:tip, :hub), diameter=0.1, pressure=3.0e4,
-             material=:breukels2011,
+             material=breukels,
              model=ElasticTubeModel(; stiffness_axial=1.2e5, stiffness_shear=4.0e4,
                                     stiffness_torsion=900.0, stiffness_bending=1500.0,
                                     damping=0.002, anchor_a=[0.1, 0.0, 0.0],
                                     anchor_b=[-0.1, 0.0, 0.0]))]
     return system_definition("structure_document_bodies", set; points, segments,
-        materials, bodies, tubes)
+        bodies, tubes)
 end
 
 """
@@ -89,14 +88,13 @@ function pretensioned_tether(set; winches=Winch[])
     points = Point[Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                    Point(; name=:top, pos_ENU=[0.0, 0.0, 10.0], extra_mass=1.0)]
     segments = Segment[]
-    materials = KiteGeometry.MaterialTable()
     tethers = Tether[KiteGeometry.expand_tether!(points, segments,
-        fill(nothing, length(points)), :line, :ground, :top, 2, set, materials;
+        fill(nothing, length(points)), :line, :ground, :top, 2, set;
         init=(; init_stretched_length=10.0, init_stretch_frac=0.99),
         model=KiteGeometry.NoModel(),
         segment_model=SegmentSpring(; compression_frac=0.1, compression_damping_frac=1.0))]
     return system_definition("structure_document_tether", set; points, segments,
-                             materials, tethers, winches)
+                             tethers, winches)
 end
 
 """
@@ -436,15 +434,13 @@ end
     end
 
     @testset "a material holding a Julia callable is refused by both writers" begin
-        materials = KiteGeometry.MaterialTable()
         points = Point[Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                        Point(; name=:hang, pos_ENU=[0.0, 0.0, -1.0], extra_mass=1.0)]
-        segments = Segment[KiteGeometry.line_segment(:spring, (:ground, :hang), set,
-            materials; rest_length=1.0, diameter=0.001,
+        segments = Segment[KiteGeometry.line_segment(:spring, (:ground, :hang), set;
+            rest_length=1.0, diameter=0.001,
             unit_stiffness=strain -> 3000.0 * strain, density=0.0,
             model=SegmentSpring(; unit_damping=1.0))]
-        sys = system_definition("structure_document_callable", set; points, segments,
-                                materials)
+        sys = system_definition("structure_document_callable", set; points, segments)
         @test !(only(sys.materials).parameters["unit_stiffness"] isa Real)
         for writer in (to_yaml, to_json)
             refusal = @test_throws ArgumentError writer(sys)
