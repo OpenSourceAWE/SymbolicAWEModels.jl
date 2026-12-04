@@ -34,6 +34,7 @@ SymbolicAWEModels.build_vsm_solver
 SymbolicAWEModels.reinit!
 SymbolicAWEModels.reposition!
 SymbolicAWEModels.get_set_hash
+SymbolicAWEModels.component_types
 ```
 
 ## Physics and geometry helpers

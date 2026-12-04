@@ -770,13 +770,26 @@ function get_set_hash(set::Settings;
 end
 
 """
+    component_types(sam) -> String
+
+The fully qualified concrete types of the run `sam`'s wing aero modes and winch dynamics,
+printed as one string.
+"""
+function component_types(sam)
+    types = [[typeof(mode) for mode in sam.aero];
+             [typeof(winch.model.dynamics) for winch in sam.definition.winches]]
+    # `:module => Core` qualifies every name, whatever `Main` imports.
+    return sprint(show, types; context = :module => Core)
+end
+
+"""
     structure_hash(sam)
 
 SHA1 hash of the topology of the run `sam`, to check a cached compiled model: the
 connectivity and types of its points (with a `BODY_STATIC` point's beam joint), segments,
-stations, pulleys, tethers, winches, bodies and tubes, each wing's dynamics type, aero mode
-and transform base point, the base point each body damps against
-([`damping_base`](@ref)), and [`PerPointWind`](@ref); no mass, length or stiffness value.
+stations, pulleys, tethers, winches, bodies and tubes, each wing's dynamics type and
+transform base point, the base point each body damps against ([`damping_base`](@ref)),
+[`component_types`](@ref) and [`PerPointWind`](@ref); no mass, length or stiffness value.
 """
 function structure_hash(sam)
     sys = sam.definition
@@ -810,21 +823,18 @@ function structure_hash(sam)
     end
     for (w, mode) in enumerate(sam.aero)
         b = wing_body(sam, w)
-        # Polar format sets the panel interpolant dimensionality baked into the bin.
-        polar_format = mode isa AbstractVSMAero && !isempty(mode.vsm_aero.panels) ?
-            mode.vsm_aero.panels[1].aero_model : nothing
         # flow_curvature adds a moment term and the lag adds states, so both are
         # structure; their constants are parameters, as is the apparent mass.
         frame = wing_frame(sam, w)
         frame_refs = isnothing(frame) ? nothing :
             (frame.origin, frame.z_ref_points, frame.y_ref_points)
         push!(data_parts, ("wing", w, b, wing_station_idxs(sam, w),
-                           Int(body_dynamics_type(sam, b)), nameof(typeof(mode)),
-                           aero_hash_id(mode), polar_format,
+                           Int(body_dynamics_type(sam, b)), aero_hash_id(mode),
                            flow_curvature_enabled(mode), wagner_enabled(mode),
                            frame_refs, wing_origin(sam, w),
                            transform_base_point(sam.transforms, b)))
     end
+    push!(data_parts, ("component_types", component_types(sam)))
     per_point_wind(sam) && push!(data_parts, ("wind_mode", :per_point))
     for (idx, body) in enumerate(sys.bodies)
         push!(data_parts, ("rigid_body", idx, Int(body_type(sam, idx)),
