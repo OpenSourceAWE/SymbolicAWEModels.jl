@@ -16,7 +16,6 @@ end
 AeroDirect() = AeroSpec{AeroDirect}()
 
 is_builtin_aero(::AeroDirect) = true
-aero_mode_tag(::Type{<:AeroDirect}) = "dir"
 
 """
     aero_component(::AeroDirect, ::ParticleDynamics, sam, wing_idx; name, params)
