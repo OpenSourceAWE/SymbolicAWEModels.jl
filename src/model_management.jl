@@ -302,9 +302,8 @@ variables `inputs` and `outputs`. Returns a `NamedTuple` of the functions (`f_oo
 `psym`, `io_sys`).
 """
 function generate_control_funcs(model, inputs, outputs)
-    (f_ip, f_oop), dvs, psym, io_sys = @suppress_err ModelingToolkit.generate_control_function(
-        model, inputs; simplify=false
-    )
+    (f_ip, f_oop), dvs, psym, io_sys = @suppress_err(
+        ModelingToolkit.generate_control_function(model, inputs; simplify=false))
     num_inputs, num_states, num_outputs = length(inputs), length(dvs), length(outputs)
     (h_oop, h_ip) = ModelingToolkit.build_explicit_observed_function(
         io_sys, outputs; inputs, return_inplace=true
@@ -326,60 +325,65 @@ function in_memory(serialized_model::SerializedModel)
 end
 
 """
-    load_serialized_model!(sam, model_path; remake=false, reload=false)
+    load_serialized_model!(sam, model_path, key; remake=false, reload=false, prn=true)
+        -> Bool
 
-Load the model serialized at `model_path` into `sam.serialized_model` if its settings and
-structure hashes match those of `sam`; returns `true` if a valid model is loaded, else
-`false`. `remake` rejects the file and triggers a rebuild, `reload` reads it even with a
-model in memory, and `prn` reports whether it was kept in memory, read back or rejected.
+Give `sam` the model compiled for `key` ([`model_key`](@ref)): the one it holds, else the
+one serialized at `model_path`. Returns `false`, leaving an empty model under `key`, where
+neither was compiled for `key` or for the types of the run's callable parameters
+([`callables_fit`](@ref)). `remake` takes neither, `reload` reads the file over the
+model held, and `prn` reports which model it took.
 """
-function load_serialized_model!(sam, model_path; remake=false, reload=false,
+function load_serialized_model!(sam, model_path, key; remake=false, reload=false,
                                 prn=true)
-    set_hash = get_set_hash(sam.set)
-    structure_hash = SymbolicAWEModels.structure_hash(sam)
-
-    if ispath(model_path) && !remake
-        if set_hash != sam.serialized_model.set_hash ||
-                structure_hash != sam.serialized_model.structure_hash
-            prn && @info "The settings or the structure changed since this model " *
-                         "was built; rebuilding."
-            sam.serialized_model = SerializedModel(; set_hash, structure_hash)
-            return false
-        end
-        if in_memory(sam.serialized_model) && !reload
-            prn && @info "Model already in memory; not reading the bin."
-            return true
-        end
+    held = sam.serialized_model
+    if !remake && !reload && in_memory(held) && held.key == key && callables_fit(held, sam)
+        prn && @info "Model already in memory; not reading the bin."
+        return true
+    end
+    if !remake && ispath(model_path)
         try
             read_time = @elapsed serialized_model = deserialize(model_path)
-            if set_hash == serialized_model.set_hash &&
-                    structure_hash == serialized_model.structure_hash
+            if serialized_model.key == key && callables_fit(serialized_model, sam)
                 size = @sprintf("%.2f s, %.1f MB", read_time,
                                 filesize(model_path) / 2^20)
                 prn && @info "Read the model back ($size) from: \n\t$model_path"
                 sam.serialized_model = serialized_model
                 return true
             end
-            prn && @info "The bin was built for other settings or another " *
-                         "structure; rebuilding."
+            prn && @info "The bin was compiled from other inputs; rebuilding."
         catch exception
             backtrace = catch_backtrace()
             log_path = model_path * ".error.log"
             open(log_path, "w") do io
-                println(io,
-                    "Deserialization failed at ",
-                    time())
+                println(io, "Deserialization failed at ", time())
                 println(io, "Path: $model_path")
                 showerror(io, exception, backtrace)
             end
-            @warn "Failure to deserialize " *
-                "$model_path: $(typeof(exception)). " *
+            @warn "Failure to deserialize $model_path: $(typeof(exception)). " *
                 "Details in $log_path"
         end
     end
-    sam.serialized_model = SerializedModel(; set_hash, structure_hash)
+    sam.serialized_model = SerializedModel(; key)
     return false
 end
+
+"""
+    callables_fit(serialized_model, sam) -> Bool
+
+Whether the run `sam` gives each callable parameter of `serialized_model` a value of the
+type it was compiled for.
+"""
+callables_fit(serialized_model::SerializedModel, sam) =
+    all(typeof(reader(sam)) === type for (reader, type) in serialized_model.callables)
+
+"""
+    callable_types(readers, sam) -> Vector{Pair}
+
+Each of the callable parameter `readers` with the type of the value it reads from `sam`.
+"""
+callable_types(readers, sam) = Pair{Any, Any}[reader => typeof(reader(sam))
+                                              for reader in readers]
 
 """
     maybe_create_prob!(sam; create_prob=true, sparse=false,
@@ -547,7 +551,8 @@ start from the design geometry again, [`place!`](@ref) the structure first.
 - `outputs`: vector of output variables (used by linearization / control funcs).
 - `create_prob`, `create_lin_prob`, `create_control_func`: which artefacts to build.
 - `lin_vsm`: solve the VSM aerodynamics from the run's circulation after init; `false`
-  keeps the forces and linearisation the model's engines last worked out.
+  keeps the forces and linearisation the model's engines last worked out, which for a run
+  resumed by [`update_from_sysstate!`](@ref) is not the logged run's linearisation.
 - `remake_vsm`: rebuild the VSM wing/aero from settings (after editing
   `aero_geometry.yaml` etc.).
 - `reset_integrator`: discard the existing integrator and build a fresh one, so no
@@ -558,13 +563,12 @@ start from the design geometry again, [`place!`](@ref) the structure first.
   finite-difference Jacobian is coloured and its factorization sparse. The
   [`MonolithBackend`](@ref) takes MTK's structural pattern, the
   [`KernelBackend`](@ref) derives its own from the wiring
-  ([`state_sparsity`](@ref)). Part of the serialized model's name, so sparse and
-  dense builds are cached separately. `nothing` takes the backend's
+  ([`state_sparsity`](@ref)). Part of the model's key, so sparse and dense
+  builds are cached separately. `nothing` takes the backend's
   [`default_sparse`](@ref).
 - `analytic_jacobian=nothing`: give the solver a Jacobian instead of letting it
   differentiate the right-hand side numerically. `nothing` takes the backend's
-  [`default_analytic_jacobian`](@ref). Part of the serialized model's name, as
-  `sparse` is.
+  [`default_analytic_jacobian`](@ref). Part of the model's key, as `sparse` is.
 """
 function init!(sam::SymbolicAWEModel;
     solver=nothing, autodiff=default_autodiff(sam.backend), adaptive=true, prn=true,
@@ -599,15 +603,18 @@ function init!(sam::SymbolicAWEModel;
                 solver = QNDF(; autodiff, linsolve)
             else
                 if sam.set.solver != "FBDF"
-                    @warn "Unavailable solver for SymbolicAWEModel: $(sam.set.solver). Falling back to FBDF."
+                    @warn "Unavailable solver for SymbolicAWEModel: " *
+                        "$(sam.set.solver). Falling back to FBDF."
                 end
                 solver = FBDF(; autodiff, linsolve)
             end
         end
 
+        remake_vsm && remake_wing_aero!(sam)
+        sam.topology = run_topology(sam)
         if !(sam.backend isa MonolithBackend)
             integrator = init_backend!(sam.backend, sam, solver;
-                adaptive, prn, remake_vsm, reset_integrator, vsm_min_wind,
+                adaptive, prn, reset_integrator, vsm_min_wind,
                 lin_vsm, sparse, analytic_jacobian, remake, reload)
             prn && @info "$(sam.definition.metadata.name) model initialized " *
                 "($(nameof(typeof(sam.backend))))."
@@ -630,10 +637,11 @@ function init!(sam::SymbolicAWEModel;
             end
         end
 
-        model_name = get_model_name(sam; sparse, analytic_jacobian)
+        key = model_key(sam; sparse, analytic_jacobian)
+        model_name = get_model_name(sam, key)
         model_path = joinpath(KiteUtils.get_data_path(), model_name)
         prn && @info "Model bin name: $model_name"
-        loaded = load_serialized_model!(sam, model_path; remake, reload, prn)
+        loaded = load_serialized_model!(sam, model_path, key; remake, reload, prn)
         changed = false
         if !loaded
             sam.inputs = create_sys!(sam; prn)
@@ -663,7 +671,6 @@ function init!(sam::SymbolicAWEModel;
             serialize(model_path, sam.serialized_model)
         end
 
-        remake_vsm && remake_wing_aero!(sam)
         init_wind!(sam)
         # reinit!(sam, prob) syncs the run's initial state onto the problem; no rebuild.
         if create_prob && !isnothing(sam.prob)
@@ -747,96 +754,4 @@ function reinit!(
     end
     validate_run(sam)
     return integrator, true
-end
-
-"""
-    get_set_hash(set::Settings; fields)
-
-SHA1 hash of the `fields` of `set` that shape the compiled equations, by default
-`:segments`, `:model`, `:foil_file` and `:winch_model`, to check a cached
-compiled model. Numeric settings and initial conditions (`:g_earth`, `:wind_vec`,
-`:cd_tether`, `:v_wind`, `:profile_law`, `:elevation`) are read at runtime and not hashed.
-"""
-function get_set_hash(set::Settings;
-        fields=[:segments, :model, :foil_file, :winch_model]
-    )
-    hash_acc = zeros(UInt8, 1)
-    for field in fields
-        value = getfield(set, field)
-        hash_acc = sha1(string((value, hash_acc)))
-    end
-    return hash_acc
-end
-
-"""
-    structure_hash(sam)
-
-SHA1 hash of the topology of the run `sam`, to check a cached compiled model: the
-connectivity and types of its points (with a `BODY_STATIC` point's beam joint), segments,
-stations, pulleys, tethers, winches, bodies and tubes, each wing's dynamics type, aero mode
-and transform base point, the base point each body damps against
-([`damping_base`](@ref)), and [`PerPointWind`](@ref); no mass, length or stiffness value.
-"""
-function structure_hash(sam)
-    sys = sam.definition
-    data_parts = []
-    for (idx, point) in enumerate(sys.points)
-        push!(data_parts, ("point", idx, something(point_wing(sam, idx), 0),
-                           something(point.body, 0), something(point.tube, 0),
-                           Int(point_type(point))))
-    end
-    for (idx, segment) in enumerate(sys.segments)
-        # Stiffness type selects the spring law (scalar k·Δ vs callable F(ε)).
-        stiffness = run_value(sam, :segments, idx, :unit_stiffness)
-        stiff_type = stiffness isa Real ? "float" : string(typeof(stiffness))
-        push!(data_parts, ("segment", idx, segment.points, stiff_type))
-    end
-    for (idx, station) in enumerate(sys.spanwise_stations)
-        push!(data_parts, ("station", idx, station.points,
-                           Int(station_type(station)),
-                           something(station.flap_bodies, Int[]),
-                           something(station.flap_points, Int[])))
-    end
-    for (idx, pulley) in enumerate(sys.pulleys)
-        push!(data_parts, ("pulley", idx, pulley.segments,
-                           Int(pulley_type(pulley))))
-    end
-    for (idx, tether) in enumerate(sys.tethers)
-        push!(data_parts, ("tether", idx, tether.segments))
-    end
-    for (idx, winch) in enumerate(sys.winches)
-        push!(data_parts, ("winch", idx, winch.tethers))
-    end
-    for (w, mode) in enumerate(sam.aero)
-        b = wing_body(sam, w)
-        # Polar format sets the panel interpolant dimensionality baked into the bin.
-        polar_format = mode isa AbstractVSMAero && !isempty(mode.vsm_aero.panels) ?
-            mode.vsm_aero.panels[1].aero_model : nothing
-        # flow_curvature adds a moment term and the lag adds states, so both are
-        # structure; their constants are parameters, as is the apparent mass.
-        frame = wing_frame(sam, w)
-        frame_refs = isnothing(frame) ? nothing :
-            (frame.origin, frame.z_ref_points, frame.y_ref_points)
-        push!(data_parts, ("wing", w, b, wing_station_idxs(sam, w),
-                           Int(body_dynamics_type(sam, b)), nameof(typeof(mode)),
-                           aero_hash_id(mode), polar_format,
-                           flow_curvature_enabled(mode), wagner_enabled(mode),
-                           frame_refs, wing_origin(sam, w),
-                           transform_base_point(sam.transforms, b)))
-    end
-    per_point_wind(sam) && push!(data_parts, ("wind_mode", :per_point))
-    for (idx, body) in enumerate(sys.bodies)
-        push!(data_parts, ("rigid_body", idx, Int(body_type(sam, idx)),
-                           something(body.wing, 0), damping_base(sam, idx)))
-    end
-    for (idx, tube) in enumerate(sys.tubes)
-        columns = tube_columns(tube)
-        # Rigidity type selects the generated law (scalar vs callable of strain).
-        rigidity_types = [value isa Real ? "float" : string(typeof(value))
-                          for value in (run_value(sam, :tubes, idx, field)
-                                        for field in rigidity_fields(columns))]
-        push!(data_parts, ("tube", idx, tube.bodies[1], tube.bodies[2],
-                           nameof(typeof(columns)), rigidity_types...))
-    end
-    return sha1(string(data_parts))
 end

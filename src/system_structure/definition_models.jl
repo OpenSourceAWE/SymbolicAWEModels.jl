@@ -128,13 +128,21 @@ $(TYPEDFIELDS)
     "Centre of the wing's own mass in the authoring frame [m]."
     com::Union{Nothing, Vector{Float64}} = nothing
     "Inertia per unit mass [m²], `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of
-    the 3×3 matrix."
+    the 3×3 matrix; a 3×3 matrix is held as its rows."
     unit_inertia::Union{Nothing, AbstractVector} = nothing
     "Drag correction of a flat-plate wing."
     drag_corr::Union{Nothing, Float64} = nothing
     "Whether the points of the wing's stations add their moment to it."
     group_points_moment::Union{Nothing, Bool} = nothing
+    function WingModel(columns...)
+        i = Base.fieldindex(WingModel, :unit_inertia)
+        return new(Base.setindex(columns, matrix_rows(columns[i]), i)...)
+    end
 end
+
+"""The rows of matrix `value`, any other value as it is."""
+matrix_rows(value) = value
+matrix_rows(matrix::AbstractMatrix) = [collect(row) for row in eachrow(matrix)]
 
 """
     PulleyModel
@@ -208,6 +216,13 @@ function WinchModel(init_vel::Union{Nothing, Float64}, brake::Union{Nothing, Flo
     return WinchModel(init_vel, brake, speed_controlled, friction_epsilon, coulomb_friction,
                       viscous_coefficient, inertia_total,
                       winch_dynamics(dynamics, friction_epsilon))
+end
+
+"""A copy of `model` whose dynamics are its own."""
+function Base.copy(model::WinchModel)
+    copied = invoke(copy, Tuple{KiteGeometry.AbstractModel}, model)
+    setfield!(copied, :dynamics, copy(getfield(model, :dynamics)))
+    return copied
 end
 
 KiteGeometry.model_columns(::Type{<:WinchModel}) =
@@ -361,5 +376,6 @@ function register_definition_models()
                     default=true)
     register_model!(:tubes, "elastic", ElasticTubeModel,
                     ("N/m", "N/m", "N*m/rad", "N*m/rad", "s", "m", "m"))
+    foreach(register_winch_dynamics!, (TorqueWinch, CascadedLengthWinch))
     return nothing
 end
