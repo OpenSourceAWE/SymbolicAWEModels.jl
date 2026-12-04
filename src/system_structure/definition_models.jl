@@ -10,7 +10,8 @@ only it reads, each `nothing` where the row leaves it unset.
 $(TYPEDFIELDS)
 """
 @kwdef mutable struct PointModel <: KiteGeometry.AbstractModel
-    "Damping per unit mass on the body axes [1/s], one value or one per axis."
+    "Damping per unit mass on the body axes against its wing's frame [1/s], one value or
+    one per axis."
     body_frame_damping::Union{Nothing, Float64, Vector{Float64}} = nothing
     "Damping per unit mass on the world axes [1/s], one value or one per axis."
     world_frame_damping::Union{Nothing, Float64, Vector{Float64}} = nothing
