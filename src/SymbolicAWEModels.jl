@@ -240,6 +240,7 @@ include("kernel_backend/assembly.jl")
 include("kernel_backend/state.jl")
 include("kernel_backend/jacobian.jl")
 include("kernel_backend/backend.jl")
+include("model_key.jl")
 include("simulate.jl")
 
 """
