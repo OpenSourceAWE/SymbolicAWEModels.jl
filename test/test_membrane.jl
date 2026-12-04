@@ -174,7 +174,7 @@ end
 
     @testset "its fabric is a run value, not part of the compiled model's key" begin
         key(sam) = model_key(sam; sparse = false, analytic_jacobian = false)
-        fabric = sys.canopy_faces[first(membrane_faces(sys))].model
+        fabric = monolith.definition.canopy_faces[first(membrane_faces(sys))].model
         built_key = key(monolith)
         fabric.youngs_modulus *= 2
         @test key(monolith) == built_key
