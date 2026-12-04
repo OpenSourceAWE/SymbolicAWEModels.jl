@@ -24,8 +24,9 @@ using SymbolicAWEModels: KernelBackend, MonolithBackend, sync_initial!, body_int
                          small_earth_frame, frame_velocity, damping_base,
                          damping_base_position, parameter_access, wing_body,
                          damping_wing, point_wing, PointModel, SegmentSpring, KVec3,
-                         KiteGeometry,
-                         system_definition, VortexStepMethod
+                         KiteGeometry, system_definition, flight_frame,
+                         InputRegistry, InputView, SourceRead, input_unknowns,
+                         VortexStepMethod
 using KiteUtils
 
 """Rotation by `angle` [rad] about unit `axis`."""
@@ -170,6 +171,25 @@ end
               -coefficients .* extra
         @test rates(flying .+ kite_axes * extra, orientation_p' * frame.spin).d_com_vel ≈
               -kite_axes * (coefficients .* extra)
+    end
+
+    @testset "a component reads the frame it damps against from its sources by name" begin
+        registry = InputRegistry((; wing = SymbolicAWEModels.body_variables()))
+        inputs = InputView(registry)
+        @test isnothing(inputs.base)
+        frame = flight_frame(inputs.wing, inputs.base)
+        @test isequal(frame.pos, collect(inputs.wing.com))
+        @test registry.reads == [SourceRead(:wing, :com, :wing_com),
+                                 SourceRead(:wing, :com_velocity, :wing_com_velocity),
+                                 SourceRead(:wing, :frame, :wing_frame),
+                                 SourceRead(:wing, :omega_w, :wing_omega_w)]
+        @test length(input_unknowns(inputs)) == 4
+        @test_throws Exception inputs.wing.tension
+        @test length(registry.reads) == 4
+        wing = (; frame = vec(kite_axes), com = kite, com_velocity = kite_vel,
+                omega_w = kite_spin)
+        @test flight_frame(wing, (; pos = base)) ==
+              small_earth_frame(base, kite, kite_vel, kite_axes[:, 2], kite_spin)
     end
 
     @testset "a free point damps in the frame of the one wing its chain hangs from" begin
