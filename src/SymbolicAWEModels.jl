@@ -103,7 +103,7 @@ export WindMode, ProfileWind, PerPointWind, per_point_wind
 export sim!, sim_reposition!
 
 # --- Low-Level Simulation Functions ---
-export find_steady_state!
+export find_steady_state!, find_equilibrium!
 export linearize!
 export set_world_frame_damping
 export set_body_frame_damping
@@ -242,6 +242,7 @@ include("kernel_backend/jacobian.jl")
 include("kernel_backend/backend.jl")
 include("model_key.jl")
 include("simulate.jl")
+include("equilibrium.jl")
 
 """
     copy_examples()

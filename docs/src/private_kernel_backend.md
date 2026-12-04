@@ -149,6 +149,7 @@ SymbolicAWEModels.point_variables
 SymbolicAWEModels.point_wind_eqs
 SymbolicAWEModels.Particle
 SymbolicAWEModels.Anchor
+SymbolicAWEModels.rope_mass
 SymbolicAWEModels.pulley_rope_mass
 SymbolicAWEModels.PulleyParticle
 SymbolicAWEModels.WinchAnchor
