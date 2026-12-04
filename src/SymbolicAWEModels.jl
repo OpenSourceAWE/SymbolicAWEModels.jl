@@ -174,12 +174,13 @@ function plot_aoa end
 
 """
     plot_wing_aero!(ax, sam, wing_idx, mode::AbstractAeroModel;
-                    use_observables=false, geometry_obs=nothing)
+                    use_observables=false, geometry_obs=nothing, border_color=:black,
+                    border_linewidth=1.5, transparency=true)
 
 Render the aero geometry of wing `wing_idx` of the run `sam` into `ax`, dispatched on its
 aero `mode`: VSM modes plot their panels via VortexStepMethod's recipe, flat-plate
-modes draw their section quads in the same style (red mesh, black borders). The default
-draws nothing — add a method for a custom mode to render its own geometry. With
+modes draw their section quads in the same style (red mesh, `border_color` borders). The
+default draws nothing — add a method for a custom mode to render its own geometry. With
 `use_observables`, the plot re-reads the live run on every `geometry_obs` trigger (live
 plots and replay). Returns the plot object, or `nothing` when nothing was drawn. Defined
 in the Makie extension.

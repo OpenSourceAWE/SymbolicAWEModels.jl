@@ -10,6 +10,7 @@
 # 4. Replay single system
 # 5. Replay multiple systems
 # 6. The replay spring-force checkbox recolours the segments
+# 7. panel_border_color reaches the VSM and flat-plate panel borders
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -40,6 +41,7 @@ else
 using SymbolicAWEModels
 using SymbolicAWEModels: KVec3
 using KiteUtils
+import VortexStepMethod
 
 # ============================================================================
 # Minimal 3-point, 2-segment YAML (same pattern as test_segment.jl). Two
@@ -250,6 +252,39 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     end
 
     # No teardown: load_log mmaps the Arrow file, and Windows locks a mapped file.
+end
+
+"""
+    border_lines(sam, color; kwargs...) -> Int
+
+Number of line plots drawn in `color` when the run `sam` is plotted into a fresh `Axis3`.
+"""
+function border_lines(sam, color; kwargs...)
+    ax = GLMakie.Axis3(GLMakie.Figure()[1, 1])
+    GLMakie.plot!(ax, sam; plot_vsm=true, plot_airfoils=false, kwargs...)
+    return count(plot -> plot isa GLMakie.Lines && plot.color[] == GLMakie.to_color(color),
+                 ax.scene.plots)
+end
+
+@testset "panel_border_color colours the VSM and flat-plate panel borders" begin
+    data_path = get_data_path()
+    set_data_path(joinpath(dirname(@__DIR__), "data", "2plate_kite"))
+    vsm_set = Settings("system.yaml")
+    vsm_sys, vsm_transforms = load_authoring(
+        joinpath(get_data_path(), "rigid_structural_geometry.yaml");
+        name="2plate_kite", set=vsm_set)
+    vsm_run = SymbolicAWEModel(vsm_set, vsm_sys; transforms=vsm_transforms,
+        vsm_set=VortexStepMethod.VSMSettings(
+            joinpath(get_data_path(), "vsm_settings.yaml"); data_prefix=false))
+    n_panels = length(vsm_run.aero[1].vsm_aero.panels)
+    plate_set, plate_sys, plate_transforms = build_plate_kite(mktempdir())
+    plate_run = SymbolicAWEModel(plate_set, plate_sys; transforms=plate_transforms)
+
+    for (sam, n_borders) in ((vsm_run, n_panels), (plate_run, 1))
+        @test border_lines(sam, :gray; panel_border_color=:gray) == n_borders
+        @test border_lines(sam, :gray) == 0
+    end
+    set_data_path(data_path)
 end
 
 end # if GLMAKIE_AVAILABLE
