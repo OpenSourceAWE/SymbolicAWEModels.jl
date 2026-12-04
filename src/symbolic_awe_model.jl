@@ -326,9 +326,9 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
     specs = [wing_aero_spec(wing, aero) for wing in definition.wings]
     vsm_set = model_vsm_set(specs, set, vsm_set)
     modes = AbstractAeroModel[model_aero(spec, wing,
-                                         length(station_indices(definition, w)), set,
+                                         length(station_indices(definition, wing_idx)), set,
                                          vsm_set)
-                              for (w, (spec, wing)) in enumerate(zip(specs,
+                              for (wing_idx, (spec, wing)) in enumerate(zip(specs,
                                                                      definition.wings))]
     n_corners = n_aero_log_points(modes, definition)
     P, counts = sysstate_counts(definition, n_corners, sum(n_vsm_panels, modes; init=0))
@@ -339,7 +339,7 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
         topology = run_topology(definition, n_corners),
         serialized_model = SerializedModel(), kwargs...)
     start_lengths!(sam)
-    foreach(w -> setup_model_aero!(sam, w), eachindex(modes))
+    foreach(wing_idx -> setup_model_aero!(sam, wing_idx), eachindex(modes))
     start_run!(sam)
     check_tube_rigidities(sam)
     return sam
@@ -429,16 +429,16 @@ function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
     copyto!(ss.twist_angles, sam.sysstate.twist_angles)
     copyto!(ss.twist_vel, sam.sysstate.twist_vel)
     if length(sys.wings) > 0
-        b = wing_body(sam, 1)
-        ss.acc = norm(value(:bodies, b, :acc_w))
-        ss.orient .= value(:bodies, b, :Q_b_to_w)
+        body_idx = wing_body(sam, 1)
+        ss.acc = norm(value(:bodies, body_idx, :acc_w))
+        ss.orient .= value(:bodies, body_idx, :Q_b_to_w)
         ss.turn_rates .= value(:wings, 1, :turn_rate)
         ss.elevation = value(:wings, 1, :elevation)
         ss.azimuth = value(:wings, 1, :azimuth)
         ss.heading = value(:wings, 1, :heading)
         ss.course = value(:wings, 1, :course)
-        ss.v_app = norm(value(:bodies, b, :va_b))
-        ss.v_wind_kite .= value(:bodies, b, :wind_vec)
+        ss.v_app = norm(value(:bodies, body_idx, :va_b))
+        ss.v_wind_kite .= value(:bodies, body_idx, :wind_vec)
         if ss.v_app > 1e-6
             ss.AoA = calc_aoa(sam.aero[1], sam, 1)
             ss.side_slip = calc_side_slip(sam, 1)
@@ -448,7 +448,7 @@ function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
         end
         ss.aero_force_KA .= value(:wings, 1, :aero_force_b)
         ss.aero_moment_KA .= value(:wings, 1, :aero_moment_b)
-        ss.vel_kite .= value(:bodies, b, :vel_w)
+        ss.vel_kite .= value(:bodies, body_idx, :vel_w)
     end
     run = sam.sysstate
     for i in eachindex(sys.points)
@@ -463,13 +463,13 @@ function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
     copyto!(ss.spring_force, run.spring_force)
 
     corner_idx = length(sys.points)
-    for (w, mode) in enumerate(sam.aero)
-        corner_idx = write_aero_log_points!(mode, sam, w, ss, corner_idx, zoom)
+    for (wing_idx, mode) in enumerate(sam.aero)
+        corner_idx = write_aero_log_points!(mode, sam, wing_idx, ss, corner_idx, zoom)
     end
     write_flap_deflections!(ss, sam)
 
-    for b in eachindex(sys.bodies)
-        write_body_state!(ss, sam, b, zoom)
+    for body_idx in eachindex(sys.bodies)
+        write_body_state!(ss, sam, body_idx, zoom)
     end
     copyto!(ss.pulley_len, run.pulley_len)
     copyto!(ss.pulley_vel, run.pulley_vel)
@@ -479,21 +479,22 @@ function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
 end
 
 """
-    write_body_state!(ss, sam, b, zoom)
+    write_body_state!(ss, sam, body_idx, zoom)
 
-Log the pose and rates of body `b` of `sam` into `ss`: position and velocity in
+Log the pose and rates of body `body_idx` of `sam` into `ss`: position and velocity in
 `X/Y/Z` and `VX/VY/VZ` at its position slot, orientation and turn rate in `orients` and
 `turn_rate_x/y/z` at its frame.
 """
-function write_body_state!(ss, sam, b, zoom)
-    slot, frame = body_position_slot(sam, b), body_frame(sam, b)
-    pos_w = run_value(sam, Val(:bodies), b, Val(:pos_w))
+function write_body_state!(ss, sam, body_idx, zoom)
+    slot, frame = body_position_slot(sam, body_idx), body_frame(sam, body_idx)
+    pos_w = run_value(sam, Val(:bodies), body_idx, Val(:pos_w))
     ss.X[slot] = pos_w[1] * zoom
     ss.Y[slot] = pos_w[2] * zoom
     ss.Z[slot] = pos_w[3] * zoom
-    ss.VX[slot], ss.VY[slot], ss.VZ[slot] = run_value(sam, Val(:bodies), b, Val(:vel_w))
-    ss.orients[frame] .= run_value(sam, Val(:bodies), b, Val(:Q_b_to_w))
-    ω_b = run_value(sam, Val(:bodies), b, Val(:ω_b))
+    ss.VX[slot], ss.VY[slot], ss.VZ[slot] =
+        run_value(sam, Val(:bodies), body_idx, Val(:vel_w))
+    ss.orients[frame] .= run_value(sam, Val(:bodies), body_idx, Val(:Q_b_to_w))
+    ω_b = run_value(sam, Val(:bodies), body_idx, Val(:ω_b))
     ss.turn_rate_x[frame] = ω_b[1]
     ss.turn_rate_y[frame] = ω_b[2]
     ss.turn_rate_z[frame] = ω_b[3]
@@ -507,7 +508,7 @@ Index layout of a `SysState`'s `X/Y/Z` position arrays for a run of definition `
 whose wings log `n_corners` aero points: structural `points`, then the aero log
 `panel_corners`, then `bodies`, a wing's body logging the wing's pose. Each field is the
 `UnitRange` of slots for that group (empty if none); `total` is the position count.
-Body `b` uses orientation frame (`orients`) `b`. A run holds its layout in
+Body `body_idx` uses orientation frame (`orients`) `body_idx`. A run holds its layout in
 `sam.topology.slots`.
 """
 function position_slots(sys, n_corners)
@@ -524,21 +525,21 @@ end
 n_orient_frames(sys) = max(1, length(sys.bodies))
 
 """
-    SysState(s::SymbolicAWEModel, zoom=1.0)
+    SysState(sam::SymbolicAWEModel, zoom=1.0)
 
 Construct a `SysState` holding the current state of the model.
 
 # Arguments
-- `s::SymbolicAWEModel`: The source model.
+- `sam::SymbolicAWEModel`: The source model.
 - `zoom::SimFloat=1.0`: A scaling factor for the position coordinates.
 
 # Returns
 - `SysState`: A new state struct representing the current model state.
 """
-function SysState(s::SymbolicAWEModel, zoom=1.0; precision=KiteUtils.MyFloat)
-    P, counts = sysstate_counts(s)
+function SysState(sam::SymbolicAWEModel, zoom=1.0; precision=KiteUtils.MyFloat)
+    P, counts = sysstate_counts(sam)
     ss = SysState(P; counts..., precision)
-    update_sys_state!(ss, s, zoom)
+    update_sys_state!(ss, sam, zoom)
     ss
 end
 
@@ -570,35 +571,36 @@ function KiteUtils.Logger(sam::SymbolicAWEModel, steps::Int;
 end
 
 """
-    next_step!(s::SymbolicAWEModel, integrator::ODEIntegrator; set_values, dt, vsm_interval)
+    next_step!(sam::SymbolicAWEModel, integrator::ODEIntegrator;
+               set_values, dt, vsm_interval)
 
 Take a simulation step, using the provided integrator.
 """
 function next_step!(
-    s::SymbolicAWEModel,
+    sam::SymbolicAWEModel,
     integrator::OrdinaryDiffEqCore.ODEIntegrator;
-    set_values=nothing, dt=1/s.set.sample_freq,
+    set_values=nothing, dt=1/sam.set.sample_freq,
     vsm_interval=1, vsm_min_wind=0.5, vsm_warn_on_fail=false
 )
-    !(s.integrator === integrator) && error(
+    !(sam.integrator === integrator) && error(
         "The ODEIntegrator doesn't belong to " *
         "the SymbolicAWEModel")
-    next_step!(s; set_values, dt, vsm_interval, vsm_min_wind, vsm_warn_on_fail)
+    next_step!(sam; set_values, dt, vsm_interval, vsm_min_wind, vsm_warn_on_fail)
 end
 
 """
-    next_step!(s::SymbolicAWEModel; set_values, dt,
+    next_step!(sam::SymbolicAWEModel; set_values, dt,
                vsm_interval, vsm_min_wind, vsm_warn_on_fail)
 
 Advance the simulation by one time step, optionally
 updating control inputs and re-linearizing the VSM
-model, then update `s.sysstate` from the ODE
+model, then update `sam.sysstate` from the ODE
 integrator. Errors on an unstable solver retcode.
 
 # Keyword Arguments
 - `set_values=nothing`: Control input values.
     If `nothing`, current values are used.
-- `dt=1/s.set.sample_freq`: Time step size [s].
+- `dt=1/sam.set.sample_freq`: Time step size [s].
 - `vsm_interval=1`: Steps between VSM
     re-linearization. 0 disables re-linearization.
 - `vsm_min_wind=0.5`: Minimum apparent wind [m/s] for
@@ -691,14 +693,15 @@ Heading angles [rad] of the wings of `sam`, one per wing, by the tangential sphe
 method.
 """
 calc_heading(sam::SymbolicAWEModel) =
-    [calc_heading(body_rotation(sam, b), run_value(sam, :bodies, b, :pos_w))
-     for b in (wing_body(sam, w) for w in eachindex(sam.definition.wings))]
+    [calc_heading(body_rotation(sam, body_idx), run_value(sam, :bodies, body_idx, :pos_w))
+     for body_idx in (wing_body(sam, wing_idx)
+                      for wing_idx in eachindex(sam.definition.wings))]
 
 """
     calc_aoa(sam::SymbolicAWEModel)
 
 Angle of attack [rad] of the first wing, dispatched on its aero mode
-([`calc_aoa(::AbstractAeroModel, sam, w)`](@ref)). `NaN` if the mode defines no AoA.
+([`calc_aoa(::AbstractAeroModel, sam, wing_idx)`](@ref)). `NaN` if the mode defines no AoA.
 """
 calc_aoa(sam::SymbolicAWEModel) = calc_aoa(sam.aero[1], sam, 1)
 

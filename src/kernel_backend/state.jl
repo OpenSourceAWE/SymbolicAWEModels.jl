@@ -328,13 +328,13 @@ function winch_readouts(model::KernelModel, sam)
 end
 
 """
-    read_station_aero_moment(getter::KernelStateGetter, prob, integrator, s)
+    read_station_aero_moment(getter::KernelStateGetter, prob, integrator, station_idx)
 
-The aerodynamic twist moment on station `s` [N·m] at `integrator`'s state, from the
-kernels `getter` reads its run's state with; `0.0` for a station without twist.
+The aerodynamic twist moment on station `station_idx` [N·m] at `integrator`'s state, from
+the kernels `getter` reads its run's state with; `0.0` for a station without twist.
 """
-function read_station_aero_moment(getter::KernelStateGetter, prob, integrator, s)
-    readout = findfirst(readout -> readout.surface == s, getter.twist)
+function read_station_aero_moment(getter::KernelStateGetter, prob, integrator, station_idx)
+    readout = findfirst(readout -> readout.surface == station_idx, getter.twist)
     isnothing(readout) && return 0.0
     scratch = refresh_outputs!(getter.rhs, integrator.u, integrator.p, integrator.t)
     return scratch.observable[getter.twist[readout].aero_moment]

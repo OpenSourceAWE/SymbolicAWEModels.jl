@@ -63,12 +63,12 @@ function segment_rest_length_eqs(sys, idx, params;
 end
 
 """
-    segment_eqs!(s, eqs, params;
+    segment_eqs!(sam, eqs, params;
                  pos, vel, wind_vec_gnd, wind_at_point, spring_force_vec,
                  drag_force, l0, pulley_len, pulley_vel, tether_len, tether_vel)
 
 Generate equations for the spring-damper forces and aerodynamic drag of the segments of
-the run `s`.
+the run `sam`.
 
 Every load term comes from the shared [`segment_load_terms`](@ref) with the
 parameters read by [`segment_spring_params`](@ref), so the monolith and the
@@ -78,7 +78,7 @@ owned by the wing's VSM), and one whose wing has `RIGID_DYNAMICS` skips the spri
 as well, keeping only the geometry.
 
 # Arguments
-- `s::SymbolicAWEModel`: The run.
+- `sam::SymbolicAWEModel`: The run.
 - `eqs`: Accumulating equation vector for the MTK system.
 - `pos`, `vel`: Symbolic point state variables.
 - `wind_vec_gnd`: Symbolic ground-level wind vector.
@@ -93,10 +93,10 @@ as well, keeping only the geometry.
 - Tuple `(eqs, len, spring_force)` with updated equation vector
   and the segment length and spring force variables for use by other components.
 """
-function segment_eqs!(s, eqs, params; pos, vel, wind_vec_gnd, wind_at_point,
+function segment_eqs!(sam, eqs, params; pos, vel, wind_vec_gnd, wind_at_point,
                       spring_force_vec, drag_force, l0,
                       pulley_len, pulley_vel, tether_len, tether_vel)
-    sys = s.definition
+    sys = sam.definition
     segments = sys.segments
     @variables begin
         segment_vec(t)[1:3, eachindex(segments)]
@@ -124,7 +124,7 @@ function segment_eqs!(s, eqs, params; pos, vel, wind_vec_gnd, wind_at_point,
 
         with_drag = !wing_structural_segment(sys, idx)
         rigid_link = !with_drag &&
-            body_dynamics_type(s, wing_body(s, point_wing(s, src))) == RIGID_DYNAMICS
+            body_dynamics_type(sam, wing_body(sam, point_wing(sam, src))) == RIGID_DYNAMICS
         if rigid_link
             seg_vec, seg_len, axis, closing_vel =
                 segment_geometry(src_pos, dst_pos, src_vel, dst_vel)
@@ -144,7 +144,7 @@ function segment_eqs!(s, eqs, params; pos, vel, wind_vec_gnd, wind_at_point,
         spring = segment_spring_params(params, idx; with_drag)
         wind_source = segment_wind_source(params, idx, wind_at_point[:, src],
                                           wind_at_point[:, dst], wind_gnd)
-        loads = segment_load_terms(s, src_pos, src_vel, dst_pos, dst_vel,
+        loads = segment_load_terms(sam, src_pos, src_vel, dst_pos, dst_vel,
             spring.unit_stiffness, spring.unit_damping, spring.compression_frac,
             spring.compression_damping_frac, l0[idx], spring.diameter,
             spring.density, spring.cd_tether, wind_source;
