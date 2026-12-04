@@ -118,6 +118,7 @@
 - BREAKING: A wing's twist offset is taken at the middle of its span: with an odd number of stations, from its middle station, where it averaged that station with the one before.
 - `examples/kps4_comparison.jl` is gone, and nothing in the repository uses KitePodModels.
 - BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a `Matrix`, which a structure document cannot write, is refused.
+- The `KernelBackend` hands the solver its right-hand side behind a function wrapper (`AutoSpecialize`) rather than as the model's own type, so the first step of a large model the precompile workload has not built no longer compiles the solver again. The warm step is unchanged.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 
