@@ -1826,10 +1826,10 @@ end
 
 The angle of the point flap of station `station_idx` of `sam` from three structural
 positions: the signed angle the aft segment `hinge`→`aft` makes with the fore segment
-`fore`→`hinge` about the hinge axis. Positive is a trailing edge deflected down, the sign the polars are
-tabulated on. `R_wing` takes the axis from the wing's frame to the frame the positions are
-in, so the same expression reads the live positions at run time and the initial pose at
-rest.
+`fore`→`hinge` about the hinge axis. Positive is a trailing edge deflected down, the sign
+the polars are tabulated on. `R_wing` takes the axis from the wing's frame to the frame
+the positions are in, so the same expression reads the live positions at run time and the
+initial pose at rest.
 """
 point_flap_angle(sam, station_idx, fore, hinge, aft, R_wing) =
     hinge_angle(collect(hinge) .- collect(fore), collect(aft) .- collect(hinge),

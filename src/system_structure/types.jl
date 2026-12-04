@@ -287,16 +287,6 @@ user-supplied equations). Each built-in mode sets this in its `aero_modes/` file
 """
 is_builtin_aero(::AbstractAeroModel) = false
 
-"""
-    aero_hash_id(mode::AbstractAeroModel) -> Tuple
-
-Structural fields of `mode` that change the generated equations and therefore
-must enter the model-cache key. Return only fields that alter the equation
-structure, never runtime-mutable values (those are read live via registered
-getters). Defaults to an empty tuple.
-"""
-aero_hash_id(::AbstractAeroModel) = ()
-
 # ==================== POINT ==================== #
 
 """A value one per axis: a vector column as it is, one number on every axis, zero unset."""

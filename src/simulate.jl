@@ -196,7 +196,7 @@ function sim_reposition!(
         t = step * dt
         
         # Hold the kite in place by countering the tether forces with winch torques
-        set_values[step, :] = -sam.set.drum_radius .* winch_force(sam)
+        set_values[step, :] = calc_steady_torque(sam)
         
         # --- Repositioning Logic ---
         if step > 1 && (step - 1) % reposition_interval_steps == 0

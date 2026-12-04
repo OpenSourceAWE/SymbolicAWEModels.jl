@@ -41,18 +41,6 @@ ContinuousAero(engine::VSMEngine) =
                    zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0), nothing, nothing, nothing)
 
 is_builtin_aero(::ContinuousAero) = true
-aero_mode_tag(::Type{<:ContinuousAero}) = "cont"
-
-"""
-    aero_hash_id(mode::ContinuousAero)
-
-The frozen mesh-interpolation weights and billow offsets are baked into the
-generated equations, so they are structural and enter the model-cache hash.
-"""
-aero_hash_id(mode::ContinuousAero) =
-    (mode.section_left_strut, round.(mode.section_left_weight; digits=8),
-     round.(mode.section_le_offset; digits=8),
-     round.(mode.section_te_offset; digits=8))
 
 # ==================== polar callable ==================== #
 """
