@@ -177,9 +177,11 @@ largest_norm(vector, range) =
     maximum((norm(vector[slots]) for slots in triples(range)); init = 0.0)
 
 """
-    EquilibriumProblem(sam)
+    EquilibriumProblem(sam; flying=false, turn_rate=0.0)
 
-The equilibrium of `sam` at its current pose, held about the base of its first transform.
+The equilibrium of `sam` at its current pose, held about the base of its first transform:
+at rest, or `flying` at the elevation and azimuth rates that balance it while it turns
+about its tether at `turn_rate` [rad/s].
 """
 struct EquilibriumProblem{S}
     "the model whose right-hand side and Jacobian give the forces"
@@ -192,16 +194,59 @@ struct EquilibriumProblem{S}
     rows::Vector{Int}
     "ground-station position the pose turns about [m]"
     base::Vector{Float64}
+    "whether the kite's elevation and azimuth rates are found rather than held at zero"
+    flying::Bool
+    "rate the kite turns about its tether [rad/s], zero on a great circle"
+    turn_rate::Float64
+    "unit vector from the base along the held elevation and azimuth"
+    radial::Vector{Float64}
+    "two unit vectors across the radial one, the axes the tangential force is read on"
+    tangents::Matrix{Float64}
+    "distance from the base to the kite's centre of mass at the start [m]"
+    distance::Float64
 end
 
-function EquilibriumProblem(sam::SymbolicAWEModel)
+function EquilibriumProblem(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0)
     layout = EquilibriumLayout(sam)
     (; transforms) = sam
     base = collect(KiteGeometry.base_position(KiteGeometry.Pose(sam), transforms,
                                               first(transforms)))
     rows = [layout.velocity; vec(layout.spin); layout.scalar_rate]
     inertia = [layout.mass; vec(layout.inertia); layout.scalar_inertia]
-    return EquilibriumProblem(sam, layout, inertia, rows, base)
+    radial = collect(KiteGeometry.radial_direction(first(transforms)))
+    return EquilibriumProblem(sam, layout, inertia, rows, base, flying, turn_rate, radial,
+                              nullspace(radial'),
+                              norm(kite_mean(layout, sam.integrator.u) .- base))
+end
+
+"""The kite's mass, tethers left out [kg]."""
+kite_mass(layout::EquilibriumLayout) = sum(layout.mass .* layout.on_kite) / 3
+
+"""
+    kite_mean(layout, u, slots=layout.position) -> Vector
+
+The mass-weighted mean over the kite's translational coordinates of the vectors at
+`slots` of `u`, tethers left out: the centre of mass, or with the velocity slots its
+velocity.
+"""
+kite_mean(layout::EquilibriumLayout, u, slots = layout.position) =
+    vec(sum(reshape(u[slots] .* layout.mass .* layout.on_kite, 3, :); dims = 2)) ./
+    kite_mass(layout)
+
+"""
+    fly!(problem, rates) -> Vector
+
+Give the first transform of `problem`'s model the elevation and azimuth `rates` [rad/s]
+and the turn rate that, with them, turns the kite about its tether at
+`problem.turn_rate`; return the rotation about the base they make [rad/s, world frame].
+At rest, the transform keeps its rates and the rotation is zero.
+"""
+function fly!(problem::EquilibriumProblem, rates)
+    problem.flying || return zeros(3)
+    transform = first(problem.sam.transforms)
+    transform.elevation_vel, transform.azimuth_vel = rates
+    transform.turn_rate = problem.turn_rate - rates[2] * sin(transform.elevation)
+    return collect(KiteGeometry.spherical_spin(transform))
 end
 
 """
@@ -224,43 +269,61 @@ function pose_rows(problem::EquilibriumProblem, u)
 end
 
 """
-    at_rest(problem, u) -> Vector
+    in_motion(problem, u, spin) -> Vector
 
-`u` with every coordinate's rate set to zero.
+`u` with every coordinate moving rigidly with the rotation `spin` about the base
+[rad/s, world frame]: points and centres of mass at `spin × (x - base)`, bodies spinning
+at `spin`, scalar coordinates still. A zero `spin` puts every coordinate at rest.
 """
-function at_rest(problem::EquilibriumProblem, u)
-    rest = copy(u)
-    rest[problem.rows] .= 0
-    return rest
+function in_motion(problem::EquilibriumProblem, u, spin)
+    (; layout, base) = problem
+    moving = copy(u)
+    for (position, velocity) in zip(triples(layout.position), triples(layout.velocity))
+        moving[velocity] .= cross(spin, u[position] .- base)
+    end
+    for (quat, body_spin) in zip(eachcol(layout.quaternion), eachcol(layout.spin))
+        moving[body_spin] .= quaternion_to_rotation_matrix(u[quat])' * spin
+    end
+    moving[layout.scalar_rate] .= 0
+    return moving
 end
 
 """
-    generalized_force(problem, u) -> Vector
+    generalized_force(problem, u, spin=zeros(3)) -> Vector
 
-The force on each coordinate at rest at `u` [N, N m]: the model's own acceleration times
-the coordinate's inertia. Rest kills every damping term, so damping cannot shift it.
+The force on each coordinate at `u` moving rigidly with `spin` [N, N m]: the coordinate's
+inertia times how far the model's own acceleration falls short of the steady rotation's,
+the centripetal `spin × (spin × (x - base))` on a point. Rigid motion stretches no
+damper, so only world-frame damping, which [`find_equilibrium!`](@ref) switches off,
+could shift it.
 """
-function generalized_force(problem::EquilibriumProblem, u)
+function generalized_force(problem::EquilibriumProblem, u, spin = zeros(3))
+    (; layout, base) = problem
     integrator = problem.sam.integrator
     du = similar(u)
-    integrator.f(du, at_rest(problem, u), integrator.p, integrator.t)
-    return problem.inertia .* du[problem.rows]
+    integrator.f(du, in_motion(problem, u, spin), integrator.p, integrator.t)
+    acceleration = du[problem.rows]
+    for (slots, position) in zip(triples(coordinate_ranges(layout).translation),
+                                 triples(layout.position))
+        acceleration[slots] .-= cross(spin, cross(spin, u[position] .- base))
+    end
+    return problem.inertia .* acceleration
 end
 
 """
-    stiffness(problem, u) -> Matrix
+    stiffness(problem, u, spin) -> Matrix
 
-Minus the derivative of [`generalized_force`](@ref) with respect to the coordinates:
-the tangent stiffness, from the model's own Jacobian.
+Minus the derivative of [`generalized_force`](@ref) with respect to the coordinates, at
+the velocities `spin` gives them: the tangent stiffness, from the model's own Jacobian.
 """
-function stiffness(problem::EquilibriumProblem, u)
+function stiffness(problem::EquilibriumProblem, u, spin)
     (; layout, rows, inertia) = problem
     integrator = problem.sam.integrator
-    rest = at_rest(problem, u)
+    moving = in_motion(problem, u, spin)
     jacobian = similar(integrator.f.jac_prototype, Float64)
-    integrator.f.jac(jacobian, rest, integrator.p, integrator.t)
+    integrator.f.jac(jacobian, moving, integrator.p, integrator.t)
     rates = jacobian[rows, :]
-    turns = [Matrix(rates[:, quat]) * quaternion_turn(rest[quat])
+    turns = [Matrix(rates[:, quat]) * quaternion_turn(moving[quat])
              for quat in eachcol(layout.quaternion)]
     return -inertia .* [Matrix(rates[:, layout.position]) reduce(hcat, turns;
                         init = zeros(length(rows), 0)) Matrix(rates[:, layout.scalar])]
@@ -331,38 +394,42 @@ end
     newton_step(problem, u, tangent, force, damping) -> Vector
 
 The step from `u` that zeroes `force` on a linear structure of stiffness `tangent` with
-the pose held, `damping` [1/s²] times each coordinate's inertia added to the stiffness.
+the pose held, `damping` [1/s²] times each coordinate's inertia added to the stiffness;
+`NaN` where that structure has no unique step.
 """
 function newton_step(problem::EquilibriumProblem, u, tangent, force, damping)
     (; inertia) = problem
     pose = pose_rows(problem, u)
-    system = [tangent + damping * Diagonal(inertia) pose'; pose zeros(3, 3)]
-    return (system \ [force; zeros(3)])[1:length(force)]
+    factors = lu([tangent + damping * Diagonal(inertia) pose'; pose zeros(3, 3)];
+                 check = false)
+    issuccess(factors) || return fill(NaN, length(force))
+    return (factors \ [force; zeros(3)])[1:length(force)]
 end
 
 """
-    energy_slope(problem, u, step, α) -> Float64
+    energy_slope(problem, u, spin, step, α) -> Float64
 
-The rate of change of the potential energy along `step` at `u` moved by `α` of it:
-minus the work the generalized force does on it.
+The rate of change of the potential energy along `step` at `u` moved by `α` of it, moving
+with `spin`: minus the work the generalized force does on it.
 """
-energy_slope(problem::EquilibriumProblem, u, step, α) =
-    -dot(generalized_force(problem, move(problem, u, α .* step)), step)
+energy_slope(problem::EquilibriumProblem, u, spin, step, α) =
+    -dot(generalized_force(problem, move(problem, u, α .* step), spin), step)
 
 """
-    line_search(problem, u, step, slope) -> Float64
+    line_search(problem, u, spin, step, slope) -> Float64
 
 The fraction of `step` to take: all of it while the energy still falls at its end,
 otherwise one where the energy's `slope` has shrunk to half its size at `u`.
 """
-function line_search(problem::EquilibriumProblem, u, step, slope; max_evaluations = 8)
+function line_search(problem::EquilibriumProblem, u, spin, step, slope;
+                     max_evaluations = 8)
     low, high = 0.0, 1.0
-    slope_low, slope_high = slope, energy_slope(problem, u, step, 1.0)
+    slope_low, slope_high = slope, energy_slope(problem, u, spin, step, 1.0)
     slope_high <= 0 && return 1.0
     α = high
     for _ in 1:max_evaluations
         α = low + (high - low) * slope_low / (slope_low - slope_high)
-        slope_α = energy_slope(problem, u, step, α)
+        slope_α = energy_slope(problem, u, spin, step, α)
         abs(slope_α) <= 0.5abs(slope) && return α
         slope_α < 0 ? (low, slope_low = α, slope_α) : (high, slope_high = α, slope_α)
     end
@@ -382,84 +449,201 @@ function limit_step(problem::EquilibriumProblem, step, move_limit, turn_limit)
 end
 
 """
-    find_equilibrium!(sam; rtol=1e-4, max_rounds=30, max_iterations=100,
-                      move_limit=0.25, turn_limit=0.2) -> NamedTuple
+    find_equilibrium!(sam; flying=false, turn_rate=0.0, rtol=1e-4, max_rounds=30,
+                      max_iterations=100, move_limit=0.25, turn_limit=0.2) -> NamedTuple
 
-Move `sam` to its quasi-steady state at rest, with the pose of its first transform held
-about the base: the structure at the minimum of its potential energy under the
-aerodynamics solved on its own shape. Each round settles the structure under the
-aerodynamics of the current shape as dead loads, in at most `max_iterations` Newton
-steps of no more than `move_limit` [m] per point and `turn_limit` [rad] per body, and
-solves the aerodynamics on the settled shape; the next round starts from the shape
+Move `sam` to its quasi-steady state with the elevation, azimuth and heading of its first
+transform held about the base: the structure at the minimum of its potential energy under
+the aerodynamics solved on its own shape. At rest by default. `flying`, the kite also
+finds the elevation and azimuth rates at which holding elevation and azimuth takes no
+force, while it turns about its tether at `turn_rate` [rad/s], zero on a great circle:
+the search starts from the transform's rates and leaves the ones found there. Its
+apparent wind and the inertial loads of that steady motion enter every round, and
+world-frame damping is switched off while it searches.
+
+Each round settles the structure under the aerodynamics of the current shape as dead
+loads, in at most `max_iterations` Newton steps of no more than `move_limit` [m] per
+point and `turn_limit` [rad] per body, solves the aerodynamics on the settled shape and,
+flying, trims the rates on it; the next round starts from the shape and rates
 [`next_input`](@ref) predicts from the last five. Stops once no coordinate carries more
-than `rtol` times the kite's weight plus its aerodynamic force, in [N] or [N m], or
-after `max_rounds` rounds. Needs the `KernelBackend`.
+than `rtol` times the kite's weight plus its aerodynamic force, in [N] or [N m], or after
+`max_rounds` rounds. Needs the `KernelBackend`. Leaves `sam` at the state found, moving.
 
-Returns `(; converged, rounds, iterations, residual, moment)`: the rounds and Newton
-steps taken, the largest unbalanced load left [N] and the moment about the base [N m,
-world frame] that holding the pose takes, zero where the pose is itself an equilibrium.
+Returns `(; converged, rounds, iterations, residual, moment, velocity, steering_moment,
+sideslip)`: the rounds and Newton steps taken, the largest unbalanced load left [N], the
+moment about the base [N m, world frame] that holding the pose takes, the velocity of the
+kite's centre of mass [m/s, world frame], that moment about the tether, which steering
+has to supply [N m], and the angle from the first wing's heading to its course [rad],
+`NaN` at rest.
 """
-function find_equilibrium!(sam::SymbolicAWEModel; rtol = 1e-4, max_rounds = 30,
-                           max_iterations = 100, move_limit = 0.25, turn_limit = 0.2)
-    problem = EquilibriumProblem(sam)
-    reference = at_rest(problem, copy(sam.integrator.u))
-    u, loads = reference, loads_at!(problem, reference, rtol)
-    inputs, outputs = Vector{Float64}[], Vector{Float64}[]
-    rounds, iterations = 0, 0
-    while true
-        rounds += 1
-        push!(inputs, coordinate_change(problem, reference, u))
-        settled = settle_structure(problem, u, loads.force, loads.tolerance;
-                                   max_iterations, move_limit, turn_limit)
-        iterations += settled.iterations
-        u, loads = settled.u, loads_at!(problem, settled.u, rtol)
-        (loads.residual <= loads.tolerance || rounds == max_rounds) && break
-        push!(outputs, coordinate_change(problem, reference, u))
-        length(inputs) > 5 && (popfirst!(inputs); popfirst!(outputs))
-        u = move(problem, reference, next_input(inputs, outputs))
-        loads = loads_at!(problem, u, rtol)
+function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0,
+                           rtol = 1e-4, max_rounds = 30, max_iterations = 100,
+                           move_limit = 0.25, turn_limit = 0.2)
+    flying || iszero(turn_rate) || error("find_equilibrium!: a turn needs `flying`.")
+    problem = EquilibriumProblem(sam; flying, turn_rate)
+    reference = copy(sam.integrator.u)
+    transform = first(sam.transforms)
+    rates = flying ? [transform.elevation_vel, transform.azimuth_vel] : zeros(2)
+    return without_world_damping(sam) do
+        u, loads = reference, loads_at!(problem, reference, rates, rtol)
+        inputs, outputs = Vector{Float64}[], Vector{Float64}[]
+        rounds, iterations = 0, 0
+        while true
+            rounds += 1
+            push!(inputs, [coordinate_change(problem, reference, u);
+                           problem.distance .* rates])
+            settled = settle_structure(problem, u, loads.spin, loads.force,
+                                       loads.tolerance; max_iterations, move_limit,
+                                       turn_limit)
+            iterations += settled.iterations
+            u = settled.u
+            rates, loads = trim(problem, u, rates, rtol)
+            (unsettled(loads) <= loads.tolerance || rounds == max_rounds) && break
+            push!(outputs, [coordinate_change(problem, reference, u);
+                            problem.distance .* rates])
+            length(inputs) > 5 && (popfirst!(inputs); popfirst!(outputs))
+            prediction = next_input(inputs, outputs)
+            u = move(problem, reference, prediction[1:end-2])
+            rates = prediction[end-1:end] ./ problem.distance
+            loads = loads_at!(problem, u, rates, rtol)
+        end
+        moment = pose_moment(problem, u, loads.force)
+        settle!(sam, in_motion(problem, u, loads.spin))
+        return (; converged = unsettled(loads) <= loads.tolerance, rounds, iterations,
+                residual = unsettled(loads), moment,
+                velocity = cross(loads.spin, kite_mean(problem.layout, u) .- problem.base),
+                steering_moment = dot(moment, problem.radial),
+                sideslip = flying ? sideslip(sam) : NaN)
     end
-    return (; converged = loads.residual <= loads.tolerance, rounds, iterations,
-            residual = loads.residual, moment = pose_moment(problem, u, loads.force))
 end
 
 """
-    loads_at!(problem, u, rtol) -> (; force, residual, tolerance)
+    without_world_damping(f, sam)
 
-Put the model at `u`, solve its aerodynamics there and return the generalized force,
-its largest unbalanced load and the residual it must fall below [N, N m].
+`f()` with the world-frame damping of `sam`'s points and bodies at zero where the model
+reads it as a parameter, restored after.
 """
-function loads_at!(problem::EquilibriumProblem, u, rtol)
+function without_world_damping(f, sam::SymbolicAWEModel)
+    components = [(collection, idx) for collection in (:points, :bodies)
+                  for idx in eachindex(getproperty(sam.definition, collection))
+                  if !isnothing(parameter_access(sam, (collection, idx,
+                                                       :world_frame_damping)))]
+    damping = [copy(run_value(sam, collection, idx, :world_frame_damping))
+               for (collection, idx) in components]
+    try
+        for (collection, idx) in components
+            set_run_value!(sam, collection, idx, :world_frame_damping, zeros(3))
+        end
+        return f()
+    finally
+        for ((collection, idx), value) in zip(components, damping)
+            set_run_value!(sam, collection, idx, :world_frame_damping, value)
+        end
+    end
+end
+
+"""
+    sideslip(sam) -> Float64
+
+The angle from the first wing's heading to its course [rad], in `(-π, π]`.
+"""
+sideslip(sam::SymbolicAWEModel) =
+    rem2pi(run_value(sam, :wings, 1, :course) - run_value(sam, :wings, 1, :heading),
+           RoundNearest)
+
+"""
+    loads_at!(problem, u, rates, rtol) -> (; spin, force, residual, drive, tolerance)
+
+Put the model at `u`, flying with the elevation and azimuth `rates` [rad/s] through
+[`fly!`](@ref), solve its aerodynamics there and return the rotation about the base it
+flies with, the generalized force, its largest unbalanced load, the tangential force on
+the held kite [N, on `problem.tangents`], zero at rest, and the residual each must fall
+below [N, N m].
+"""
+function loads_at!(problem::EquilibriumProblem, u, rates, rtol)
     (; sam) = problem
-    settle!(sam, u)
+    spin = fly!(problem, rates)
+    settle!(sam, in_motion(problem, u, spin))
     if has_vsm_wing(sam)
         refresh_aero!(sam; vsm_warn_on_fail = true)
-        sync_params!(sam.prob.param_sync, sam.integrator, sam)
+        sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
     end
-    force = generalized_force(problem, u)
-    return (; force, residual = largest_load(problem, unbalanced(problem, u, force)),
+    force = generalized_force(problem, u, spin)
+    return (; spin, force, residual = largest_load(problem, unbalanced(problem, u, force)),
+            drive = problem.flying ?
+                    problem.tangents' * tangential_force(problem, u, force) : zeros(2),
             tolerance = rtol * kite_load(sam))
 end
 
 """
-    settle_structure(problem, u, force, tolerance; max_iterations, move_limit,
+    unsettled(loads) -> Float64
+
+The largest load [`loads_at!`](@ref) found left over: unbalanced on a coordinate, or
+driving the kite along the sphere.
+"""
+unsettled(loads) = max(loads.residual, norm(loads.drive))
+
+"""
+    tangential_force(problem, u, force) -> Vector
+
+The net force [N, world frame] of the part of `force` that holding the kite's elevation
+and azimuth takes: zero where the kite would not speed up along the sphere.
+"""
+function tangential_force(problem::EquilibriumProblem, u, force)
+    (; layout, base, radial) = problem
+    pose = pose_rows(problem, u)
+    angular = (pose * pose') \ (pose * force)
+    across = angular .- dot(angular, radial) .* radial
+    return kite_mass(layout) .* cross(across, kite_mean(layout, u) .- base)
+end
+
+"""
+    trim(problem, u, rates, rtol; max_steps=10) -> (rates, loads)
+
+The elevation and azimuth rates [rad/s] at which the kite at shape `u` takes no
+tangential force, by Newton steps from `rates` on finite differences, halved while they
+do not lower it, and the [`loads_at!`](@ref) there. At rest, `rates` as given.
+"""
+function trim(problem::EquilibriumProblem, u, rates, rtol; max_steps = 10)
+    loads = loads_at!(problem, u, rates, rtol)
+    problem.flying || return rates, loads
+    for _ in 1:max_steps
+        norm(loads.drive) <= loads.tolerance && break
+        δ = 1e-3 * max(norm(rates), 1 / problem.distance)
+        slope = reduce(hcat, [(loads_at!(problem, u, rates .+ δ .* axis, rtol).drive .-
+                               loads.drive) ./ δ for axis in eachcol(I(2))])
+        step = -(slope \ loads.drive)
+        for _ in 1:5
+            trial = loads_at!(problem, u, rates .+ step, rtol)
+            if norm(trial.drive) < norm(loads.drive)
+                rates, loads = rates .+ step, trial
+                break
+            end
+            step ./= 2
+        end
+    end
+    return rates, loads
+end
+
+"""
+    settle_structure(problem, u, spin, force, tolerance; max_iterations, move_limit,
                      turn_limit) -> (; u, iterations)
 
-The minimum of the structure's potential energy from `u`, where it carries `force`,
-under the loads the model holds now: damped Newton steps until no coordinate carries
-more than `tolerance`.
+The minimum of the structure's potential energy from `u` moving with `spin`, where it
+carries `force`, under the loads the model holds now: damped Newton steps until no
+coordinate carries more than `tolerance`.
 """
-function settle_structure(problem::EquilibriumProblem, u, force, tolerance;
+function settle_structure(problem::EquilibriumProblem, u, spin, force, tolerance;
                           max_iterations, move_limit, turn_limit)
     residual = largest_load(problem, unbalanced(problem, u, force))
     damping, iterations = 0.0, 0
     while residual > tolerance && iterations < max_iterations
         iterations += 1
-        (; step, damping, smallest) = descent_step(problem, u, force, damping)
+        (; step, damping, smallest) = descent_step(problem, u, spin, force, damping)
         step = limit_step(problem, step, move_limit, turn_limit)
-        α = line_search(problem, u, step, -dot(force, step))
+        α = line_search(problem, u, spin, step, -dot(force, step))
         u = move(problem, u, α .* step)
-        force = generalized_force(problem, u)
+        force = generalized_force(problem, u, spin)
         residual = largest_load(problem, unbalanced(problem, u, force))
         damping = α < 0.25 ? max(4damping, smallest) : α == 1 ? damping / 2 : damping
     end
@@ -502,14 +686,14 @@ function next_input(inputs, outputs; relaxation = 0.1)
 end
 
 """
-    descent_step(problem, u, force, damping) -> (; step, damping, smallest)
+    descent_step(problem, u, spin, force, damping) -> (; step, damping, smallest)
 
 A [`newton_step`](@ref) along which the potential energy falls, raising `damping` from
 its given value until it does, and the `smallest` damping worth trying: a millionth of
 the stiffest coordinate's stiffness per inertia.
 """
-function descent_step(problem::EquilibriumProblem, u, force, damping)
-    tangent = stiffness(problem, u)
+function descent_step(problem::EquilibriumProblem, u, spin, force, damping)
+    tangent = stiffness(problem, u, spin)
     smallest = 1e-6 * maximum(abs.(diag(tangent)) ./ problem.inertia)
     for _ in 1:30
         step = newton_step(problem, u, tangent, force, damping)
@@ -534,10 +718,10 @@ kite_load(sam::SymbolicAWEModel) =
 """
     settle!(sam, u)
 
-Put `sam`'s integrator and run state at `u`.
+Put `sam`'s integrator and run state at `u`, its next step starting from there.
 """
 function settle!(sam::SymbolicAWEModel, u)
-    SciMLBase.set_u!(sam.integrator, copy(u))
+    SciMLBase.reinit!(sam.integrator, copy(u); t0 = sam.integrator.t)
     update_run_state!(sam.prob, sam.integrator, sam)
     return sam
 end
