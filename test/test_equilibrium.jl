@@ -88,6 +88,22 @@ function flown_shape_change(sam, duration)
             aero = sum(aero) / length(aero))
 end
 
+"""
+    early_shape_change(sam, u, spin) -> Float64
+
+The largest change of a distance between two kite points [m] over the first 0.05 s of a
+free flight from the shape of `u`, moving rigidly with `spin` about the base [rad/s], under
+the aerodynamics of that state.
+"""
+function early_shape_change(sam, u, spin)
+    crosswind!(sam)
+    SymbolicAWEModels.settle!(sam, SymbolicAWEModels.in_motion(
+        EquilibriumProblem(sam), u, spin))
+    refresh_aero!(sam)
+    sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
+    return flown_shape_change(sam, 0.05).shape_change
+end
+
 """Give every point of `sam` the world-frame `damping` [1/s] on all three axes."""
 damp_points!(sam, damping) =
     foreach(eachindex(sam.definition.points)) do idx
@@ -184,15 +200,14 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         radial = SymbolicAWEModels.KiteGeometry.radial_direction(transform)
         @test dot(spin, radial) ≈ turn_rate atol = 1e-12
         @test norm(result.velocity) > 10
+        found = copy(particle.integrator.u)
         flown = flown_shape_change(particle, 0.25)
         @test flown.shape_change < 0.05
         @test flown.tether ≈ flown.start_tether rtol = 0.05
         @test flown.aero ≈ flown.start_aero rtol = 0.05
-        start_at!(particle; elevation = 30.0, v_wind = 10.0, heading = 90.0)
-        find_equilibrium!(particle)
-        SymbolicAWEModels.settle!(particle, SymbolicAWEModels.in_motion(
-            EquilibriumProblem(particle), copy(particle.integrator.u), spin))
-        @test flown_shape_change(particle, 0.25).shape_change > 10flown.shape_change
+        at_found_speed = early_shape_change(particle, found, spin)
+        @test min(early_shape_change(particle, found, 0.8spin),
+                  early_shape_change(particle, found, 1.2spin)) > 5at_found_speed
     end
 
     @testset "world-frame damping does not slow a flying kite" begin
