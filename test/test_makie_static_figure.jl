@@ -50,5 +50,21 @@ import MakieControlPlots
     @test !occursin("/Subtype /Image", pdf)
 end
 
+@testset "plot! draws each membrane triangle of a canopy at its corners" begin
+    sys, _ = load_2plate_sys("2plate_membrane"; geometry = membrane_geometry())
+    sam = SymbolicAWEModel(nothing, sys)
+    ax = CairoMakie.Axis3(CairoMakie.Figure()[1, 1]; aspect=:data)
+    plots = CairoMakie.plot!(ax, sam; show_orient=false, show_wing_frame=false)
+
+    membranes = plots[:membranes]
+    @test membranes in ax.scene.plots
+    triangles = CairoMakie.GeometryBasics.faces(membranes.mesh[])
+    corners = CairoMakie.GeometryBasics.coordinates(membranes.mesh[])
+    @test length(triangles) == length(sam.topology.membranes) == 4
+    @test [corners[i] for i in triangles[1]] ≈
+        [sys.points[i].pos_ENU for i in sys.canopy_faces[sam.topology.membranes[1]].points]
+    @test !haskey(CairoMakie.plot!(ax, sam; show_membranes=false), :membranes)
+end
+
 end
 nothing

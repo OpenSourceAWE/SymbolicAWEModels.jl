@@ -249,6 +249,32 @@ function load_2plate_sys(system_name; geometry = "particle_structural_geometry.y
     return sys, set, vsm_set, transforms
 end
 
+"""Canopy faces of the 2plate kite, each quad split into two membrane triangles."""
+const MEMBRANE_CANOPY = """
+canopy_faces:
+  headers: [name, wing, points, model, youngs_modulus, poisson_ratio, thickness, damping]
+  data:
+    - [canopy_1a, main_wing, [le_left, te_left, te_center], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+    - [canopy_1b, main_wing, [le_left, te_center, le_center], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+    - [canopy_2a, main_wing, [le_center, te_center, te_right], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+    - [canopy_2b, main_wing, [le_center, te_right, le_right], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+"""
+
+"""
+    membrane_geometry() -> String
+
+Path of a copy of the 2plate kite's particle geometry whose canopy is
+[`MEMBRANE_CANOPY`](@ref).
+"""
+function membrane_geometry()
+    source = read(joinpath(dirname(@__DIR__), "data", "2plate_kite",
+                           "particle_structural_geometry.yaml"), String)
+    path = joinpath(mktempdir(), "membrane_structural_geometry.yaml")
+    # `\R`: a Windows checkout ends the geometry's lines in CRLF
+    write(path, replace(source, r"canopy_faces:\R(  .*\R)*" => MEMBRANE_CANOPY))
+    return path
+end
+
 
 """
     kernel_2plate(geometry) -> SymbolicAWEModel

@@ -538,6 +538,16 @@ segment_midpoints(sam) = [Point3f(0.5 .* (point_pos(sam, segment_ends(sam, k)[1]
                           for k in eachindex(sam.definition.segments)]
 
 """
+    membrane_corners(sam) -> Vector{Point3f}
+
+World corners of every membrane triangle of the run `sam`, three per membrane in the
+order of `sam.topology.membranes`, for `mesh!`.
+"""
+membrane_corners(sam) = [Point3f(point_pos(sam, i))
+                         for face in sam.topology.membranes
+                         for i in sam.definition.canopy_faces[face].points]
+
+"""
     point_positions(sam) -> Vector{Point3f}
 
 World-frame position of every point of the run `sam`, in point order.
@@ -734,12 +744,14 @@ end
 
 """
     Makie.plot!(ax, sam::SymbolicAWEModel; segment_color, force_color, show_points,
-                show_segments, show_wing_frame, show_body_frame, plot_vsm, plot_airfoils,
-                plot_aero, taper, transparency, geometry_obs=nothing, kwargs...) -> plots
+                show_segments, show_membranes, show_wing_frame, show_body_frame,
+                plot_vsm, plot_airfoils, plot_aero, taper, transparency,
+                geometry_obs=nothing, kwargs...) -> plots
 
 Draw the run `sam` as it stands into `ax` (a `Scene`, `LScene` or `Axis3`): its segments,
-points, rigid bodies and beam tubes, wing and body frames, aero panels and forces. To
-draw a structure, draw a model built on it, `plot!(ax, SymbolicAWEModel(nothing, sys))`.
+membrane triangles, points, rigid bodies and beam tubes, wing and body frames, aero panels
+and forces. To draw a structure, draw a model built on it,
+`plot!(ax, SymbolicAWEModel(nothing, sys))`.
 `segment_color` is one colour, one per segment, or a function of a segment's definition
 row. With `geometry_obs`, the layers redraw from `PLOT_MODEL[]` when it fires. Returns a
 `Dict` of the plots by layer.
@@ -749,7 +761,8 @@ function Makie.plot!(ax, sam::SymbolicAWEModel;
                      wing_colors = Makie.wong_colors(), vector_scale = 1.0,
                      show_points = true, show_segments = true, show_orient = true,
                      show_body_frame = false, show_wing_frame = true,
-                     show_beams = true,
+                     show_beams = true, show_membranes = true,
+                     membrane_color = :orange, membrane_opacity = 0.35,
                      force_color = false,
                      plot_vsm = false, plot_aero = true, plot_airfoils = true,
                      airfoil_color = :deepskyblue, airfoil_opacity = 0.2,
@@ -818,6 +831,16 @@ function Makie.plot!(ax, sam::SymbolicAWEModel;
                                          linewidth=seg_linewidth, alpha=segment_opacity,
                                          transparency, label="Segments")
         plots[:segment_colors_obs] = seg_colors
+    end
+
+    # === Plot Membranes ===
+    if show_membranes && !isempty(sam.topology.membranes)
+        corners = isnothing(geometry_obs) ? membrane_corners(sam) :
+            @lift(begin; $geometry_obs; membrane_corners(PLOT_MODEL[]); end)
+        triangles = [GLTriangleFace(3k - 2, 3k - 1, 3k)
+                     for k in eachindex(sam.topology.membranes)]
+        plots[:membranes] = mesh!(ax, corners, triangles; color=membrane_color,
+                                  alpha=membrane_opacity, transparency, label="Membranes")
     end
 
     # === Plot Points ===
@@ -2819,7 +2842,7 @@ function plot_with_panes(sam::SymbolicAWEModel;
     haskey(plots, :bodies) && push!(relevant_plots, plots[:bodies])
     # Beam tubes (single instanced plot) and airfoil skin (vector), so a beam-only
     # or airfoil-only scene still frames.
-    for key in (:beam_tubes, :airfoils)
+    for key in (:beam_tubes, :airfoils, :membranes)
         haskey(plots, key) || continue
         layer = plots[key]
         if layer isa AbstractArray

@@ -1,3 +1,4 @@
 ### Added
 
 - Membrane canopy faces: a `canopy_faces` row whose `model` is `sam_membrane` (`MembraneModel`, columns `youngs_modulus`, `poisson_ratio`, `thickness`, `damping` and an optional `slack_frac`) is a triangle of fabric between three points. Its corner forces are the gradient of its strain energy, Saint-Venant–Kirchhoff in plane stress relaxed for wrinkling as in awegroup/Billow, so it carries no compressive stress; its `damping` resists the strain rate. Both backends and `find_equilibrium!` use it, and a run reads and sets its fabric and edge rest lengths through `run_value(sam, :canopy_faces, ...)`. A model that opts in has different physics from its spring net; a model without membranes is unchanged, and a canopy face without the `sam_membrane` model is still ignored.
+- The system plot draws each membrane canopy face as a filled triangle that moves with the run, in `plot`, `replay` and `record` alike; `show_membranes = false` hides them.
