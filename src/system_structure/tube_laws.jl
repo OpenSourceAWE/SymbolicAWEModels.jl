@@ -146,17 +146,16 @@ function fit_softening_exponent(curvature, moment, curvature_knee, moment_knee,
 end
 
 """
-    softening_law(moment_knee, moment_collapse, curvature_knee, exponent,
-                  knee_slope=moment_knee/(moment_collapse − moment_knee))
+    softening_law(moment_knee, moment_collapse, curvature_knee, exponent)
         -> TubeRigidityLaw
 
 The `:bending` [`TubeRigidityLaw`](@ref): linear up to the knee, then a power-law
-approach to `moment_collapse` leaving the knee at `knee_slope`, C1 at the default.
+approach to `moment_collapse`, C1 across the knee.
 """
-softening_law(moment_knee, moment_collapse, curvature_knee, exponent,
-              knee_slope=moment_knee / (moment_collapse - moment_knee)) =
+softening_law(moment_knee, moment_collapse, curvature_knee, exponent) =
     TubeRigidityLaw(:bending, moment_knee / curvature_knee, moment_knee,
-        moment_collapse, curvature_knee, exponent, knee_slope, 0.0, 0.0)
+        moment_collapse, curvature_knee, exponent,
+        moment_knee / (moment_collapse - moment_knee), 0.0, 0.0)
 
 """
     check_tube_geometry(radius, pressure)
