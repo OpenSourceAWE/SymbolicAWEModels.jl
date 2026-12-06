@@ -210,6 +210,22 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
                   early_shape_change(particle, found, 1.2spin)) > 5at_found_speed
     end
 
+    @testset "the tangent is the force's derivative with the aerodynamic loads held" begin
+        stretch!(crosswind!(particle), 1.01)
+        problem = EquilibriumProblem(particle; flying = true)
+        u = copy(particle.integrator.u)
+        loads = loads_at!(problem, u, [0.0, -1.3], 1e-4)
+        aero = SymbolicAWEModels.aero_load(problem,
+                                           SymbolicAWEModels.in_motion(problem, u, loads.spin))
+        @test norm(aero) > 10
+        n, h = length(problem.inertia), 1e-6
+        numeric = reduce(hcat, [-(SymbolicAWEModels.generalized_force(problem,
+            SymbolicAWEModels.move(problem, u, h .* (1:n .== j)), loads.spin, aero) .-
+            loads.force) ./ h for j in 1:n])
+        tangent = SymbolicAWEModels.stiffness(problem, u, loads.spin)
+        @test norm(tangent .- numeric) < 1e-4 * norm(numeric)
+    end
+
     @testset "world-frame damping does not slow a flying kite" begin
         crosswind!(particle)
         undamped = find_equilibrium!(particle; flying = true).velocity

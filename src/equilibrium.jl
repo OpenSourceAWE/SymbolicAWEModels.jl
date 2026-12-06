@@ -16,6 +16,8 @@ struct EquilibriumLayout
     mass::Vector{Float64}
     "whether each translational coordinate belongs to the kite rather than a tether"
     on_kite::Vector{Bool}
+    "output slot of the aerodynamic force on each translational coordinate, 0 for none"
+    aero::Vector{Int}
     "state slots of each dynamic body's principal-frame quaternion, one column per body"
     quaternion::Matrix{Int}
     "state slots of each dynamic body's principal-frame angular velocity"
@@ -110,6 +112,8 @@ function EquilibriumLayout(sam::SymbolicAWEModel)
                 [inertial_mass(sam, :bodies, idx) for idx in free_bodies]]; inner = 3),
         repeat([[!(idx in tether) for idx in free_points]; trues(length(free_bodies))];
                inner = 3),
+        [reduce(vcat, [aero_output(model, idx) for idx in free_points]; init = Int[]);
+         zeros(Int, 3length(free_bodies))],
         reduce(hcat, [state_slots(model, model.body_instances[idx], :Q)
                       for idx in free_bodies]; init = zeros(Int, 4, 0)),
         reduce(hcat, [state_slots(model, model.body_instances[idx], :omega_p)
@@ -121,6 +125,17 @@ function EquilibriumLayout(sam::SymbolicAWEModel)
         [[pulley_rope_mass(sam, role.pulley_idx, role.segment_idx)
           for (_, role) in free_pulleys];
          [twist_inertia(sam, model, idx) for idx in twists]])
+end
+
+"""
+    aero_output(model, idx) -> Vector{Int}
+
+The three output slots of the world aerodynamic force on point `idx` of the kernel
+`model`, zeros where the point carries none.
+"""
+function aero_output(model, idx)
+    slots = aero_force_slots(model, idx)
+    return isempty(slots) ? zeros(Int, 3) : collect(slots)
 end
 
 """
@@ -289,32 +304,58 @@ function in_motion(problem::EquilibriumProblem, u, spin)
 end
 
 """
-    generalized_force(problem, u, spin=zeros(3)) -> Vector
+    generalized_force(problem, u, spin=zeros(3), aero=nothing) -> Vector
 
 The force on each coordinate at `u` moving rigidly with `spin` [N, N m]: the coordinate's
 inertia times how far the model's own acceleration falls short of the steady rotation's,
 the centripetal `spin × (spin × (x - base))` on a point. Rigid motion stretches no
 damper, so only world-frame damping, which [`find_equilibrium!`](@ref) switches off,
-could shift it.
+could shift it. Given `aero`, the points carry those aerodynamic forces [N], held fixed,
+in place of the [`aero_load`](@ref) of `u`.
 """
-function generalized_force(problem::EquilibriumProblem, u, spin = zeros(3))
+function generalized_force(problem::EquilibriumProblem, u, spin = zeros(3),
+                           aero = nothing)
     (; layout, base) = problem
     integrator = problem.sam.integrator
+    moving = in_motion(problem, u, spin)
     du = similar(u)
-    integrator.f(du, in_motion(problem, u, spin), integrator.p, integrator.t)
+    integrator.f(du, moving, integrator.p, integrator.t)
     acceleration = du[problem.rows]
     for (slots, position) in zip(triples(coordinate_ranges(layout).translation),
                                  triples(layout.position))
         acceleration[slots] .-= cross(spin, cross(spin, u[position] .- base))
     end
-    return problem.inertia .* acceleration
+    force = problem.inertia .* acceleration
+    isnothing(aero) || (force .+= aero .- aero_load(problem, moving))
+    return force
+end
+
+"""
+    aero_load(problem, moving) -> Vector
+
+The aerodynamic force [N, world frame] the model puts on each point at the state
+`moving`, velocities included, on the coordinates of the generalized force; zero on
+every other coordinate.
+"""
+function aero_load(problem::EquilibriumProblem, moving)
+    (; aero) = problem.layout
+    load = zeros(length(problem.inertia))
+    any(>(0), aero) || return load
+    (; f, p, t) = problem.sam.integrator
+    output = refresh_outputs!(f.f, moving, p, t).output
+    for (coordinate, slot) in enumerate(aero)
+        slot > 0 && (load[coordinate] = output[slot])
+    end
+    return load
 end
 
 """
     stiffness(problem, u, spin) -> Matrix
 
-Minus the derivative of [`generalized_force`](@ref) with respect to the coordinates, at
-the velocities `spin` gives them: the tangent stiffness, from the model's own Jacobian.
+Minus the derivative of [`generalized_force`](@ref) with respect to the coordinates, each
+moving rigidly with `spin`, with the aerodynamic forces on the points held fixed: the
+tangent stiffness, from the model's own Jacobian, the velocities and centripetal load
+that follow the coordinates, and [`aero_stiffness`](@ref).
 """
 function stiffness(problem::EquilibriumProblem, u, spin)
     (; layout, rows, inertia) = problem
@@ -323,10 +364,35 @@ function stiffness(problem::EquilibriumProblem, u, spin)
     jacobian = similar(integrator.f.jac_prototype, Float64)
     integrator.f.jac(jacobian, moving, integrator.p, integrator.t)
     rates = jacobian[rows, :]
-    turns = [Matrix(rates[:, quat]) * quaternion_turn(moving[quat])
-             for quat in eachcol(layout.quaternion)]
-    return -inertia .* [Matrix(rates[:, layout.position]) reduce(hcat, turns;
-                        init = zeros(length(rows), 0)) Matrix(rates[:, layout.scalar])]
+    circling = kron(I(length(layout.position) ÷ 3), skew(spin))
+    translations = Matrix(rates[:, layout.position]) .+
+                   Matrix(rates[:, layout.velocity]) * circling
+    translations[1:length(layout.position), :] .-= circling * circling
+    turns = [Matrix(rates[:, quat]) * quaternion_turn(moving[quat]) .+
+             Matrix(rates[:, body_spin]) * skew(moving[body_spin])
+             for (quat, body_spin) in zip(eachcol(layout.quaternion),
+                                          eachcol(layout.spin))]
+    return -inertia .* [translations reduce(hcat, turns; init = zeros(length(rows), 0)) Matrix(
+                        rates[:, layout.scalar])] .+ aero_stiffness(problem, u, spin)
+end
+
+"""
+    aero_stiffness(problem, u, spin; step=1e-6) -> Matrix
+
+The derivative of the [`aero_load`](@ref) of `u` moving with `spin` with respect to the
+coordinates, by forward differences of `step` [m, rad].
+"""
+function aero_stiffness(problem::EquilibriumProblem, u, spin; step = 1e-6)
+    n = length(problem.inertia)
+    derivative = zeros(n, n)
+    any(>(0), problem.layout.aero) || return derivative
+    start = aero_load(problem, in_motion(problem, u, spin))
+    for j in 1:n
+        nudged = move(problem, u, step .* (1:n .== j))
+        derivative[:, j] .= (aero_load(problem, in_motion(problem, nudged, spin)) .-
+                             start) ./ step
+    end
+    return derivative
 end
 
 """
@@ -407,29 +473,30 @@ function newton_step(problem::EquilibriumProblem, u, tangent, force, damping)
 end
 
 """
-    energy_slope(problem, u, spin, step, α) -> Float64
+    energy_slope(problem, u, spin, aero, step, α) -> Float64
 
 The rate of change of the potential energy along `step` at `u` moved by `α` of it, moving
-with `spin`: minus the work the generalized force does on it.
+with `spin` under the aerodynamic forces `aero` held fixed: minus the work the
+generalized force does on it.
 """
-energy_slope(problem::EquilibriumProblem, u, spin, step, α) =
-    -dot(generalized_force(problem, move(problem, u, α .* step), spin), step)
+energy_slope(problem::EquilibriumProblem, u, spin, aero, step, α) =
+    -dot(generalized_force(problem, move(problem, u, α .* step), spin, aero), step)
 
 """
-    line_search(problem, u, spin, step, slope) -> Float64
+    line_search(problem, u, spin, aero, step, slope) -> Float64
 
 The fraction of `step` to take: all of it while the energy still falls at its end,
 otherwise one where the energy's `slope` has shrunk to half its size at `u`.
 """
-function line_search(problem::EquilibriumProblem, u, spin, step, slope;
+function line_search(problem::EquilibriumProblem, u, spin, aero, step, slope;
                      max_evaluations = 8)
     low, high = 0.0, 1.0
-    slope_low, slope_high = slope, energy_slope(problem, u, spin, step, 1.0)
+    slope_low, slope_high = slope, energy_slope(problem, u, spin, aero, step, 1.0)
     slope_high <= 0 && return 1.0
     α = high
     for _ in 1:max_evaluations
         α = low + (high - low) * slope_low / (slope_low - slope_high)
-        slope_α = energy_slope(problem, u, spin, step, α)
+        slope_α = energy_slope(problem, u, spin, aero, step, α)
         abs(slope_α) <= 0.5abs(slope) && return α
         slope_α < 0 ? (low, slope_low = α, slope_α) : (high, slope_high = α, slope_α)
     end
@@ -630,20 +697,22 @@ end
                      turn_limit) -> (; u, iterations)
 
 The minimum of the structure's potential energy from `u` moving with `spin`, where it
-carries `force`, under the loads the model holds now: damped Newton steps until no
-coordinate carries more than `tolerance`.
+carries `force`, under the loads the model holds now and the aerodynamic forces on its
+points at `u` held fixed: damped Newton steps until no coordinate carries more than
+`tolerance`.
 """
 function settle_structure(problem::EquilibriumProblem, u, spin, force, tolerance;
                           max_iterations, move_limit, turn_limit)
+    aero = aero_load(problem, in_motion(problem, u, spin))
     residual = largest_load(problem, unbalanced(problem, u, force))
     damping, iterations = 0.0, 0
     while residual > tolerance && iterations < max_iterations
         iterations += 1
         (; step, damping, smallest) = descent_step(problem, u, spin, force, damping)
         step = limit_step(problem, step, move_limit, turn_limit)
-        α = line_search(problem, u, spin, step, -dot(force, step))
+        α = line_search(problem, u, spin, aero, step, -dot(force, step))
         u = move(problem, u, α .* step)
-        force = generalized_force(problem, u, spin)
+        force = generalized_force(problem, u, spin, aero)
         residual = largest_load(problem, unbalanced(problem, u, force))
         damping = α < 0.25 ? max(4damping, smallest) : α == 1 ? damping / 2 : damping
     end

@@ -12,6 +12,7 @@ SymbolicAWEModels.state_slots
 SymbolicAWEModels.tether_points
 SymbolicAWEModels.inertial_mass
 SymbolicAWEModels.twist_inertia
+SymbolicAWEModels.aero_output
 SymbolicAWEModels.quaternion_product
 SymbolicAWEModels.quaternion_turn
 SymbolicAWEModels.skew
@@ -25,7 +26,9 @@ SymbolicAWEModels.kite_mean
 SymbolicAWEModels.fly!
 SymbolicAWEModels.in_motion
 SymbolicAWEModels.generalized_force
+SymbolicAWEModels.aero_load
 SymbolicAWEModels.stiffness
+SymbolicAWEModels.aero_stiffness
 SymbolicAWEModels.move
 SymbolicAWEModels.pose_moment
 SymbolicAWEModels.unbalanced
