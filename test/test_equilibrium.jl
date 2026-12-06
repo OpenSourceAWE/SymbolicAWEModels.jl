@@ -69,7 +69,8 @@ flight.
 """
 function flown_shape_change(sam, duration)
     problem = EquilibriumProblem(sam)
-    kite_points(u) = reshape(u[problem.layout.position], 3, :)[:, problem.layout.on_kite[1:3:end]]
+    on_kite = problem.layout.on_kite[1:3:end]
+    kite_points(u) = reshape(u[problem.layout.position], 3, :)[:, on_kite]
     distances(points) = [norm(a .- b) for a in eachcol(points), b in eachcol(points)]
     tether_force() = norm(run_value(sam, :winches, 1, :force))
     aero_force() = norm(run_value(sam, :wings, 1, :aero_force_b))
@@ -81,7 +82,8 @@ function flown_shape_change(sam, duration)
         push!(tether, tether_force())
         push!(aero, aero_force())
     end
-    return (; shape_change = maximum(abs.(distances(kite_points(sam.integrator.u)) .- start)),
+    flown = distances(kite_points(sam.integrator.u))
+    return (; shape_change = maximum(abs.(flown .- start)),
             start_tether, tether = sum(tether) / length(tether), start_aero,
             aero = sum(aero) / length(aero))
 end
@@ -199,8 +201,9 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         crosswind!(particle)
         damp_points!(particle, 5.0)
         damped = find_equilibrium!(particle; flying = true).velocity
-        @test all(idx -> run_value(particle, :points, idx, :world_frame_damping) == fill(5.0, 3),
-                  eachindex(particle.definition.points))
+        @test all(eachindex(particle.definition.points)) do idx
+            run_value(particle, :points, idx, :world_frame_damping) == fill(5.0, 3)
+        end
         damp_points!(particle, 0.0)
         @test damped ≈ undamped rtol = 1e-6
     end
