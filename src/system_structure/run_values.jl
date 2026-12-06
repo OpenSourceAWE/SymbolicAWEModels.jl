@@ -433,6 +433,10 @@ function run_topology(sys, n_corners)
             body_slot0 = first(slots.bodies) - 1)
 end
 
+"""The lookups of the run `sam` as its definition and aero modes stand."""
+run_topology(sam) =
+    run_topology(sam.definition, n_aero_log_points(sam.aero, sam.definition))
+
 """The indices of the segments on each point of `sys`."""
 function point_segments(sys)
     on_point = [Int[] for _ in sys.points]
@@ -592,11 +596,11 @@ wing_origin(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).ori
 `WingFrame`, `nothing` for none."""
 wing_frame(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).frame
 
-"""The stations of wing `wing_idx` of definition `sys`, from +y to -y."""
+"""The stations of wing `wing_idx` of definition `sys`, in row order."""
 station_indices(sys, wing_idx) =
     [s for (s, station) in enumerate(sys.spanwise_stations) if station.wing == wing_idx]
 
-"""The stations of wing `wing_idx` of `sam`, from +y to -y."""
+"""The stations of wing `wing_idx` of `sam`, in row order."""
 wing_station_idxs(sam, wing_idx) = sam.topology.wing_stations[wing_idx]
 
 """The origin of the body frame of wing `wing_idx` of `sam` in its initial pose [m]: its
@@ -1037,6 +1041,14 @@ end
 law_rigidity(::ElasticTubeModel, sam, tube_idx, column) =
     error("tube $(sam.definition.tubes[tube_idx].name): $column is unset; an elastic " *
           "tube takes no stiffness from its material")
+
+"""Read every rigidity of every tube of `sam`, so a row leaving one unset errors now."""
+function check_tube_rigidities(sam)
+    for (tube_idx, tube) in enumerate(sam.definition.tubes)
+        foreach(column -> tube_rigidity(sam, tube_idx, column),
+                rigidity_fields(tube_columns(tube)))
+    end
+end
 
 """The ends of tube `tube_idx` of `sam` on its two bodies, each from its body's frame
 origin, body frame [m]."""

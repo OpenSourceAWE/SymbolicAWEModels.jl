@@ -38,7 +38,6 @@ function model_aero(mode::AeroPlate{Nothing}, wing, n_stations, set, vsm_set)
 end
 
 is_builtin_aero(::AeroPlate) = true
-aero_mode_tag(::Type{<:AeroPlate}) = "plate"
 function calc_aoa(::AeroPlate, sam, wing_idx)
     va_b = wing_apparent_wind(sam, wing_idx)
     return atan(va_b[3], va_b[1])

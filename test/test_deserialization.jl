@@ -14,9 +14,31 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: KVec3, MVec3, PARTICLE_DYNAMICS,
-    VortexStepMethod
+    VortexStepMethod, KiteGeometry, SerializedModel, model_key, load_serialized_model!,
+    WindFactorReader, WingModel, default_sparse, default_analytic_jacobian
 using KiteUtils
 using LinearAlgebra
+using Serialization
+
+"""The keyword arguments `init!` compiles the model of `sam` with by default."""
+default_flags(sam) = (; sparse=default_sparse(sam.backend),
+                      analytic_jacobian=default_analytic_jacobian(sam.backend))
+
+"""A bin at `path` holding no compiled model, only the key of `sam`'s and `callables`."""
+write_bin(path, sam; callables=Pair{Any, Any}[]) =
+    serialize(path, SerializedModel(; key=model_key(sam; default_flags(sam)...), callables))
+
+"""Whether `changed` takes the bin of the model compiled for `built`."""
+function reuses_bin(built, changed; callables=Pair{Any, Any}[])
+    path = tempname()
+    write_bin(path, built; callables)
+    key = model_key(changed; default_flags(changed)...)
+    return load_serialized_model!(changed, path, key; prn=false)
+end
+
+"""`model` with the fields `changes` replaced."""
+with_fields(model; changes...) = typeof(model)(;
+    (name => getfield(model, name) for name in fieldnames(typeof(model)))..., changes...)
 
 const DESER_YAML = """
 points:
@@ -158,11 +180,13 @@ system:
         vsm_set = VortexStepMethod.VSMSettings(
             joinpath(plate_dir, "vsm_settings.yaml"); data_prefix=false)
 
-        function build_refine(; remake)
+        function build_refine(; remake, lift=0.0)
             set = Settings("system.yaml")
             set.g_earth = 0.0
             sys, transforms = load_authoring(refine_yaml;
                 name="deser_refine", set)
+            transforms[1].elevation += lift
+            KiteGeometry.place!(sys, transforms)
             sys.winches[:main_winch].brake = true
             sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
             init!(sam; remake, remake_vsm=false, prn=false)
@@ -172,8 +196,13 @@ system:
             sam
         end
 
-        sam_fresh = build_refine(; remake=true)    # builds + caches
-        sam_cached = build_refine(; remake=false)  # loads from .bin
+        sam_fresh = build_refine(; remake=true)
+        # The bin the cached model reads was written by a model placed elsewhere.
+        sam_lifted = build_refine(; remake=true, lift=0.2)
+        sam_cached = build_refine(; remake=false)
+        @test sam_lifted.serialized_model.key == sam_cached.serialized_model.key
+        @test run_value(sam_lifted, :points, :kcu, :pos_w) ≉
+              run_value(sam_cached, :points, :kcu, :pos_w)
 
         nodes = [i for i in eachindex(sam_fresh.definition.points)
                  if run_value(sam_fresh, :points, i, :is_wing_node)]
@@ -203,6 +232,27 @@ system:
             @test sam_cached.aero[1].vsm_wing === vsm_wing
         end
 
+        @testset "a run's model key holds while it runs" begin
+            @test model_key(sam_cached; default_flags(sam_cached)...) ==
+                  sam_cached.serialized_model.key
+        end
+
+        @testset "init! with remake_vsm takes the bin of the engine it remade" begin
+            curved = VortexStepMethod.VSMSettings(
+                joinpath(plate_dir, "vsm_settings.yaml"); data_prefix=false)
+            curved.solver_settings.flow_curvature = !vsm_set.solver_settings.flow_curvature
+            set = Settings("system.yaml")
+            sys, transforms = load_authoring(refine_yaml; name="deser_remake", set)
+            remade = SymbolicAWEModel(set, sys; transforms, vsm_set=curved)
+            sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
+            key = model_key(remade; default_flags(remade)...)
+            write_bin(joinpath(get_data_path(), SymbolicAWEModels.get_model_name(sam, key)),
+                      remade)
+            sam.vsm_set = curved
+            init!(sam; remake_vsm=true, create_prob=false, prn=false)
+            @test isnothing(sam.full_sys)
+        end
+
         @testset "a log holds a wing's pose at its body's slot and frame" begin
             logged = SysState(sam_fresh; precision=Float64)
             body = SymbolicAWEModels.wing_body(sam_fresh, 1)
@@ -221,5 +271,139 @@ system:
             @test maximum(norm.(node_values(restored, :aero_force) .-
                                 node_values(sam_fresh, :aero_force))) < 1e-4
         end
+    end
+    @testset "A bin is taken only for the model it was compiled from" begin
+        set_data_path(tmpdir)
+        function point_model(edit=identity; backend=SymbolicAWEModels.MonolithBackend())
+            set = Settings("system.yaml")
+            sys, transforms = load_authoring(yaml_path; name="deser_test_1", set)
+            edit(sys)
+            return SymbolicAWEModel(set, sys; transforms, backend)
+        end
+        function winch_model(dynamics)
+            set = Settings("system.yaml")
+            points = KiteGeometry.Point[
+                Point(; name=:mass, pos_ENU=[0.0, 0.0, -100.0], extra_mass=5.0),
+                Point(; name=:anchor, pos_ENU=[0.0, 0.0, 0.0], fixed=true)]
+            segments, materials = KiteGeometry.Segment[], KiteGeometry.MaterialTable()
+            tethers = [KiteGeometry.expand_tether!(points, segments, fill(nothing, 2),
+                :line, :mass, :anchor, 1, set, materials; model=KiteGeometry.NoModel(),
+                segment_model=SegmentSpring())]
+            winches = [Winch(; name=:winch, tethers=[:line], winch_point=:anchor,
+                             model=WinchModel(; dynamics))]
+            sys = system_definition("deser_winch", set; points, segments, materials,
+                                    tethers, winches)
+            return SymbolicAWEModel(set, sys)
+        end
+        plate_dir = joinpath(mktempdir(), "2plate_kite")
+        cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), plate_dir)
+        vsm_set = VortexStepMethod.VSMSettings(joinpath(plate_dir, "vsm_settings.yaml");
+                                               data_prefix=false)
+        function plate_model(edit=(sys, transforms) -> nothing;
+                             backend=SymbolicAWEModels.MonolithBackend())
+            set_data_path(plate_dir)
+            set = Settings("system.yaml")
+            sys, transforms = load_authoring(
+                joinpath(plate_dir, "particle_structural_geometry.yaml");
+                name="deser_refine", set)
+            edit(sys, transforms)
+            return SymbolicAWEModel(set, sys; transforms, vsm_set, backend)
+        end
+        edit_wing(; changes...) = (sys, _) ->
+            (sys.wings[1].model = with_fields(sys.wings[1].model; changes...))
+
+        @testset "an unchanged structure reuses the bin" begin
+            @test reuses_bin(point_model(), point_model())
+            @test reuses_bin(plate_model(), plate_model())
+        end
+        @testset "a changed run value reuses the bin" begin
+            heavier = point_model(sys -> sys.points[1].extra_mass = 2.0)
+            @test reuses_bin(point_model(), heavier)
+        end
+        @testset "another placement reuses the bin" begin
+            lifted = plate_model() do sys, transforms
+                transforms[1].elevation += 0.2
+                KiteGeometry.place!(sys, transforms)
+            end
+            @test reuses_bin(plate_model(), lifted)
+        end
+        @testset "a model placed from another base point keeps a bin of its own" begin
+            name(sam) = SymbolicAWEModels.get_model_name(sam,
+                model_key(sam; default_flags(sam)...))
+            from_kcu = plate_model() do sys, transforms
+                transforms[1].base_point = KiteGeometry.row_index(sys.points, :kcu)
+            end
+            @test name(from_kcu) != name(plate_model())
+        end
+        @testset "a changed structure refuses the bin" begin
+            @test !reuses_bin(point_model(), point_model(sys -> sys.points[1].fixed = true))
+        end
+        @testset "a winch's dynamics model refuses the bin of another" begin
+            torque = winch_model(TorqueWinch())
+            cascaded = winch_model(CascadedLengthWinch(; v_max=2.0, position_gain=3.0,
+                                                       velocity_gain=4.0))
+            @test reuses_bin(torque, winch_model(TorqueWinch()))
+            @test !reuses_bin(torque, cascaded)
+        end
+        @testset "a wing's aero_scale_chord refuses the bin of another" begin
+            @test !reuses_bin(plate_model(), plate_model(edit_wing(; aero_scale_chord=0.1)))
+        end
+        @testset "a point's damping set or not refuses the other's kernel bin" begin
+            kernel = SymbolicAWEModels.KernelBackend()
+            undamped = point_model(; backend=kernel) do sys
+                sys.points[1].model.body_frame_damping = nothing
+            end
+            @test !reuses_bin(point_model(; backend=kernel), undamped)
+        end
+        @testset "group_points_moment refuses the other's kernel bin" begin
+            kernel = SymbolicAWEModels.KernelBackend()
+            grouped = something(plate_model().definition.wings[1].model.group_points_moment,
+                                false)
+            @test !reuses_bin(plate_model(; backend=kernel),
+                              plate_model(edit_wing(; group_points_moment=!grouped);
+                                          backend=kernel))
+        end
+        @testset "a point's wing edited after the model was made refuses the bin" begin
+            built, edited = plate_model(), plate_model()
+            edited.definition.points[:steering_left].model.wing_idx = nothing
+            @test !reuses_bin(built, edited)
+        end
+        @testset "a callable parameter of another type refuses the bin" begin
+            sam = point_model()
+            wind_factor = typeof(WindFactorReader()(sam))
+            @test reuses_bin(sam, point_model();
+                             callables=[WindFactorReader() => wind_factor])
+            @test !reuses_bin(sam, point_model(); callables=[WindFactorReader() => Float64])
+        end
+    end
+
+    @testset "init! keeps the Jacobian options it was asked for" begin
+        set_data_path(tmpdir)
+        set = Settings("system.yaml")
+        sys, transforms = load_authoring(yaml_path; name="deser_test_1", set)
+        sam = SymbolicAWEModel(set, sys; transforms)
+        init!(sam; sparse=false, prn=false)
+        init!(sam; sparse=true, prn=false)
+        @test !isnothing(sam.prob.prob.f.jac_prototype)
+        init!(sam; sparse=false, prn=false)
+        @test isnothing(sam.prob.prob.f.jac_prototype)
+    end
+
+    @testset "a bin built without a problem gives a later run its own values" begin
+        set_data_path(tmpdir)
+        function falling_point(g_earth)
+            set = Settings("system.yaml")
+            set.g_earth, set.v_wind = g_earth, 0.0
+            sys, transforms = load_authoring(yaml_path; name="deser_test_3", set)
+            return SymbolicAWEModel(set, sys; transforms)
+        end
+        init!(falling_point(0.0); remake=true, create_prob=false, create_lin_prob=true,
+              prn=false)
+        sam = falling_point(9.81)
+        init!(sam; prn=false)
+        for _ in 1:10
+            next_step!(sam; dt=0.01, vsm_interval=0)
+        end
+        @test run_value(sam, :points, :test_point, :vel_w)[3] < -0.5
     end
 end

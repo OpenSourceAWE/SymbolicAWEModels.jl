@@ -33,7 +33,15 @@ SymbolicAWEModels.build_vsm_solver
 ```@docs
 SymbolicAWEModels.reinit!
 SymbolicAWEModels.reposition!
-SymbolicAWEModels.get_set_hash
+SymbolicAWEModels.model_key
+SymbolicAWEModels.BAKED_SETTINGS
+SymbolicAWEModels.run_fields
+SymbolicAWEModels.scratch_fields
+SymbolicAWEModels.key_walk!
+SymbolicAWEModels.key_write!
+SymbolicAWEModels.TYPE_TEXT
+SymbolicAWEModels.callables_fit
+SymbolicAWEModels.callable_types
 ```
 
 ## Physics and geometry helpers
@@ -145,7 +153,6 @@ SymbolicAWEModels.write_wing_scalars!
 SymbolicAWEModels.sync_aero_density!
 SymbolicAWEModels.load_serialized_model!
 SymbolicAWEModels.in_memory
-SymbolicAWEModels.backend_tag
 SymbolicAWEModels.default_autodiff
 SymbolicAWEModels.default_analytic_jacobian
 SymbolicAWEModels.default_sparse
@@ -263,7 +270,6 @@ SymbolicAWEModels.AeroSpec
 SymbolicAWEModels.setup_model_aero!
 SymbolicAWEModels.couples_to_sections
 SymbolicAWEModels.has_vsm_wing
-SymbolicAWEModels.aero_mode_tag
 SymbolicAWEModels.calc_side_slip
 SymbolicAWEModels.validate_aero_component
 SymbolicAWEModels.validate_aero_structure

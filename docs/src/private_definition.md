@@ -22,6 +22,7 @@ SymbolicAWEModels.wing_aero_spec
 SymbolicAWEModels.wing_dynamics_type
 SymbolicAWEModels.wing_station_idxs
 SymbolicAWEModels.unit_inertia_tensor
+SymbolicAWEModels.matrix_rows
 KiteGeometry.wing_spec(::SymbolicAWEModels.WingModel)
 SymbolicAWEModels.BodyModel
 SymbolicAWEModels.register_definition_models
@@ -50,6 +51,9 @@ SymbolicAWEModels.origin_ENU
 ```@docs
 SymbolicAWEModels.torque_winch
 SymbolicAWEModels.winch_dynamics
+SymbolicAWEModels.WINCH_DYNAMICS
+Base.copy(::SymbolicAWEModels.AbstractWinchModel)
+Base.copy(::SymbolicAWEModels.WinchModel)
 KiteGeometry.document_cell(::SymbolicAWEModels.AbstractWinchModel)
 ```
 
@@ -157,13 +161,13 @@ SymbolicAWEModels.station_vsm
 SymbolicAWEModels.station_vsm_value
 SymbolicAWEModels.station_y_airf
 SymbolicAWEModels.law_rigidity
-SymbolicAWEModels.structure_hash
 SymbolicAWEModels.tube_anchors_b
 SymbolicAWEModels.tube_column
 SymbolicAWEModels.tube_columns
 SymbolicAWEModels.tube_rest
 SymbolicAWEModels.tube_rest_value
 SymbolicAWEModels.tube_rigidity
+SymbolicAWEModels.check_tube_rigidities
 SymbolicAWEModels.update_run_state!
 SymbolicAWEModels.validate_run
 SymbolicAWEModels.vsm_point_to_struct

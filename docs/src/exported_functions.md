@@ -115,6 +115,7 @@ components must respect the connector contract enforced by
 winch_component
 is_builtin_winch
 validate_winch_component
+register_winch_dynamics!
 ```
 
 ## Run values

@@ -199,7 +199,7 @@ whose `va_in` is gathered at equal weight over the wing's nodes and whose
 The four lag constants are **registered parameters**, read from the wing's aero mode,
 `unsteady_aero(sam.aero[wing_idx])`, like any other tunable scalar in the model. Only the
 `wagner` switch itself is structure — it is what adds or removes the two states — so it
-alone reaches the model cache key. A retuned lag is synced into the integrator at the
+alone counts by value in the model's key. A retuned lag is synced into the integrator at the
 next `init!` or aerodynamic refresh, not rebuilt, which is what makes sweeping the
 constants cheap.
 
