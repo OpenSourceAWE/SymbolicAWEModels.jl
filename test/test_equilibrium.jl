@@ -215,8 +215,8 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         problem = EquilibriumProblem(particle; flying = true)
         u = copy(particle.integrator.u)
         loads = loads_at!(problem, u, [0.0, -1.3], 1e-4)
-        aero = SymbolicAWEModels.aero_load(problem,
-                                           SymbolicAWEModels.in_motion(problem, u, loads.spin))
+        moving = SymbolicAWEModels.in_motion(problem, u, loads.spin)
+        aero = SymbolicAWEModels.aero_load(problem, moving)
         @test norm(aero) > 10
         n, h = length(problem.inertia), 1e-6
         numeric = reduce(hcat, [-(SymbolicAWEModels.generalized_force(problem,

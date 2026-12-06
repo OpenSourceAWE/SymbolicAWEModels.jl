@@ -372,8 +372,9 @@ function stiffness(problem::EquilibriumProblem, u, spin)
              Matrix(rates[:, body_spin]) * skew(moving[body_spin])
              for (quat, body_spin) in zip(eachcol(layout.quaternion),
                                           eachcol(layout.spin))]
-    return -inertia .* [translations reduce(hcat, turns; init = zeros(length(rows), 0)) Matrix(
-                        rates[:, layout.scalar])] .+ aero_stiffness(problem, u, spin)
+    bodies = reduce(hcat, turns; init = zeros(length(rows), 0))
+    return -inertia .* [translations bodies Matrix(rates[:, layout.scalar])] .+
+           aero_stiffness(problem, u, spin)
 end
 
 """
