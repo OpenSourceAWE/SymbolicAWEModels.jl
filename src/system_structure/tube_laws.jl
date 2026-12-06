@@ -41,14 +41,15 @@ Strain-energy law of one inflated-tube mode of a Timoshenko tube
 ([`TimoshenkoTubeModel`](@ref)). Its one definition is the energy per length
 [`strain_energy`](@ref)`(law, x)` [J/m] of the mode's strain or curvature `x` [1/m]; its
 moment is the derivative ([`law_moment`](@ref)), and called as `law(x)` it is the secant
-rigidity `law_moment(law, x)/x`. `mode` picks the energy: `:saturating` (Breukels bending,
-`M = M_c·(1 − exp(−EI0·κ/M_c))`), `:softening` (Comer-Levy bending: `EI0` up to the knee,
-then a power-law approach to `M_c`) or `:torsion` (Breukels, `M = c1·atan(c2·κ)`).
+rigidity `law_moment(law, x)/x`. `mode` picks the energy: `:bending` (`EI0` up to the
+knee, then a power-law approach to `M_c`: the Breukels fit and Comer-Levy), `:saturating`
+(Breukels' curve itself, `M = M_c·(1 − exp(−EI0·κ/M_c))`) or `:torsion` (Breukels,
+`M = c1·atan(c2·κ)`).
 
 $(TYPEDFIELDS)
 """
 struct TubeRigidityLaw
-    "Which energy this law is: `:saturating`, `:softening` or `:torsion`."
+    "Which energy this law is: `:bending`, `:saturating` or `:torsion`."
     mode::Symbol
     "Bending rigidity at zero curvature [N·m²]."
     EI0::Float64
@@ -114,7 +115,7 @@ end
     fit_softening_exponent(curvature, moment, curvature_knee, moment_knee,
                            moment_collapse) -> Float64
 
-Decay exponent of the `:softening` [`TubeRigidityLaw`](@ref) minimising the relative
+Decay exponent of the [`softening_law`](@ref) minimising the relative
 moment error over sampled post-knee `(curvature, moment)`. Golden-section search over
 `SOFTENING_EXPONENT_RANGE`, since the exponent enters the curvature scale too.
 """
@@ -145,15 +146,17 @@ function fit_softening_exponent(curvature, moment, curvature_knee, moment_knee,
 end
 
 """
-    softening_law(moment_knee, moment_collapse, curvature_knee, exponent)
+    softening_law(moment_knee, moment_collapse, curvature_knee, exponent,
+                  knee_slope=moment_knee/(moment_collapse − moment_knee))
         -> TubeRigidityLaw
 
-The `:softening` [`TubeRigidityLaw`](@ref), linear up to the knee and C1 across it.
+The `:bending` [`TubeRigidityLaw`](@ref): linear up to the knee, then a power-law
+approach to `moment_collapse` leaving the knee at `knee_slope`, C1 at the default.
 """
-softening_law(moment_knee, moment_collapse, curvature_knee, exponent) =
-    TubeRigidityLaw(:softening, moment_knee / curvature_knee, moment_knee,
-        moment_collapse, curvature_knee, exponent,
-        moment_knee / (moment_collapse - moment_knee), 0.0, 0.0)
+softening_law(moment_knee, moment_collapse, curvature_knee, exponent,
+              knee_slope=moment_knee / (moment_collapse - moment_knee)) =
+    TubeRigidityLaw(:bending, moment_knee / curvature_knee, moment_knee,
+        moment_collapse, curvature_knee, exponent, knee_slope, 0.0, 0.0)
 
 """
     check_tube_geometry(radius, pressure)
@@ -282,14 +285,50 @@ function tube_law_rigidities(material, diameter, pressure)
 end
 
 """
-    tube_bending_law(radius, pressure, constants) -> TubeRigidityLaw
+    tube_bending_law(radius, pressure, constants; n_samples=120) -> TubeRigidityLaw
 
-Breukels bending law of an inflated tube (`radius` [m], `pressure` [bar]): the
-`:saturating` energy whose moment `M = M_c·(1 − exp(−EI0·κ/M_c))` is the Breukels 1 m
-cantilever tip-force curve, with `EI0` from [`tube_linear_rigidities`](@ref) and `M_c`
-its saturation force times 1 m. Collapse is not modelled: the moment saturates.
+Breukels bending rigidity law `EI(κ)` of an inflated tube (`radius` [m],
+`pressure` [bar]): moment-curvature samples from the tip-force curve (curvature
+`κ = 3·(δ - δ_shear)` of the 1 m cantilever), knee seeded at half the collapse
+moment, and the post-knee exponent from a least-squares fit of
+`M_c - M = (M_c - M_knee)·(κ_knee/κ)^a` on the sampled tail. The knee is a fitting
+anchor, not a tangency — the Breukels curve never runs at `EI0` — so the law is C0
+there, not C1.
 """
-function tube_bending_law(radius, pressure, constants=breukels_constants())
+function tube_bending_law(radius, pressure, constants=breukels_constants();
+                          n_samples=120)
+    _, GA, EI0, _ = tube_linear_rigidities(radius, pressure, constants)
+    collapse = breukels_collapse_deflection(radius, pressure, constants)
+    moment_collapse = breukels_tip_force(collapse, radius, pressure, constants)
+    moment_knee = 0.5 * moment_collapse
+    curvature_knee = moment_knee / EI0
+    deflections = range(0.0, collapse; length=n_samples)[2:end]
+    x = Float64[]
+    y = Float64[]
+    for δ in deflections
+        moment = breukels_tip_force(δ, radius, pressure, constants)
+        moment_knee < moment < 0.999 * moment_collapse || continue
+        δ_shear = moment / (TUBE_SHEAR_COEFF * GA)
+        κ = 3 * (δ - δ_shear)
+        push!(x, log(curvature_knee / κ))
+        push!(y, log((moment_collapse - moment) /
+                     (moment_collapse - moment_knee)))
+    end
+    exponent = isempty(x) ? 1.0 : x \ y
+    return TubeRigidityLaw(:bending, EI0, moment_knee, moment_collapse,
+        curvature_knee, exponent, exponent, 0.0, 0.0)
+end
+
+"""
+    tube_saturating_bending_law(radius, pressure, constants) -> TubeRigidityLaw
+
+Breukels bending law of an inflated tube (`radius` [m], `pressure` [bar]) as
+awegroup/Billow has it: the `:saturating` energy whose moment
+`M = M_c·(1 − exp(−EI0·κ/M_c))` is the Breukels 1 m cantilever tip-force curve, with
+`EI0` from [`tube_linear_rigidities`](@ref) and `M_c` its saturation force times 1 m.
+Collapse is not modelled: the moment saturates.
+"""
+function tube_saturating_bending_law(radius, pressure, constants=breukels_constants())
     _, _, EI0, _ = tube_linear_rigidities(radius, pressure, constants)
     moment_collapse, _ = breukels_tip_force_coefficients(radius, pressure, constants)
     return TubeRigidityLaw(:saturating, EI0, 0.0, moment_collapse, 0.0, 0.0, 0.0,
@@ -398,9 +437,10 @@ end
 
 Curvature-softening bending law of an inflated tube from the analytical Comer-Levy
 wrinkled section (`radius` [m], `pressure` [Pa], `membrane_stiffness` `E·t` [N/m]): the
-`:softening` [`TubeRigidityLaw`](@ref), linear `EI0 = E·t·π·r³` below the wrinkling
-knee, then the smooth power-law approach to the collapse moment `M_c = p·π·r³` fitted
-from the closed-form section curve. C1 across the knee, where the section itself has
+[`softening_law`](@ref), linear `EI0 = E·t·π·r³` below the wrinkling knee, then the
+smooth power-law approach to the collapse moment `M_c = p·π·r³` fitted from the
+closed-form section curve. The drop-in replacement for [`tube_bending_law`](@ref) and,
+unlike it, valid past collapse. C1 across the knee, where the section itself has
 `dM/dκ → EI0`.
 """
 function comer_levy_bending_law(radius, pressure, membrane_stiffness; n_samples=60)

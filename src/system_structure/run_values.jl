@@ -998,6 +998,10 @@ model's, else those of a [`TimoshenkoTubeModel`](@ref) with every column unset.
 tube_columns(tube) =
     tube.model isa KiteGeometry.NoModel ? TimoshenkoTubeModel() : tube.model
 
+"""The [`TubeFormulation`](@ref) of tube `tube_idx` of `sam`."""
+tube_formulation(sam, tube_idx) =
+    tube_formulation(tube_columns(sam.definition.tubes[tube_idx]))
+
 """
     tube_column(sam, tube_idx, column, fallback)
 

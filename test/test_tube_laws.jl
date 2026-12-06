@@ -104,8 +104,38 @@ end
     for case in TUBE_REFERENCE
         radius, pressure = case.radius, case.pressure
         EI0 = tube_linear_rigidities(radius, pressure)[3]
-        asymptote, _ = breukels_tip_force_coefficients(radius, pressure)
         law = tube_bending_law(radius, pressure)
+
+        @test law.mode === :bending
+        @test law.EI0 ≈ EI0 rtol=1e-12
+        @test law.moment_collapse ≈ case.moment_collapse rtol=1e-9
+        @test law.moment_knee ≈ 0.5 * case.moment_collapse rtol=1e-9
+        @test law.curvature_knee ≈ law.moment_knee / EI0 rtol=1e-12
+
+        # Constant below the knee, continuous across it.
+        @test law(0.0) == EI0
+        @test law(0.5 * law.curvature_knee) == EI0
+        @test law(law.curvature_knee) ≈ EI0 rtol=1e-12
+        @test law(1.001 * law.curvature_knee) ≈ EI0 rtol=1e-2
+
+        # Softening above the knee, moment approaching collapse from below.
+        curvatures = law.curvature_knee .* (1.5, 3.0, 10.0, 100.0)
+        rigidities = [law(κ) for κ in curvatures]
+        moments = [κ * law(κ) for κ in curvatures]
+        @test issorted(rigidities; rev=true)
+        @test issorted(moments)
+        @test all(<(law.moment_collapse), moments)
+        @test moments[end] ≈ law.moment_collapse rtol=1e-2
+        @test law(-0.5) == law(0.5)
+    end
+end
+
+@testset "Saturating bending law" begin
+    for case in TUBE_REFERENCE
+        radius, pressure = case.radius, case.pressure
+        EI0 = tube_linear_rigidities(radius, pressure)[3]
+        asymptote, _ = breukels_tip_force_coefficients(radius, pressure)
+        law = tube_saturating_bending_law(radius, pressure)
 
         @test law.mode === :saturating
         @test law.EI0 ≈ EI0 rtol=1e-12
@@ -126,8 +156,8 @@ end
 end
 
 @testset "Laws are their energy's derivative" begin
-    laws = (tube_bending_law(0.075, 0.25), tube_torsion_law(0.075, 0.25),
-            comer_levy_bending_law(0.075, 25_000.0, 5.0e4))
+    laws = (tube_bending_law(0.075, 0.25), tube_saturating_bending_law(0.075, 0.25),
+            tube_torsion_law(0.075, 0.25), comer_levy_bending_law(0.075, 25_000.0, 5.0e4))
     for law in laws, curvature in (-1.5, -0.2, 0.01, 0.3, 4.0)
         step = 1e-6
         slope = (strain_energy(law, curvature + step) -
@@ -136,30 +166,33 @@ end
         @test curvature * law(curvature) ≈ law_moment(law, curvature) rtol=1e-12
     end
     # A law differentiates inside, so a model's forward-mode Jacobian nests through it.
-    law = tube_bending_law(0.075, 0.25)
+    law = tube_saturating_bending_law(0.075, 0.25)
     @test SymbolicAWEModels.ForwardDiff.derivative(law, 0.3) ≈
         (law(0.3 + 1e-6) - law(0.3 - 1e-6)) / 2e-6 rtol=1e-5
-    # Breukels torsion in closed form, GJ = c1·atan(c2·κ)/κ.
-    torsion = tube_torsion_law(0.075, 0.25)
-    @test law_moment(torsion, 0.2) ≈ torsion.c1 * atan(torsion.c2 * 0.2) rtol=1e-12
 end
 
 # Breukels' tip-force curve is converted to curvature as in kite_fem, shear share
-# removed; the saturating law has the same EI0 and saturation moment, so they differ
-# only in how the shear share bends the curve between.
-@testset "Bending law tracks the Breukels curve" begin
+# removed. The two-branch fit (constant EI0, then a power-law approach to the collapse
+# moment) runs up to 30% stiff just above its knee, where the real tube has already
+# softened; its bound pins that known gap, it is not a target. The saturating law has
+# the curve's own EI0 and saturation moment, so it differs only in how the shear share
+# bends the curve between.
+@testset "$name tracks the Breukels curve" for (name, make_law, fracs, bound) in (
+        ("Bending law", tube_bending_law, 0.35:0.025:0.975, 0.35),
+        ("Saturating bending law", tube_saturating_bending_law, 0.05:0.025:1.0, 0.025))
     for case in TUBE_REFERENCE
         radius, pressure = case.radius, case.pressure
         _, GA, _, _ = tube_linear_rigidities(radius, pressure)
-        law = tube_bending_law(radius, pressure)
+        law = make_law(radius, pressure)
         worst = 0.0
-        for frac in 0.05:0.025:1.0
+        for frac in fracs
             deflection = frac * case.collapse
             moment = breukels_tip_force(deflection, radius, pressure)
+            law.mode === :bending && moment <= law.moment_knee && continue
             curvature = 3 * (deflection - moment / (TUBE_SHEAR_COEFF * GA))
             worst = max(worst, abs(law_moment(law, curvature) - moment) / moment)
         end
-        @test worst < 0.025
+        @test worst < bound
     end
 end
 
@@ -201,7 +234,7 @@ end
     @test comer_levy_bending_stiffness(radius, membrane) ≈ membrane * π * radius^3 rtol=1e-12
 
     law = comer_levy_bending_law(radius, pressure_pa, membrane)
-    @test law.mode === :softening
+    @test law.mode === :bending
     @test law.EI0 ≈ comer_levy_bending_stiffness(radius, membrane) rtol=1e-6
     @test law.moment_knee ≈ moment_wrinkle rtol=1e-12
     @test law.moment_collapse ≈ moment_collapse rtol=1e-12

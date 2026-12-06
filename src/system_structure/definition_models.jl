@@ -243,18 +243,20 @@ function Base.setproperty!(model::WinchModel{W}, property::Symbol, value) where 
 end
 
 """
-    TimoshenkoTubeModel
+    TimoshenkoTubeModel{F <: TubeFormulation}
 
-The columns of a KiteGeometry `tubes` row with model `timoshenko`, each `nothing` where the
-row leaves it unset: a 2-node corotational Timoshenko beam element, whose stiffness couples
-each node's transverse displacement to its rotation (shear reduction
-`Φ = 12·EI/(k·GA·L²)`); a chain of tubes forms a beam. A rigidity is a number or, in a
-structure built in Julia, a callable of its strain or curvature returning the effective
-rigidity there; one left unset follows from the tube's material.
+The columns of a KiteGeometry `tubes` row with model `timoshenko` (`F` =
+[`ForceLaws`](@ref), the default) or `timoshenko_energy` (`F` = [`StrainEnergy`](@ref)),
+each `nothing` where the row leaves it unset: a 2-node corotational Timoshenko beam
+element, whose stiffness couples each node's transverse displacement to its rotation
+(shear reduction `Φ = 12·EI/(k·GA·L²)`); a chain of tubes forms a beam. A rigidity is a
+number or, in a structure built in Julia, a callable of its strain or curvature returning
+the effective rigidity there; one left unset follows from the tube's material.
 
 $(TYPEDFIELDS)
 """
-@kwdef mutable struct TimoshenkoTubeModel <: KiteGeometry.AbstractModel
+@kwdef mutable struct TimoshenkoTubeModel{F <: TubeFormulation} <:
+                      KiteGeometry.AbstractModel
     "Axial rigidity [N]."
     EA::Any = nothing
     "Shear rigidity [N]."
@@ -274,22 +276,26 @@ $(TYPEDFIELDS)
     "Tube end in the second body's frame, from its frame origin [m]."
     anchor_b::Union{Nothing, Vector{Float64}} = nothing
 end
-KiteGeometry.model_columns(::Type{TimoshenkoTubeModel}) =
+TimoshenkoTubeModel(columns...) = TimoshenkoTubeModel{ForceLaws}(columns...)
+KiteGeometry.model_columns(::Type{<:TimoshenkoTubeModel}) =
     (:EA, :GA, :GJ, :EIy, :EIz, :shear_coeff, :damping, :anchor_a, :anchor_b)
 
 
 """
-    ElasticTubeModel
+    ElasticTubeModel{F <: TubeFormulation}
 
-The columns of a KiteGeometry `tubes` row with model `elastic`, each `nothing` where the
-row leaves it unset: a lumped 6-DOF spring between the tube's two ends, their relative pose
-in the first body's frame split into axial, shear, torsion and bending springs. A
-stiffness is a number (force `k·Δ`) or, in a structure built in Julia, a callable of its
-displacement or angle (force `f(Δ)`); every stiffness must be set.
+The columns of a KiteGeometry `tubes` row with model `elastic` (`F` =
+[`ForceLaws`](@ref), the default) or `elastic_energy` (`F` = [`StrainEnergy`](@ref)),
+each `nothing` where the row leaves it unset: a lumped 6-DOF spring between the tube's
+two ends, their relative pose in the first body's frame split into axial, shear, torsion
+and bending springs. A stiffness is a number (force `k·Δ`) or, in a structure built in
+Julia, a callable of its displacement or angle (force `f(Δ)`); every stiffness must be
+set.
 
 $(TYPEDFIELDS)
 """
-@kwdef mutable struct ElasticTubeModel <: KiteGeometry.AbstractModel
+@kwdef mutable struct ElasticTubeModel{F <: TubeFormulation} <:
+                      KiteGeometry.AbstractModel
     "Axial stiffness [N/m]."
     stiffness_axial::Any = nothing
     "Shear stiffness [N/m]."
@@ -305,9 +311,17 @@ $(TYPEDFIELDS)
     "Tube end in the second body's frame, from its frame origin [m]."
     anchor_b::Union{Nothing, Vector{Float64}} = nothing
 end
-KiteGeometry.model_columns(::Type{ElasticTubeModel}) =
+ElasticTubeModel(columns...) = ElasticTubeModel{ForceLaws}(columns...)
+KiteGeometry.model_columns(::Type{<:ElasticTubeModel}) =
     (:stiffness_axial, :stiffness_shear, :stiffness_torsion, :stiffness_bending,
      :damping, :anchor_a, :anchor_b)
+
+"""
+    tube_formulation(model) -> TubeFormulation
+
+The [`TubeFormulation`](@ref) of the tube row model `model`.
+"""
+tube_formulation(::Union{TimoshenkoTubeModel{F}, ElasticTubeModel{F}}) where {F} = F()
 
 """
     rigidity_fields(model) -> Tuple
@@ -346,7 +360,8 @@ end
 Register SymbolicAWEModels' models of each KiteGeometry block, so `load_authoring` and
 `load_structure` read its columns into them: the default model of points, segments,
 stations, wings, pulleys, bodies and winches, and the tube models `timoshenko`, the
-default, and `elastic`.
+default, and `elastic`, each also as `timoshenko_energy` and `elastic_energy` with
+[`StrainEnergy`](@ref) forces.
 """
 function register_definition_models()
     register_model!(:points, "sam_point", PointModel,
@@ -370,11 +385,15 @@ function register_definition_models()
     register_model!(:winches, "sam_winch", WinchModel,
                     ("m/s", "-", "-", "m/s", "N", "N*s/m", "kg*m^2", "-");
                     default=true)
-    register_model!(:tubes, "timoshenko", TimoshenkoTubeModel,
-                    ("N", "N", "N*m^2", "N*m^2", "N*m^2", "-", "s", "m", "m");
-                    default=true)
-    register_model!(:tubes, "elastic", ElasticTubeModel,
-                    ("N/m", "N/m", "N*m/rad", "N*m/rad", "s", "m", "m"))
+    timoshenko_units = ("N", "N", "N*m^2", "N*m^2", "N*m^2", "-", "s", "m", "m")
+    elastic_units = ("N/m", "N/m", "N*m/rad", "N*m/rad", "s", "m", "m")
+    register_model!(:tubes, "timoshenko", TimoshenkoTubeModel{ForceLaws},
+                    timoshenko_units; default=true)
+    register_model!(:tubes, "elastic", ElasticTubeModel{ForceLaws}, elastic_units)
+    register_model!(:tubes, "timoshenko_energy", TimoshenkoTubeModel{StrainEnergy},
+                    timoshenko_units)
+    register_model!(:tubes, "elastic_energy", ElasticTubeModel{StrainEnergy},
+                    elastic_units)
     foreach(register_winch_dynamics!, (TorqueWinch, CascadedLengthWinch))
     return nothing
 end

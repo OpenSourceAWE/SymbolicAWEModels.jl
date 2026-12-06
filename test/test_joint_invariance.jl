@@ -148,28 +148,29 @@ log_decrement(zeta) = exp(-2π * zeta / sqrt(1 - zeta^2))
                      extra_inertia_KA=Matrix(Diagonal(inertia))))
     end
 
-    """Two bodies joined by one Timoshenko element."""
-    function timoshenko_pair(; damping=0.0, type_a=DYNAMIC)
+    """Two bodies joined by one Timoshenko element of `formulation`."""
+    function timoshenko_pair(; damping=0.0, type_a=DYNAMIC, formulation=ForceLaws)
         node_a, node_b = pair_bodies(type_a)
         tube = Tube(; name=:tube, bodies=(:nodeA, :nodeB), diameter=0.1, pressure=3e4,
             material=:breukels2011,
-            model=TimoshenkoTubeModel(; EA, GA=1500.0, GJ, EIy=100.0, EIz=100.0,
-                                      shear_coeff=5 / 6, damping))
+            model=TimoshenkoTubeModel{formulation}(; EA, GA=1500.0, GJ, EIy=100.0,
+                                                   EIz=100.0, shear_coeff=5 / 6, damping))
         return system_definition("joint_invariance_test", set; materials,
             bodies=[node_a, node_b], tubes=[tube])
     end
 
-    """Two bodies joined by one lumped 6-DOF elastic tube with separated anchors."""
-    function elastic_pair(; damping=0.0, type_a=DYNAMIC)
+    """Two bodies joined by one lumped 6-DOF elastic tube of `formulation` with separated
+    anchors."""
+    function elastic_pair(; damping=0.0, type_a=DYNAMIC, formulation=ForceLaws)
         node_a, node_b = pair_bodies(type_a)
         # Anchors deliberately separated; coincident ones make Δv vanish anyway,
         # and only separated ones exercise the transport couple on body A.
         tube = Tube(; name=:tube, bodies=(:nodeA, :nodeB), diameter=0.1, pressure=3e4,
             material=:breukels2011,
-            model=ElasticTubeModel(; stiffness_axial=axial_stiffness,
-                                   stiffness_shear=axial_stiffness, stiffness_torsion=20.0,
-                                   stiffness_bending=20.0, damping,
-                                   anchor_a=[0.25, 0.0, 0.0], anchor_b=[-0.25, 0.0, 0.0]))
+            model=ElasticTubeModel{formulation}(; stiffness_axial=axial_stiffness,
+                stiffness_shear=axial_stiffness, stiffness_torsion=20.0,
+                stiffness_bending=20.0, damping,
+                anchor_a=[0.25, 0.0, 0.0], anchor_b=[-0.25, 0.0, 0.0]))
         return system_definition("joint_invariance_test", set; materials,
             bodies=[node_a, node_b], tubes=[tube])
     end
@@ -180,6 +181,10 @@ log_decrement(zeta) = exp(-2π * zeta / sqrt(1 - zeta^2))
         ("Timoshenko tube, Rayleigh", () -> timoshenko_pair(; damping=0.02)),
         ("Elastic tube, undamped", () -> elastic_pair()),
         ("Elastic tube, Rayleigh", () -> elastic_pair(; damping=0.02)),
+        ("Timoshenko tube from its energy, Rayleigh",
+         () -> timoshenko_pair(; damping=0.02, formulation=StrainEnergy)),
+        ("Elastic tube from its energy, Rayleigh",
+         () -> elastic_pair(; damping=0.02, formulation=StrainEnergy)),
     ]
 
     for (label, build) in joint_cases
@@ -292,7 +297,7 @@ log_decrement(zeta) = exp(-2π * zeta / sqrt(1 - zeta^2))
     # the Breukels curvature scale M_c/EI0.
     @testset "$label bending law is C1" for (label, law, curvature) in (
             ("Comer-Levy", comer_levy_bending_law(0.06, 0.3e5, 5.0e5), :knee),
-            ("Breukels", tube_bending_law(0.06, 0.3), :scale))
+            ("Breukels saturating", tube_saturating_bending_law(0.06, 0.3), :scale))
         bend = curvature === :knee ? law.curvature_knee : law.moment_collapse / law.EI0
         step = 1e-7 * max(bend, 1.0)
         below = (law(bend - step) - law(bend - 2step)) / step

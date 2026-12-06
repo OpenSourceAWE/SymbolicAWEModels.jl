@@ -73,14 +73,15 @@ export system_definition
 export run_value, set_run_value!
 export PointModel, StationModel, SegmentSpring, PulleyModel, WinchModel, WingModel,
        BodyModel
-export TimoshenkoTubeModel, ElasticTubeModel
+export TimoshenkoTubeModel, ElasticTubeModel, TubeFormulation, ForceLaws, StrainEnergy
 export segment_role
 export VSMEngine, AbstractVSMAero
 export create_plate_interpolations
 
 # Inflated-tube rigidity laws
 export TubeRigidityLaw, TUBE_SHEAR_COEFF, TUBE_POISSON_RATIO
-export tube_torsion_law, tube_linear_rigidities, tube_law_rigidities, tube_bending_law
+export tube_torsion_law, tube_linear_rigidities, tube_law_rigidities, tube_bending_law,
+       tube_saturating_bending_law
 export tube_mass
 export breukels_tip_force, breukels_collapse_deflection, breukels_membrane_stiffness
 export comer_levy_bending_law, comer_levy_bending_stiffness,

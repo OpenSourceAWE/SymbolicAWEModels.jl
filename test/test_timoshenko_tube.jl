@@ -12,9 +12,9 @@
 # 2. Axial load: δ = PL/EA.
 # 3. Torsion moment: φ = TL/GJ.
 # 4. Nonlinear rigidities: callable EA(ε)/EIy(κ) softening laws, compared to the
-#    self-consistent closed-form minimum of the element energy (proves the
-#    strain/curvature argument is passed and the effective-rigidity convention is
-#    right).
+#    self-consistent closed-form equilibrium of the force laws and the closed-form
+#    minimum of the element energy (proves the strain/curvature argument is passed
+#    and the effective-rigidity convention is right).
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -181,48 +181,55 @@ end
                   extra_inertia_KA=Matrix(Diagonal(inertia)), fixed=true)
     nodeB2 = Body(; name=:nodeB, pos_ENU=[beam_length, 0.0, 0.0], extra_mass=1.0,
                   extra_inertia_KA=Matrix(Diagonal(inertia)))
-    tube_nl = Tube(; name=:tube, bodies=(:nodeA, :nodeB), diameter=0.1, pressure=3e4,
-        material=:breukels2011,
-        model=TimoshenkoTubeModel(; EA=EA_law, GA, GJ, EIy=EIy_law, EIz=EI,
-                                  shear_coeff=kshear, damping=0.05))
-    sys_nl = system_definition("timoshenko_test", set; materials,
-        bodies=[nodeA2, nodeB2], tubes=[tube_nl])
-    sam_nl = SymbolicAWEModel(set, sys_nl)
-    tip_nl(quantity) = run_value(sam_nl, :bodies, :nodeB, quantity)
-    load_tip_nl!(quantity, value) =
-        set_run_value!(sam_nl, :bodies, :nodeB, quantity, value)
+    # κ = PL/(2·EI_eff), EI_eff = EI0 - bend_slope·κ ⇒ quadratic, larger root. The force
+    # laws stiffen the shear at the current rigidities, δ = PL³/3EI_eff + PL/kGA. The
+    # energy stiffens the mean rotation at the zero-curvature ones, kγ⁻¹ = L²/12EI0 +
+    # 1/kGA, so δ = κL²/2 + PL³/12EI0 + PL/kGA.
+    bending_tip(::Type{ForceLaws}, load, EI_eff) =
+        load * beam_length^3 / (3 * EI_eff) + load * beam_length / (kshear * GA)
+    bending_tip(::Type{StrainEnergy}, load, EI_eff) =
+        load * beam_length / (2 * EI_eff) * beam_length^2 / 2 +
+        load * beam_length^3 / (12 * EI0) + load * beam_length / (kshear * GA)
 
-    @testset "Nonlinear axial (callable rigidity)" begin
-        @test !(run_value(sam_nl, :tubes, :tube, :EA) isa Real)
-        load = 20.0
-        test_init!(sam_nl; prn=false)
-        load_tip_nl!(:ext_force_w, [load, 0.0, 0.0])
-        load_tip_nl!(:ext_moment_b, zeros(3))
-        settle!(sam_nl, :nodeB)
-        # P = EA_eff·ε with EA_eff = EA0 - axial_slope·ε ⇒ quadratic, larger root.
-        EA_eff = (EA0 + sqrt(EA0^2 - 4 * axial_slope * load)) / 2
-        expected = load / EA_eff
-        @test tip_nl(:pos_w)[1] - beam_length ≈ expected rtol=1e-3
-        @test expected > load / EA0                              # softer than linear
-    end
+    for formulation in (ForceLaws, StrainEnergy)
+        tube_nl = Tube(; name=:tube, bodies=(:nodeA, :nodeB), diameter=0.1, pressure=3e4,
+            material=:breukels2011,
+            model=TimoshenkoTubeModel{formulation}(; EA=EA_law, GA, GJ, EIy=EIy_law,
+                                                   EIz=EI, shear_coeff=kshear,
+                                                   damping=0.05))
+        sys_nl = system_definition("timoshenko_test", set; materials,
+            bodies=[nodeA2, nodeB2], tubes=[tube_nl])
+        sam_nl = SymbolicAWEModel(set, sys_nl)
+        tip_nl(quantity) = run_value(sam_nl, :bodies, :nodeB, quantity)
+        load_tip_nl!(quantity, value) =
+            set_run_value!(sam_nl, :bodies, :nodeB, quantity, value)
 
-    @testset "Nonlinear bending (callable rigidity)" begin
-        load = 5.0
-        test_init!(sam_nl; prn=false)
-        load_tip_nl!(:ext_force_w, [0.0, 0.0, load])
-        load_tip_nl!(:ext_moment_b, zeros(3))
-        settle!(sam_nl, :nodeB)
-        # κ = PL/(2·EI_eff), EI_eff = EI0 - bend_slope·κ ⇒ quadratic, larger root. The
-        # mean rotation carries PL/kγ at the zero-curvature rigidity, kγ⁻¹ =
-        # L²/12EI0 + 1/kGA, so δ = κL²/2 + PL³/12EI0 + PL/kGA.
-        EI_eff = (EI0 + sqrt(EI0^2 - 2 * bend_slope * load * beam_length)) / 2
-        curvature = load * beam_length / (2 * EI_eff)
-        expected = curvature * beam_length^2 / 2 + load * beam_length^3 / (12 * EI0) +
-                   load * beam_length / (kshear * GA)
-        linear = load * beam_length^3 / (3 * EI0) +
-                 load * beam_length / (kshear * GA)
-        @test tip_nl(:pos_w)[3] ≈ expected rtol=5e-3
-        @test tip_nl(:pos_w)[3] > linear                            # softer than linear
+        @testset "$(nameof(formulation)): nonlinear axial (callable rigidity)" begin
+            @test !(run_value(sam_nl, :tubes, :tube, :EA) isa Real)
+            load = 20.0
+            test_init!(sam_nl; prn=false)
+            load_tip_nl!(:ext_force_w, [load, 0.0, 0.0])
+            load_tip_nl!(:ext_moment_b, zeros(3))
+            settle!(sam_nl, :nodeB)
+            # P = EA_eff·ε with EA_eff = EA0 - axial_slope·ε ⇒ quadratic, larger root.
+            EA_eff = (EA0 + sqrt(EA0^2 - 4 * axial_slope * load)) / 2
+            expected = load / EA_eff
+            @test tip_nl(:pos_w)[1] - beam_length ≈ expected rtol=1e-3
+            @test expected > load / EA0                          # softer than linear
+        end
+
+        @testset "$(nameof(formulation)): nonlinear bending (callable rigidity)" begin
+            load = 5.0
+            test_init!(sam_nl; prn=false)
+            load_tip_nl!(:ext_force_w, [0.0, 0.0, load])
+            load_tip_nl!(:ext_moment_b, zeros(3))
+            settle!(sam_nl, :nodeB)
+            EI_eff = (EI0 + sqrt(EI0^2 - 2 * bend_slope * load * beam_length)) / 2
+            linear = load * beam_length^3 / (3 * EI0) +
+                     load * beam_length / (kshear * GA)
+            @test tip_nl(:pos_w)[3] ≈ bending_tip(formulation, load, EI_eff) rtol=5e-3
+            @test tip_nl(:pos_w)[3] > linear                        # softer than linear
+        end
     end
 
     rm(tmpdir; recursive=true)
