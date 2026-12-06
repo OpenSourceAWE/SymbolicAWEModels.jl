@@ -78,6 +78,7 @@ These examples demonstrate the building blocks without aerodynamics:
 | `saddle_form.jl` | Complex mesh demonstrating 3D structures |
 | `airbag.jl` | Pressurized square membrane inflating under internal gauge pressure |
 | `inflated_beam_fit.jl` | Fits a nonlinear bending law for a pressurised tube and validates the body/[`ElasticTubeModel`](@ref) chain as a cantilever |
+| `tube_formulations.jl` | Compares the force-law and strain-energy tube formulations on an inflated cantilever against Breukels' measured curve ([Tube formulations](tube_formulations.md)) |
 | `custom_tape_winch.jl` | Plugging in a custom [`AbstractWinchModel`](@ref) |
 
 ## Coupled examples

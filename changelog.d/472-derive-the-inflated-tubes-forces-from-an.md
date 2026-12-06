@@ -1,4 +1,9 @@
-### Changed
+### Added
 
-- BREAKING: A tube's forces are minus the gradient of its strain energy. A `TubeRigidityLaw` is defined by its energy (`strain_energy`), its moment is the energy's derivative, and its modes are `:saturating`, `:softening` and `:torsion`. A Timoshenko tube's shear (its mean chord-relative rotation) is now stiffened at the zero-strain bending and shear rigidities, not at the current ones, and both tube models carry the finite-rotation terms of the gradient; an elastic tube whose bodies are turned against each other at rest now turns its restoring torque with them. On a 1 m cantilever of four Breukels tubes (75 mm radius, 0.3 bar), the tip deflection under 5, 20 and 40 N moves from 6.9, 27.7 and 101.8 mm to 7.2, 32.5 and 82.5 mm.
-- BREAKING: `tube_bending_law` is Breukels' tip-force curve itself, `M = M_c·(1 − exp(−EI0·κ/M_c))`, in place of a linear-then-power-law fit to it: within 2% of the Breukels curve, where the fit was up to 30% stiff. It takes no `n_samples`.
+- Tubes can take their forces from a strain energy: the row models `timoshenko_energy` and `elastic_energy`, or `TimoshenkoTubeModel{StrainEnergy}` and `ElasticTubeModel{StrainEnergy}` in Julia, apply minus the gradient of the element's energy at finite rotations, as awegroup/Billow does. The default formulation (`ForceLaws`, the row models `timoshenko` and `elastic`) keeps its forces and results.
+- `tube_saturating_bending_law`: Breukels' tip-force curve itself as a bending law, `M = M_c·(1 − exp(−EI0·κ/M_c))`, beside the fit `tube_bending_law`. Every `TubeRigidityLaw` is defined by its energy (`strain_energy`), and its moment is the energy's derivative.
+- Example `tube_formulations.jl` and a docs page comparing the two formulations on an inflated cantilever.
+
+### Fixed
+
+- BREAKING: An elastic tube whose two bodies are turned against each other at rest restores its rotation about the rest-rotated axes, not about the first body's axes. A tube without that rest turn is unchanged.

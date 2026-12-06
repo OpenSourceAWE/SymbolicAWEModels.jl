@@ -94,6 +94,7 @@ SymbolicAWEModels.wing_structural_segment
 SymbolicAWEModels.segment_spring_params
 SymbolicAWEModels.rigid_body_pose_expressions
 SymbolicAWEModels.tube_rayleigh_term
+SymbolicAWEModels.timoshenko_local_wrench
 SymbolicAWEModels.rotation_vector
 SymbolicAWEModels.rotation_vector_jacobian
 SymbolicAWEModels.cross_matrix
@@ -110,6 +111,8 @@ SymbolicAWEModels.timoshenko_element_wrench
 SymbolicAWEModels.elastic_tube_deformation
 SymbolicAWEModels.elastic_tube_strain_energy
 SymbolicAWEModels.elastic_tube_kinematic_map
+SymbolicAWEModels.elastic_tube_generalized_forces
+SymbolicAWEModels.elastic_tube_wrench_on_b
 SymbolicAWEModels.elastic_tube_wrench
 SymbolicAWEModels.beam_hermite_ride_expressions
 SymbolicAWEModels.ground_wind_vec
@@ -211,6 +214,7 @@ Serialization.serialize(::Serialization.AbstractSerializer, ::SymbolicAWEModels.
 SymbolicAWEModels.segment_world_length
 SymbolicAWEModels.tube_initial_frames
 SymbolicAWEModels.rigidity_fields
+SymbolicAWEModels.tube_formulation
 SymbolicAWEModels.timoshenko_element_frame
 SymbolicAWEModels.element_frame_matrix
 SymbolicAWEModels.compute_station_geometry!
