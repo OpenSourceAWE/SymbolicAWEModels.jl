@@ -71,6 +71,7 @@ SymbolicAWEModels.point_wings
 SymbolicAWEModels.damping_wings
 SymbolicAWEModels.rides_wing
 SymbolicAWEModels.loose_chain!
+SymbolicAWEModels.damp_tether_points!
 SymbolicAWEModels.segment_tethers
 SymbolicAWEModels.segment_pulleys
 SymbolicAWEModels.segment_rest_length

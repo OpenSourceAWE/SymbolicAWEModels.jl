@@ -71,8 +71,8 @@ export ModelBackend, MonolithBackend, KernelBackend,
 # System Structure Components
 export system_definition
 export run_value, set_run_value!
-export PointModel, StationModel, SegmentSpring, PulleyModel, WinchModel, WingModel,
-       BodyModel
+export PointModel, StationModel, SegmentSpring, TetherModel, PulleyModel, WinchModel,
+       WingModel, BodyModel
 export TimoshenkoTubeModel, ElasticTubeModel
 export segment_role
 export VSMEngine, AbstractVSMAero
