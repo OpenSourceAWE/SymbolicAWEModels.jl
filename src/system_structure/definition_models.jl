@@ -10,7 +10,8 @@ only it reads, each `nothing` where the row leaves it unset.
 $(TYPEDFIELDS)
 """
 @kwdef mutable struct PointModel <: KiteGeometry.AbstractModel
-    "Damping per unit mass on the body axes [1/s], one value or one per axis."
+    "Damping per unit mass on the body axes against its wing's frame [1/s], one value or
+    one per axis."
     body_frame_damping::Union{Nothing, Float64, Vector{Float64}} = nothing
     "Damping per unit mass on the world axes [1/s], one value or one per axis."
     world_frame_damping::Union{Nothing, Float64, Vector{Float64}} = nothing
@@ -51,6 +52,20 @@ $(TYPEDFIELDS)
     compression_frac::Union{Nothing, Float64} = nothing
     "Fraction of the damping still acting under compression (0-1)."
     compression_damping_frac::Union{Nothing, Float64} = nothing
+end
+
+"""
+    TetherModel
+
+What SymbolicAWEModels holds of a tether beyond its KiteGeometry `tethers` row: the columns
+only it reads, each `nothing` where the row leaves it unset.
+
+$(TYPEDFIELDS)
+"""
+@kwdef mutable struct TetherModel <: KiteGeometry.AbstractModel
+    "Body-frame damping per unit mass of each inner point that sets none [1/s], one value or
+    one per axis."
+    body_frame_damping::Union{Nothing, Float64, Vector{Float64}} = nothing
 end
 
 """
@@ -359,8 +374,8 @@ end
 
 Register SymbolicAWEModels' models of each KiteGeometry block, so `load_authoring` and
 `load_structure` read its columns into them: the default model of points, segments,
-stations, wings, pulleys, bodies and winches, and the tube models `timoshenko`, the
-default, and `elastic`, each also as `timoshenko_energy` and `elastic_energy` with
+tethers, stations, wings, pulleys, bodies and winches, and the tube models `timoshenko`,
+the default, and `elastic`, each also as `timoshenko_energy` and `elastic_energy` with
 [`StrainEnergy`](@ref) forces.
 """
 function register_definition_models()
@@ -369,6 +384,7 @@ function register_definition_models()
                     default=true)
     register_model!(:segments, "spring", SegmentSpring, ("N*s", "s", "-", "-");
                     default=true)
+    register_model!(:tethers, "sam_tether", TetherModel, ("1/s",); default=true)
     register_model!(:spanwise_stations, "sam_station", StationModel,
                     ("-", "-", "N*m*s/rad", "N*m/rad", "-", "-", "-", "-", "m", "-", "m^2",
                      "rad", "-");

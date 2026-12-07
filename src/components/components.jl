@@ -2895,7 +2895,8 @@ body_frame_damp_accel(vel, body_damp, orientation, frame, pos) =
 """
     WingNodePoint(s, params, idx; name, with_damping=true, based=true)
 
-A free particle tied to a wing: the shared [`Particle`](@ref) motion plus the
+A free particle tied to a wing, a node of it or a point of its tether, bridle or KCU
+chain ([`damping_wings`](@ref)): the shared [`Particle`](@ref) motion plus the
 body-frame damping `point_eqs!` adds for a point that damps against its wing's
 [`small_earth_frame`](@ref) rather than the world, through
 [`wing_frame_damping`](@ref). Its aerodynamic force arrives at `force_in` from

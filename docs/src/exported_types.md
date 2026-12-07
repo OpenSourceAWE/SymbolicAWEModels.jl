@@ -75,6 +75,7 @@ system_definition(::AbstractString, ::Any)
 PointModel
 StationModel
 SegmentSpring
+TetherModel
 PulleyModel
 WinchModel
 VSMEngine
