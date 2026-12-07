@@ -215,6 +215,15 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test largest_distance(point_positions(particle), found) < 1e-3
     end
 
+    @testset "a state found after a run has passed the problem's end flies on" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        foreach(_ -> next_step!(particle; dt = 0.01), 1:10)
+        find_equilibrium!(particle)
+        found = point_positions(particle)
+        next_step!(particle; dt = 1e-3)
+        @test largest_distance(point_positions(particle), found) < 1e-3
+    end
+
     @testset "the $name kite keeps the pose it is held at" for
             (name, sam, flying) in (("flying particle", particle, true),
                                     ("rigid", rigid, false))

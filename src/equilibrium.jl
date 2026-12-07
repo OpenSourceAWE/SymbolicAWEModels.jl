@@ -820,10 +820,11 @@ kite_load(sam::SymbolicAWEModel) =
 """
     settle!(sam, u)
 
-Put `sam`'s integrator and run state at `u`, its next step starting from there.
+Put `sam`'s integrator and run state at `u`, its next step starting from there, with no
+end time left behind it.
 """
 function settle!(sam::SymbolicAWEModel, u)
-    SciMLBase.reinit!(sam.integrator, copy(u); t0 = sam.integrator.t)
+    SciMLBase.reinit!(sam.integrator, copy(u); t0 = sam.integrator.t, tf = Inf)
     update_run_state!(sam.prob, sam.integrator, sam)
     return sam
 end
