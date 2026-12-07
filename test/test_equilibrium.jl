@@ -349,6 +349,27 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         set_run_value!(particle, :winches, 1, :brake, 1.0)
     end
 
+    @testset "the $branch state found does not depend on the circulation held before" for
+            branch in (:stalled, :attached)
+        solver = particle.aero[1].vsm_solver
+        warm = solver.use_gamma_prev
+        solver.use_gamma_prev = true    # each solve from the last, as a simulation runs
+        found = map((0.0, 20.0)) do held   # m²/s per panel: the two lead to two answers
+            start_at!(particle; elevation = 50.0, v_wind = 15.51)
+            SymbolicAWEModels.circulation(particle, 1) .= held
+            @test find_equilibrium!(particle; branch).converged
+            point_positions(particle)
+        end
+        @test largest_distance(found...) < 1e-12
+        @test solver.use_gamma_prev
+        solver.use_gamma_prev = warm
+    end
+
+    @testset "an unknown aerodynamic branch is refused by name" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        @test_throws ":attached or :stalled" find_equilibrium!(particle; branch = :stall)
+    end
+
     @testset "a model on the monolith backend is refused by name" begin
         sys, set, vsm_set, transforms = load_2plate_sys("2plate_kite")
         monolith = SymbolicAWEModel(set, sys; transforms, vsm_set,

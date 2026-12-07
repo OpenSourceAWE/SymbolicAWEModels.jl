@@ -40,8 +40,11 @@ SymbolicAWEModels.energy_slope
 SymbolicAWEModels.line_search
 SymbolicAWEModels.limit_step
 SymbolicAWEModels.descent_step
-SymbolicAWEModels.without_world_damping
+SymbolicAWEModels.while_searching
 SymbolicAWEModels.sideslip
+SymbolicAWEModels.BRANCH_ANGLE
+SymbolicAWEModels.branch_circulation
+SymbolicAWEModels.start_circulation!
 SymbolicAWEModels.loads_at!
 SymbolicAWEModels.unsettled
 SymbolicAWEModels.tangential_force

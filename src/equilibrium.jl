@@ -198,11 +198,13 @@ largest_norm(vector, range) =
     maximum((norm(vector[slots]) for slots in triples(range)); init = 0.0)
 
 """
-    EquilibriumProblem(sam; flying=false, turn_rate=0.0)
+    EquilibriumProblem(sam; flying=false, turn_rate=0.0, branch=nothing)
 
 The equilibrium of `sam` at its current pose, held about the base of its first transform:
 at rest, or `flying` at the elevation and azimuth rates that balance it while it turns
-about its tether at `turn_rate` [rad/s].
+about its tether at `turn_rate` [rad/s]. With a `branch`, each aerodynamic solve starts
+from that branch's circulation ([`branch_circulation`](@ref)), which leaves the model's
+aerodynamics to be solved again; without, from the circulation the model holds.
 """
 struct EquilibriumProblem{S}
     "the model whose right-hand side and Jacobian give the forces"
@@ -227,9 +229,13 @@ struct EquilibriumProblem{S}
     distance::Float64
     "ODE state the pose is held at"
     start::Vector{Float64}
+    "circulation every aerodynamic solve starts from, per unit apparent wind [m], empty
+    to start each from the last"
+    circulation::Vector{Float64}
 end
 
-function EquilibriumProblem(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0)
+function EquilibriumProblem(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0,
+                            branch = nothing)
     layout = EquilibriumLayout(sam)
     (; transforms) = sam
     base = collect(KiteGeometry.base_position(KiteGeometry.Pose(sam), transforms,
@@ -238,9 +244,53 @@ function EquilibriumProblem(sam::SymbolicAWEModel; flying = false, turn_rate = 0
     inertia = [layout.mass; vec(layout.inertia); layout.scalar_inertia]
     radial = collect(KiteGeometry.radial_direction(first(transforms)))
     start = copy(sam.integrator.u)
+    gamma = isnothing(branch) ? Float64[] : branch_circulation(sam, branch)
     return EquilibriumProblem(sam, layout, inertia, rows, base, flying, turn_rate, radial,
                               nullspace(radial'), norm(kite_mean(layout, start) .- base),
-                              start)
+                              start, gamma)
+end
+
+"""Angle of attack [rad] of the apparent wind the circulation of each aerodynamic `branch`
+is solved at: a normal one for the attached branch, one past stall for the stalled."""
+const BRANCH_ANGLE = (attached = deg2rad(5), stalled = deg2rad(20))
+
+"""
+    branch_circulation(sam, branch) -> Vector{Float64}
+
+The circulation of every VSM panel of `sam`'s wings per unit apparent wind [m], solved on
+each wing's undeformed geometry at the angle of attack of `branch`, `:attached` or
+`:stalled` ([`BRANCH_ANGLE`](@ref)). Every aerodynamic solve of a search starts from it,
+scaled to its wing's apparent wind, so the state found does not depend on the path the
+search took. A rigid wing's geometry is its VSM geometry as it stands. Leaves each wing's
+VSM geometry, apparent wind and circulation at this solve.
+"""
+function branch_circulation(sam, branch)
+    haskey(BRANCH_ANGLE, branch) ||
+        error("find_equilibrium!: `branch` is :attached or :stalled, not $(repr(branch)).")
+    alpha = BRANCH_ANGLE[branch]
+    for (wing_idx, mode) in enumerate(sam.aero)
+        mode isa AbstractVSMAero || continue
+        body_dynamics_type(sam, wing_body(sam, wing_idx)) == PARTICLE_DYNAMICS &&
+            update_vsm_wing_from_structure!(mode, sam, wing_idx; undeformed = true)
+        VortexStepMethod.set_va!(mode.vsm_aero, [cos(alpha), 0.0, sin(alpha)])
+        safe_vsm_solve!(mode.vsm_solver, mode.vsm_aero, nothing)
+        circulation(sam, wing_idx) .= mode.vsm_solver.sol.gamma_distribution
+    end
+    return Vector{Float64}(sam.sysstate.gamma_distribution)
+end
+
+"""Start the next aerodynamic solve of every VSM wing of `problem`'s model from the
+problem's circulation, scaled to the wing's apparent wind; from the last without one."""
+function start_circulation!(problem::EquilibriumProblem)
+    (; sam) = problem
+    isempty(problem.circulation) && return nothing
+    for (wing_idx, mode) in enumerate(sam.aero)
+        mode isa AbstractVSMAero || continue
+        gamma = circulation(sam, wing_idx)
+        gamma .= norm(wing_apparent_wind(sam, wing_idx)) .*
+                 view(problem.circulation, only(parentindices(gamma)))
+    end
+    return nothing
 end
 
 """The kite's mass, tethers left out [kg]."""
@@ -547,8 +597,9 @@ function limit_step(problem::EquilibriumProblem, step, move_limit, turn_limit)
 end
 
 """
-    find_equilibrium!(sam; flying=false, turn_rate=0.0, rtol=1e-4, max_rounds=80,
-                      max_iterations=100, move_limit=0.25, turn_limit=0.2) -> NamedTuple
+    find_equilibrium!(sam; flying=false, turn_rate=0.0, branch=:stalled, rtol=1e-4,
+                      max_rounds=80, max_iterations=100, move_limit=0.25,
+                      turn_limit=0.2) -> NamedTuple
 
 Move `sam` to its quasi-steady state with the elevation, azimuth and heading of its first
 transform held about the base: the structure at the minimum of its potential energy under
@@ -558,6 +609,13 @@ force, while it turns about its tether at `turn_rate` [rad/s], zero on a great c
 the search starts from the transform's rates and leaves the ones found there. Its
 apparent wind and the inertial loads of that steady motion enter every round, and
 world-frame damping is switched off while it searches.
+
+Near the top of a wing's polar the aerodynamics can have two solutions on one shape and
+wind, attached or with some panels stalled, depending on the circulation the solve starts
+from. `branch`, `:stalled` or `:attached`, chooses: every aerodynamic solve of the search
+starts from the circulation of the undeformed wing past stall or at a normal angle of
+attack ([`branch_circulation`](@ref)), never from the solve before. Stalled by default,
+the branch the V3 kite's wind tunnel follows.
 
 Each round settles the structure under the aerodynamics of the current shape as dead
 loads, in at most `max_iterations` Newton steps of no more than `move_limit` [m] per
@@ -576,17 +634,17 @@ to supply in its place [N m, see [`steer!`](@ref)], and the [`sideslip`](@ref), 
 rest.
 """
 function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0,
-                           rtol = 1e-4, max_rounds = 80, max_iterations = 100,
-                           move_limit = 0.25, turn_limit = 0.2)
+                           branch = :stalled, rtol = 1e-4, max_rounds = 80,
+                           max_iterations = 100, move_limit = 0.25, turn_limit = 0.2)
     flying || iszero(turn_rate) || error("find_equilibrium!: a turn needs `flying`.")
-    problem = EquilibriumProblem(sam; flying, turn_rate)
+    problem = EquilibriumProblem(sam; flying, turn_rate, branch)
     all(idx -> run_value(sam, :winches, idx, :brake) > 0.5,
         eachindex(sam.definition.winches)) ||
         error("find_equilibrium! holds the tether lengths: brake every winch first.")
     (; start) = problem
     transform = first(sam.transforms)
     rates = flying ? [transform.elevation_vel, transform.azimuth_vel] : zeros(2)
-    return without_world_damping(sam) do
+    return while_searching(sam) do
         u, loads = start, loads_at!(problem, start, rates, rtol)
         inputs, outputs = Vector{Float64}[], Vector{Float64}[]
         rounds, iterations = 0, 0
@@ -620,27 +678,32 @@ function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.
 end
 
 """
-    without_world_damping(f, sam)
+    while_searching(f, sam)
 
 `f()` with the world-frame damping of `sam`'s points and bodies at zero where the model
-reads it as a parameter, restored after.
+reads it as a parameter, and every VSM solver of `sam` starting from the circulation it
+is given (`use_gamma_prev`), both restored after.
 """
-function without_world_damping(f, sam::SymbolicAWEModel)
+function while_searching(f, sam::SymbolicAWEModel)
     components = [(collection, idx) for collection in (:points, :bodies)
                   for idx in eachindex(getproperty(sam.definition, collection))
                   if !isnothing(parameter_access(sam, (collection, idx,
                                                        :world_frame_damping)))]
     damping = [copy(run_value(sam, collection, idx, :world_frame_damping))
                for (collection, idx) in components]
+    solvers = [mode.vsm_solver for mode in sam.aero if mode isa AbstractVSMAero]
+    warm = [solver.use_gamma_prev for solver in solvers]
     try
         for (collection, idx) in components
             set_run_value!(sam, collection, idx, :world_frame_damping, zeros(3))
         end
+        foreach(solver -> solver.use_gamma_prev = true, solvers)
         return f()
     finally
         for ((collection, idx), value) in zip(components, damping)
             set_run_value!(sam, collection, idx, :world_frame_damping, value)
         end
+        foreach((solver, value) -> solver.use_gamma_prev = value, solvers, warm)
     end
 end
 
@@ -694,6 +757,7 @@ function loads_at!(problem::EquilibriumProblem, u, rates, rtol)
     spin = fly!(problem, rates)
     settle!(sam, in_motion(problem, u, spin))
     if has_vsm_wing(sam)
+        start_circulation!(problem)
         refresh_aero!(sam; vsm_warn_on_fail = true)
         sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
     end
