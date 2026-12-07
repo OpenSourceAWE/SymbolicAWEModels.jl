@@ -21,7 +21,7 @@ using SymbolicAWEModels
 using SymbolicAWEModels: KernelBackend, MonolithBackend, sync_initial!, body_integration,
                          small_earth_frame, frame_velocity, damping_base,
                          damping_base_position, parameter_access, wing_body,
-                         VortexStepMethod
+                         pulley_point_index, VortexStepMethod
 using KiteUtils
 
 """Rotation by `angle` [rad] about unit `axis`."""
@@ -50,11 +50,16 @@ function flying_two_plate(backend, geometry, root, elevation_vel)
     return sam
 end
 
-"""Rate of the model's state at its initial state after `change!(sam)`."""
-function state_rate(sam, change! = identity)
+"""The model's initial state after `change!(sam)`."""
+function initial_state(sam, change! = identity)
     change!(sam)
     sync_initial!(sam.prob.initial_sync, sam.prob.prob, sam)
-    u = copy(sam.prob.prob.u0)
+    return copy(sam.prob.prob.u0)
+end
+
+"""Rate of the model's state at its initial state after `change!(sam)`."""
+function state_rate(sam, change! = identity)
+    u = initial_state(sam, change!)
     du = similar(u)
     sam.prob.prob.f(du, u, sam.integrator.p, sam.integrator.t)
     return du
@@ -209,6 +214,23 @@ end
         flutter(sam) = set_run_value!(sam, :points, node, :vel_w,
                                       flown[node] .+ [0.0, 0.0, 1.0])
         @test maximum(abs, damping_rate(sam, flutter)) > 1.0
+    end
+    @testset "$(nameof(typeof(backend))) leaves a pulley's point undamped in rigid \
+              flight and damps a kick to it on the wing's axes" for
+            backend in (KernelBackend(), MonolithBackend())
+        sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4)
+        point = pulley_point_index(sam.definition, 1)
+        set_run_value!(sam, :points, point, :body_frame_damping, coefficients)
+        @test maximum(abs, damping_rate(sam)) < 1e-9
+        flown = run_value(sam, :points, point, :vel_w)
+        kicked(kick) = sam -> set_run_value!(sam, :points, point, :vel_w, flown .+ kick)
+        unkicked = initial_state(sam, kicked(zeros(3)))
+        moved(axis) = findall(!iszero, initial_state(sam, kicked(axis)) .- unkicked)
+        velocity_slots = [only(moved(axis)) for axis in eachcol(Matrix(1.0I, 3, 3))]
+        kick = [0.4, -0.7, 1.1]
+        wing_axes = run_value(sam, :wings, 1, :R_b_to_w)
+        @test damping_rate(sam, kicked(kick))[velocity_slots] ≈
+              -wing_axes * (coefficients .* (wing_axes' * kick)) rtol = 1e-9
     end
     set_data_path(data_path_before)
 end
