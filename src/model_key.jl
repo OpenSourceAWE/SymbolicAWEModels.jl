@@ -64,7 +64,8 @@ run_fields(T::Type{KiteGeometry.Transform}) = fieldnames(T)
 
 run_fields(::Type{<:VSMEngine}) = (:aero_y, :aero_x, :aero_jac, :station_le_b,
                                    :station_chord, :station_y_airf, :station_body_mass)
-run_fields(::Type{UnsteadyAero}) = (:apparent_mass, :wagner_gains, :wagner_rates)
+run_fields(::Type{UnsteadyAero}) = (:apparent_mass, :wagner_gains, :wagner_rates,
+                                    :separation_chords, :separation_start)
 run_fields(::Type{<:ContinuousAero}) = (:v_ind,)
 run_fields(::Type{<:AeroPressure}) = (:v_ind, :traction, :point_offset, :traction_net,
                                       :traction_moment, :residual_arm)

@@ -138,8 +138,28 @@ function generate_prob_getters(sam, sys, param_registry=nothing,
     initial_sync = isnothing(initial_registry) ? nothing :
         build_initial_sync(sys, initial_registry)
 
+    lag_slots = [monolith_lag_slots(sam, sys, wing_idx) for wing_idx in eachindex(wings)]
     return (; get_aero_input, set_set_values, get_set_values, get_all_state,
-            param_sync, initial_sync)
+            param_sync, initial_sync, lag_slots)
+end
+
+"""
+    monolith_lag_slots(sam, sys, wing_idx) -> LagSlots
+
+The [`LagSlots`](@ref) of wing `wing_idx` of `sam` in the compiled `sys`, found by the
+names its aero component gives the lag states.
+"""
+function monolith_lag_slots(sam, sys, wing_idx)
+    mode = sam.aero[wing_idx]
+    aero = getproperty(sys, Symbol("aero_$(wing_idx)"))
+    index(var) = variable_index(sys, var)
+    separation = separation_enabled(mode) ?
+        index.(collect(getproperty(aero, :separation))) : Int[]
+    if wagner_enabled(mode)
+        return LagSlots(separation, index.(collect(getproperty(aero, :wagner_state))),
+                        getu(sys, collect(getproperty(aero, :wagner_alpha))))
+    end
+    return LagSlots(separation, zeros(Int, 2, 0), nothing)
 end
 
 """
@@ -550,9 +570,11 @@ start from the design geometry again, [`place!`](@ref) the structure first.
 - `reload`: force reloading the serialized model from disk.
 - `outputs`: vector of output variables (used by linearization / control funcs).
 - `create_prob`, `create_lin_prob`, `create_control_func`: which artefacts to build.
-- `lin_vsm`: solve the VSM aerodynamics from the run's circulation after init; `false`
-  keeps the forces and linearisation the model's engines last worked out, which for a run
-  resumed by [`update_from_sysstate!`](@ref) is not the logged run's linearisation.
+- `lin_vsm`: solve the VSM aerodynamics from the run's circulation after init, settling
+  each separation lag on the stall branch its start reaches ([`settle_lags!`](@ref));
+  `false` keeps the forces and linearisation the model's engines last worked out, which
+  for a run resumed by [`update_from_sysstate!`](@ref) is not the logged run's
+  linearisation.
 - `remake_vsm`: rebuild the VSM wing/aero from settings (after editing
   `aero_geometry.yaml` etc.).
 - `reset_integrator`: discard the existing integrator and build a fresh one, so no
@@ -732,6 +754,7 @@ function reinit!(
         sync_run_params!(prob.param_sync, prob.prob, sam)
         sync_initial!(prob.initial_sync, prob.prob, sam)
         seed_set_values!(prob.prob)
+        seed_lag_states!(prob.prob, prob, sam)
         prn && @info "JIT-compiling the RHS and building the integrator (first " *
             "solve; this is the slow step on large beams)…"
         jit_time = @elapsed integrator = init(prob.prob, solver;
@@ -743,12 +766,16 @@ function reinit!(
         integrator = existing
         sync_aero_params!(prob.param_sync, integrator, sam)
         seed_set_values!(integrator)
+        seed_lag_states!(prob.prob, prob, sam)
         OrdinaryDiffEqCore.reinit!(integrator; reinit_dae=true)
     end
     update_run_state!(prob, integrator, sam)
     if lin_vsm && has_vsm_wing(sam)
         prn && @info "Running initial VSM aero solve…"
-        aero_time = @elapsed refresh_aero!(sam; vsm_min_wind)
+        aero_time = @elapsed begin
+            refresh_aero!(sam; vsm_min_wind)
+            settle_lags!(integrator, sam; vsm_min_wind) && refresh_aero!(sam; vsm_min_wind)
+        end
         prn && @info "Initial aero solved in $(round(aero_time; digits=1)) s."
         sync_aero_params!(prob.param_sync, integrator, sam)
     end

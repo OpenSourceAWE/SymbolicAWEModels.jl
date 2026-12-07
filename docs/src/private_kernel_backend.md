@@ -172,7 +172,6 @@ SymbolicAWEModels.damping_base_position
 SymbolicAWEModels.WingNodePoint
 SymbolicAWEModels.wing_frame_damping
 SymbolicAWEModels.ParticleWingAero
-SymbolicAWEModels.WagnerLag
 SymbolicAWEModels.AeroInflowPoint
 SymbolicAWEModels.AeroInflow
 SymbolicAWEModels.AeroPanel
@@ -243,12 +242,14 @@ SymbolicAWEModels.wire_damping_base!
 SymbolicAWEModels.add_ride_point!
 SymbolicAWEModels.add_hermite_ride_point!
 SymbolicAWEModels.add_wing_aero!
+SymbolicAWEModels.panel_decomposed
 SymbolicAWEModels.add_panel_wing_aero!
 SymbolicAWEModels.add_aero_inflow_points!
 SymbolicAWEModels.add_aero_inflows!
 SymbolicAWEModels.add_aero_panels!
-SymbolicAWEModels.add_wagner_lag!
 SymbolicAWEModels.wire_panel_flaps!
+SymbolicAWEModels.kernel_lag_slots
+SymbolicAWEModels.KernelObservedReader
 SymbolicAWEModels.add_aero_point_forces!
 SymbolicAWEModels.aero_force_slots
 SymbolicAWEModels.add_wing_aero_sum!

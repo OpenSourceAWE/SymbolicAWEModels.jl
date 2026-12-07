@@ -74,10 +74,16 @@ mutable struct AeroPressure{E} <: AbstractVSMAero
     traction_moment::Matrix{SimFloat}
     "Frozen share-weighted node offset from each panel's leading-edge midpoint (3 × n_panels)."
     residual_arm::Matrix{SimFloat}
+    "Wagner lag reference of each panel's lag unit, `[x_ref; z_ref; chord_ref]` (7 × n)."
+    lag_frame::Matrix{SimFloat}
     "Polar callables `(panel_idx, α[, δ])` for cl/cd/cm, read as callable flat params."
     cl::Any
     cd::Any
     cm::Any
+    "Polar callables `(panel_idx, α)`: attached lift, separated lift, static separation."
+    cl_attached::Any
+    cl_separated::Any
+    static_separation::Any
     "Per-panel flap station index (global), or 0 for no flap. Structural (enters the cache hash)."
     panel_station::Vector{Int64}
     "Left unrefined strut of each refined section (n_panels + 1)."
@@ -102,8 +108,8 @@ AeroPressure(engine::VSMEngine; frame_tol_frac=2.0, live_polars=false) =
         Vector{Vector{SimFloat}}(), SimFloat(frame_tol_frac),
         zeros(SimFloat, 3, 0), SimFloat[], zeros(SimFloat, 3, 0),
         Dict{Int64, Vector{SimFloat}}(), zeros(SimFloat, 3, 0),
-        zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0),
-        nothing, nothing, nothing, Int64[],
+        zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0), zeros(SimFloat, 7, 0),
+        nothing, nothing, nothing, nothing, nothing, nothing, Int64[],
         Int64[], SimFloat[], zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0),
         live_polars, nothing)
 
@@ -160,10 +166,15 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
     delta = has_flap_coupling ? collect(connectors.delta) : nothing
     wagner_eqs, wagner_vars, deficiency, wagner_defaults =
         wagner_wing_eqs(sam, wing_idx, sec_va, params)
-    eqs, panel_vars, panel_force, panel_couple, curvature_couple, slots =
+    separation, panel_separation = separation_states(mode)
+    eqs, panel_vars, panel_force, panel_couple, curvature_couple, slots, lag_slots =
         build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
-            cl, cd, cm, spanwise, scale; delta, sec_dva, deficiency)
-    append!(eqs, wagner_eqs)
+            cl, cd, cm, spanwise, scale; delta, sec_dva, deficiency,
+            separation=panel_separation,
+            separation_polars=separation_polars(params, wing_idx))
+    lag_eqs, lag_vars, lag_defaults =
+        separation_wing_eqs(sam, wing_idx, separation, lag_slots, params)
+    append!(eqs, wagner_eqs, lag_eqs)
     column_of(p, i) = [p[c, i] for c in 1:3]
     @variables scatter_couple(t)[1:3, 1:n_panels]
     append!(eqs, [scatter_couple[:, i] ~ pressure_couple(slots.panel_couple[:, i],
@@ -176,6 +187,7 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
     vars = particle_unknowns(connectors)
     append!(vars, panel_vars)
     append!(vars, wagner_vars)
+    append!(vars, lag_vars)
     append!(vars, collect(scatter_couple))
 
     point_num = Dict(i => k for (k, i) in enumerate(point_idxs))
@@ -201,8 +213,8 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
     return System(eqs, t, vars,
         [Any[vind_p, chord_w, cl, cd, cm, traction_p, traction_net_p,
              traction_moment_p, residual_arm_p];
-         wagner_params(sam, wing_idx, params)];
-        name, initial_conditions=wagner_defaults)
+         lag_params(sam, wing_idx, params)];
+        name, initial_conditions=merge(wagner_defaults, lag_defaults))
 end
 
 # ==================== build-time panel→flap map + live δ ==================== #
@@ -538,7 +550,8 @@ end
 
 Size the frozen state buffers (`v_ind`, `chord_weight`, `traction`,
 `traction_net`) to the current
-mesh and set the `cl/cd/cm` polar callables. Run after
+mesh, set the polar callables ([`set_continuous_polars!`](@ref)) and the lag references
+([`build_lag_frames!`](@ref)). Run after
 [`build_station_point_map!`](@ref) (needs the per-panel node counts).
 """
 function init_pressure_buffers!(mode::AeroPressure)
@@ -554,9 +567,8 @@ function init_pressure_buffers!(mode::AeroPressure)
         (mode.traction_moment = zeros(SimFloat, 3, n_panels))
     size(mode.residual_arm) == (3, n_panels) ||
         (mode.residual_arm = zeros(SimFloat, 3, n_panels))
-    mode.cl = ContinuousPolar(body_aero, VortexStepMethod.calculate_cl)
-    mode.cd = ContinuousPolar(body_aero, VortexStepMethod.calculate_cd)
-    mode.cm = ContinuousPolar(body_aero, VortexStepMethod.calculate_cm)
+    set_continuous_polars!(mode)
+    build_lag_frames!(mode)
     return nothing
 end
 

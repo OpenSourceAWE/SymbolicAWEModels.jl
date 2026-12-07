@@ -64,6 +64,20 @@ function (g::InplaceGetter)(integ, sam)
 end
 
 """
+    LagSlots(separation, wagner, wagner_alpha)
+
+Where one wing's unsteady lag states sit in the integrator's state: `separation` one
+slot per separation lag unit, `wagner` two rows of slots per Wagner lag unit, both
+empty without the lag. `wagner_alpha` reads each Wagner unit's reference angle of
+attack [rad] at an ODE problem's initial state, `nothing` without the lag.
+"""
+struct LagSlots
+    separation::Vector{Int}
+    wagner::Matrix{Int}
+    wagner_alpha::Any
+end
+
+"""
     @with_kw struct ProbWithAttributes{...}
 
 A container for the main Ordinary Differential Equation (ODE) problem and its
@@ -88,6 +102,8 @@ associated getter and setter functions for the full, nonlinear physical state.
     get_aero_input::GetAeroInput
     "One monolithic zero-alloc getter for all per-step component state."
     get_all_state::GetAllState
+    "Each wing's unsteady lag states in the integrator's state ([`LagSlots`](@ref))."
+    lag_slots::Vector{LagSlots} = LagSlots[]
 end
 
 """

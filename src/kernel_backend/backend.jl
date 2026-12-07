@@ -49,7 +49,9 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
         param_sync = model.param_sync, initial_sync = KernelInitialSync(model),
         set_set_values = KernelControlSetter(model, sam),
         get_set_values = nothing, get_aero_input = nothing,
-        get_all_state = KernelStateGetter(model, rhs, sam))
+        get_all_state = KernelStateGetter(model, rhs, sam),
+        lag_slots = [kernel_lag_slots(model, rhs, sam, wing_idx)
+                     for wing_idx in eachindex(sam.definition.wings)])
     return true
 end
 
@@ -110,4 +112,40 @@ function init_backend!(::KernelBackend, sam, solver;
     integrator, _ = reinit!(sam, sam.prob, solver;
                             adaptive, reset_integrator, lin_vsm, vsm_min_wind, prn)
     return integrator
+end
+
+"""
+    kernel_lag_slots(model, rhs, sam, wing_idx) -> LagSlots
+
+The [`LagSlots`](@ref) of wing `wing_idx` of `sam` in the [`KernelModel`](@ref) `model`,
+from the slots its whole-wing aero instance ([`ParticleWingAero`](@ref)) gives the lag
+states; `rhs` evaluates the Wagner reference angles.
+"""
+function kernel_lag_slots(model::KernelModel, rhs, sam, wing_idx)
+    mode = sam.aero[wing_idx]
+    instance = get(model.aero_instances, wing_idx, 0)
+    states(name) = buffer_slots(model.system, instance, :states, name)
+    separation = separation_enabled(mode) ? states(Symbol("aero₊separation")) : Int[]
+    wagner_enabled(mode) || return LagSlots(separation, zeros(Int, 2, 0), nothing)
+    wagner = permutedims(hcat(states(Symbol("aero₊wagner_state_1")),
+                              states(Symbol("aero₊wagner_state_2"))))
+    alpha = KernelObservedReader(rhs, buffer_slots(model.system, instance, :observables,
+                                                   Symbol("aero₊wagner_alpha")))
+    return LagSlots(separation, wagner, alpha)
+end
+
+"""
+    KernelObservedReader(rhs, slots)
+
+Callable `(problem)` that evaluates the kernel right-hand side `rhs` at the ODE
+`problem`'s initial state and returns its observables at `slots`.
+"""
+struct KernelObservedReader{R}
+    rhs::R
+    slots::Vector{Int}
+end
+
+function (reader::KernelObservedReader)(problem)
+    scratch = refresh_outputs!(reader.rhs, problem.u0, problem.p, first(problem.tspan))
+    return scratch.observable[reader.slots]
 end

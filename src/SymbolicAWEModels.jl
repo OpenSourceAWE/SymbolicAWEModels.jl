@@ -96,7 +96,8 @@ export AbstractAeroModel, AeroNone, AeroDirect, AeroLinearized, AeroPlate,
        ContinuousAero, AeroPressure
 export check_live_polar
 export aero_component
-export UnsteadyAero, unsteady_aero, apply_apparent_mass!
+export UnsteadyAero, LagScope, NO_LAG, WING_LAG, SECTION_LAG, unsteady_aero,
+       apply_apparent_mass!, panel_separation
 export WindMode, ProfileWind, PerPointWind, per_point_wind
 
 # --- High-Level Simulation Functions (Workers) ---

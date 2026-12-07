@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "e9da63c87ef85f3aa31a9908eff9a9ff2e3876e4"
+project_hash = "6499719b55eefa3db5ce1f45752b40c701b9861d"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -3726,8 +3726,9 @@ version = "1.29.0"
 
 [[deps.VortexStepMethod]]
 deps = ["Arrow", "Colors", "DefaultApplication", "DelimitedFiles", "DifferentiationInterface", "FiniteDiff", "ForwardDiff", "Interpolations", "LaTeXStrings", "LinearAlgebra", "Logging", "Measures", "NPZ", "NonlinearSolve", "Parameters", "Pkg", "PreallocationTools", "PrecompileTools", "Printf", "RecursiveArrayTools", "SciMLBase", "Serialization", "StaticArrays", "Statistics", "StructMapping", "Timers", "Xfoil", "YAML"]
-git-tree-sha1 = "37da5cdca4a7cc2f031195c355fd489206e8e6d3"
-registries = "General"
+git-tree-sha1 = "45365f40e19abc4a78505a6e96028af606e3f521"
+repo-rev = "agent/SymbolicAWEModels.jl-511"
+repo-url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl"
 uuid = "ed3cd733-9f0f-46a9-93e0-89b8d4998dd9"
 version = "6.1.0"
 weakdeps = ["MakieControlPlots"]

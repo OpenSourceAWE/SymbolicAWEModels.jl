@@ -292,6 +292,7 @@ frame_quaternion_xy
 ```@docs
 unsteady_aero
 apply_apparent_mass!
+panel_separation
 ```
 
 ## Utility and helper functions

@@ -12,9 +12,14 @@
 - `register_winch_dynamics!(T)` lets a structure document hold custom winch dynamics of type `T`; writing an unregistered one errors.
 - A wing's `unit_inertia` may be given as a 3×3 matrix.
 - The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
+- `UnsteadyAero(; separation)` adds Øye's separation lag: each lag unit's separation relaxes toward its static value with time constant `separation_chords·c/V`, and the panels read their lift between attached and separated flow. `separation_start` picks the stall branch `init!` settles the wing on. Requires VortexStepMethod's split polars (`attached_cl`, `separated_cl`, `static_separation`).
+- `LagScope` (`NO_LAG`, `WING_LAG`, `SECTION_LAG`) sets whether a lag has one set of states for the wing or one per unrefined section.
+- `panel_separation(sam, wing_idx)` returns each panel's separation, 1 attached and 0 separated.
+- The Unsteady aerodynamics page shows the stall branches of the 2plate wing, lagged sweeps through stall, and how a gust and a steering input near stall depend on the separation time constant.
 
 ### Fixed
 
+- `init!` with `reset_integrator=false` starts a wing's Wagner lag from steady flow at the run's state; it kept the states the problem was built with.
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
 - Runs that reposition, such as `sim_reposition!`, give different results.
@@ -27,6 +32,9 @@
 - BREAKING: `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log into one model leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 
 ### Changed
+
+- BREAKING: `UnsteadyAero(; wagner)` takes a `LagScope` instead of a `Bool`: `wagner=true` is `wagner=WING_LAG`. `SECTION_LAG` gives each unrefined section its own Wagner lag.
+- On the `KernelBackend`, a wing with a lag is built as one whole-wing component, as on the monolith, and its lag states start from steady flow; they started at zero.
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
 - Requires KiteGeometry 0.7.2.
