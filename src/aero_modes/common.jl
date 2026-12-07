@@ -1850,6 +1850,20 @@ end
 n_vsm_panels(mode::AbstractVSMAero) = length(mode.vsm_aero.panels)
 n_vsm_panels(::AbstractAeroModel) = 0
 
+"""
+    swap_attached_flow!(mode, on) -> Bool
+
+Set whether the VSM solves of aero `mode` reach for the attached-flow circulation
+(VortexStepMethod's `attached_flow`) and return the setting it had; `false`, changing
+nothing, for a mode without an engine.
+"""
+function swap_attached_flow!(mode::AbstractVSMAero, on)
+    previous = mode.vsm_solver.attached_flow
+    mode.vsm_solver.attached_flow = on
+    return previous
+end
+swap_attached_flow!(::AbstractAeroModel, on) = false
+
 """The start of a solve from circulation `gamma`: a copy of it, `nothing` for the solver's
 initial distribution where it is all zero."""
 circulation_start(gamma) = all(iszero, gamma) ? nothing : copy(gamma)

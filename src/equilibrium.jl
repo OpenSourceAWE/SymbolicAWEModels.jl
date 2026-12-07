@@ -553,8 +553,9 @@ the aerodynamics solved on its own shape. At rest by default. `flying`, the kite
 finds the elevation and azimuth rates at which holding elevation and azimuth takes no
 force, while it turns about its tether at `turn_rate` [rad/s], zero on a great circle:
 the search starts from the transform's rates and leaves the ones found there. Its
-apparent wind and the inertial loads of that steady motion enter every round, and
-world-frame damping is switched off while it searches.
+apparent wind and the inertial loads of that steady motion enter every round. While it
+searches, world-frame damping is switched off and each aerodynamic solve takes the
+attached-flow circulation where one exists ([`while_searching`](@ref)).
 
 Each round settles the structure under the aerodynamics of the current shape as dead
 loads, in at most `max_iterations` Newton steps of no more than `move_limit` [m] per
@@ -580,7 +581,7 @@ function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.
     (; start) = problem
     transform = first(sam.transforms)
     rates = flying ? [transform.elevation_vel, transform.azimuth_vel] : zeros(2)
-    return without_world_damping(sam) do
+    return while_searching(sam) do
         u, loads = start, loads_at!(problem, start, rates, rtol)
         inputs, outputs = Vector{Float64}[], Vector{Float64}[]
         rounds, iterations = 0, 0
@@ -614,18 +615,20 @@ function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.
 end
 
 """
-    without_world_damping(f, sam)
+    while_searching(f, sam)
 
 `f()` with the world-frame damping of `sam`'s points and bodies at zero where the model
-reads it as a parameter, restored after.
+reads it as a parameter, and each wing's VSM solves reaching for the attached-flow
+circulation ([`swap_attached_flow!`](@ref)), both restored after.
 """
-function without_world_damping(f, sam::SymbolicAWEModel)
+function while_searching(f, sam::SymbolicAWEModel)
     components = [(collection, idx) for collection in (:points, :bodies)
                   for idx in eachindex(getproperty(sam.definition, collection))
                   if !isnothing(parameter_access(sam, (collection, idx,
                                                        :world_frame_damping)))]
     damping = [copy(run_value(sam, collection, idx, :world_frame_damping))
                for (collection, idx) in components]
+    attached = [swap_attached_flow!(mode, true) for mode in sam.aero]
     try
         for (collection, idx) in components
             set_run_value!(sam, collection, idx, :world_frame_damping, zeros(3))
@@ -635,6 +638,7 @@ function without_world_damping(f, sam::SymbolicAWEModel)
         for ((collection, idx), value) in zip(components, damping)
             set_run_value!(sam, collection, idx, :world_frame_damping, value)
         end
+        foreach(swap_attached_flow!, sam.aero, attached)
     end
 end
 
