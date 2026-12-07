@@ -219,6 +219,8 @@ struct EquilibriumProblem{S}
     tangents::Matrix{Float64}
     "distance from the base to the kite's centre of mass at the start [m]"
     distance::Float64
+    "ODE state the pose is held at"
+    start::Vector{Float64}
 end
 
 function EquilibriumProblem(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0)
@@ -229,9 +231,10 @@ function EquilibriumProblem(sam::SymbolicAWEModel; flying = false, turn_rate = 0
     rows = [layout.velocity; vec(layout.spin); layout.scalar_rate]
     inertia = [layout.mass; vec(layout.inertia); layout.scalar_inertia]
     radial = collect(KiteGeometry.radial_direction(first(transforms)))
+    start = copy(sam.integrator.u)
     return EquilibriumProblem(sam, layout, inertia, rows, base, flying, turn_rate, radial,
-                              nullspace(radial'),
-                              norm(kite_mean(layout, sam.integrator.u) .- base))
+                              nullspace(radial'), norm(kite_mean(layout, start) .- base),
+                              start)
 end
 
 """The kite's mass, tethers left out [kg]."""
@@ -281,6 +284,27 @@ function pose_rows(problem::EquilibriumProblem, u)
                                              eachcol(layout.inertia))]
     return [reduce(hcat, translational; init = zeros(3, 0)) reduce(hcat, rotational;
             init = zeros(3, 0)) zeros(3, length(layout.scalar))]
+end
+
+"""
+    pose_turn(problem, u) -> Vector
+
+The mass-weighted rotation [kg m²] that takes the kite from `problem.start` to `u`, zero
+where the pose is held.
+"""
+pose_turn(problem::EquilibriumProblem, u) =
+    pose_rows(problem, problem.start) * coordinate_change(problem, problem.start, u)
+
+"""
+    hold_pose(problem, u) -> Vector
+
+`u` turned back towards the pose held at `problem.start` by the smallest step, weighted
+by each coordinate's inertia, that cancels its [`pose_turn`](@ref) to first order.
+"""
+function hold_pose(problem::EquilibriumProblem, u)
+    pose = pose_rows(problem, u)
+    mobility = pose' ./ problem.inertia
+    return move(problem, u, -mobility * ((pose * mobility) \ pose_turn(problem, u)))
 end
 
 """
@@ -517,7 +541,7 @@ function limit_step(problem::EquilibriumProblem, step, move_limit, turn_limit)
 end
 
 """
-    find_equilibrium!(sam; flying=false, turn_rate=0.0, rtol=1e-4, max_rounds=30,
+    find_equilibrium!(sam; flying=false, turn_rate=0.0, rtol=1e-4, max_rounds=50,
                       max_iterations=100, move_limit=0.25, turn_limit=0.2) -> NamedTuple
 
 Move `sam` to its quasi-steady state with the elevation, azimuth and heading of its first
@@ -545,20 +569,20 @@ has to supply [N m], and the angle from the first wing's heading to its course [
 `NaN` at rest.
 """
 function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0,
-                           rtol = 1e-4, max_rounds = 30, max_iterations = 100,
+                           rtol = 1e-4, max_rounds = 50, max_iterations = 100,
                            move_limit = 0.25, turn_limit = 0.2)
     flying || iszero(turn_rate) || error("find_equilibrium!: a turn needs `flying`.")
     problem = EquilibriumProblem(sam; flying, turn_rate)
-    reference = copy(sam.integrator.u)
+    (; start) = problem
     transform = first(sam.transforms)
     rates = flying ? [transform.elevation_vel, transform.azimuth_vel] : zeros(2)
     return without_world_damping(sam) do
-        u, loads = reference, loads_at!(problem, reference, rates, rtol)
+        u, loads = start, loads_at!(problem, start, rates, rtol)
         inputs, outputs = Vector{Float64}[], Vector{Float64}[]
         rounds, iterations = 0, 0
         while true
             rounds += 1
-            push!(inputs, [coordinate_change(problem, reference, u);
+            push!(inputs, [coordinate_change(problem, start, u);
                            problem.distance .* rates])
             settled = settle_structure(problem, u, loads.spin, loads.force,
                                        loads.tolerance; max_iterations, move_limit,
@@ -567,11 +591,11 @@ function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.
             u = settled.u
             rates, loads = trim(problem, u, rates, rtol)
             (unsettled(loads) <= loads.tolerance || rounds == max_rounds) && break
-            push!(outputs, [coordinate_change(problem, reference, u);
+            push!(outputs, [coordinate_change(problem, start, u);
                             problem.distance .* rates])
             length(inputs) > 5 && (popfirst!(inputs); popfirst!(outputs))
             prediction = next_input(inputs, outputs)
-            u = move(problem, reference, prediction[1:end-2])
+            u = hold_pose(problem, move(problem, start, prediction[1:end-2]))
             rates = prediction[end-1:end] ./ problem.distance
             loads = loads_at!(problem, u, rates, rtol)
         end
@@ -712,7 +736,7 @@ function settle_structure(problem::EquilibriumProblem, u, spin, force, tolerance
         (; step, damping, smallest) = descent_step(problem, u, spin, force, damping)
         step = limit_step(problem, step, move_limit, turn_limit)
         α = line_search(problem, u, spin, aero, step, -dot(force, step))
-        u = move(problem, u, α .* step)
+        u = hold_pose(problem, move(problem, u, α .* step))
         force = generalized_force(problem, u, spin, aero)
         residual = largest_load(problem, unbalanced(problem, u, force))
         damping = α < 0.25 ? max(4damping, smallest) : α == 1 ? damping / 2 : damping

@@ -190,6 +190,21 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test largest_distance(point_positions(particle), found) < 1e-3
     end
 
+    @testset "the $name kite keeps the pose it is held at" for
+            (name, sam, flying) in (("flying particle", particle, true),
+                                    ("rigid", rigid, false))
+        if flying
+            crosswind!(sam)
+        else
+            stretch!(start_at!(sam; elevation = 50.0, v_wind = 15.51), 1.05)
+        end
+        problem = EquilibriumProblem(sam; flying)
+        @test find_equilibrium!(sam; flying).converged
+        turn = norm(SymbolicAWEModels.pose_turn(problem, sam.integrator.u)) /
+               (SymbolicAWEModels.kite_mass(problem.layout) * problem.distance^2)
+        @test turn < 1e-10
+    end
+
     @testset "a kite flying a $path finds its speed and holds its shape in flight" for
             (path, turn_rate) in (("great circle", 0.0), ("turn", 0.3))
         crosswind!(particle)
