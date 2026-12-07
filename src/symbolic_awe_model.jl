@@ -302,8 +302,9 @@ end
 
 A run of `definition`, placed by the KiteGeometry `transforms`, with the settings `set`,
 at its start from the pose `definition` is placed in ([`start_run!`](@ref)). The model
-holds rows of its own, a `copy` of `definition`, which it never writes. Building it
-compiles nothing; [`init!`](@ref) does.
+holds rows of its own, a `copy` of `definition` in which each tether's
+`body_frame_damping` reaches its inner points ([`damp_tether_points!`](@ref)), which it
+never writes. Building it compiles nothing; [`init!`](@ref) does.
 
 # Arguments
 - `set`: The run's settings; `nothing` for a model that only draws or places its
@@ -323,6 +324,7 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
                           transforms=Transform[], vsm_set=nothing,
                           aero=Dict{Symbol, AbstractAeroModel}(),
                           wind_mode::WindMode=ProfileWind(), kwargs...)
+    definition = damp_tether_points!(copy(definition))
     specs = [wing_aero_spec(wing, aero) for wing in definition.wings]
     vsm_set = model_vsm_set(specs, set, vsm_set)
     modes = AbstractAeroModel[model_aero(spec, wing,
@@ -332,7 +334,7 @@ function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefin
                                                                      definition.wings))]
     n_corners = n_aero_log_points(modes, definition)
     P, counts = sysstate_counts(definition, n_corners, sum(n_vsm_panels, modes; init=0))
-    sam = SymbolicAWEModel(; definition = copy(definition), set,
+    sam = SymbolicAWEModel(; definition, set,
         transforms = Rows{Transform}(map(copy, transforms)), vsm_set,
         am = isnothing(set) ? nothing : AtmosphericModel(set), wind_mode, aero = modes,
         sysstate = SysState(P; counts..., precision=SimFloat),
