@@ -42,12 +42,12 @@ jobs:
       DEPOT_KEY: julia-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.version }}-coverage-${{ matrix.coverage == true }}
       MANIFEST: Manifest-v${{ matrix.version }}.toml.default
     strategy:
+      fail-fast: false
       matrix:
         version:
           - '1.12'
         os:
           - ubuntu-latest
-          - windows-latest
         arch:
           - x64
         # A distinct `backend` keeps the kernel-backend entry below from being
@@ -68,8 +68,11 @@ jobs:
             arch: x64
             prefix: xvfb-run -a
             coverage: true
+          - os: windows-latest
+            version: '1.13'
+            arch: x64
           - os: macOS-latest
-            version: '1.12'
+            version: '1.13'
             arch: aarch64
           - os: ubuntu-latest
             version: '1.12'

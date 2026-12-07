@@ -24,24 +24,25 @@ set_data_path(joinpath(dirname(@__DIR__), "data"))
 set = Settings("base/system.yaml")
 set.v_wind = 0
 
+materials = KiteGeometry.MaterialTable()
 points = [
-    Point(:anchor, [2, 0, 5], STATIC; transform=:tf),
-    Point(:mass, [2, 0, 2], DYNAMIC;
-        extra_mass=1.0, transform=:tf),
+    Point(; name=:anchor, pos_ENU=[2, 0, 5], fixed=true),
+    Point(; name=:mass, pos_ENU=[2, 0, 2], extra_mass=1.0),
 ]
 segments = [
-    Segment(:spring, :anchor, :mass,
-            500.0, 50.0, 0.005; l0=4.0),
+    KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+                              rest_length=4.0, diameter=0.005, unit_stiffness=500.0,
+                              model=SegmentSpring(; unit_damping=50.0)),
 ]
 transforms = [
-    Transform(:tf, -deg2rad(90), 0, 0;
-              base_pos=[2, 0, 5], base_point=:anchor,
-              rot_point=:mass),
+    Transform(; name=:tf, elevation=-deg2rad(90), azimuth=0, heading=0,
+              base_pos=[2, 0, 5], base_point=1, rot_point=[2 => 1.0],
+              points=[1, 2]),
 ]
 
-sys = SystemStructure("hanging_mass", set;
-                      points, segments, transforms)
-sam = SymbolicAWEModel(set, sys)
+sys = system_definition("hanging_mass", set; points, segments, materials)
+place!(sys, transforms)
+sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam; remake=false)
 
 n_steps = 30
@@ -59,6 +60,6 @@ save_log(logger, "hanging_mass")
 toc()
 
 syslog = load_log("hanging_mass")
-scene = replay(syslog, sam.sys_struct)
+scene = replay(syslog, sam)
 display(scene)
 toc()

@@ -19,7 +19,7 @@ The compilation pipeline works as follows:
  Define Components         Assemble             Compile            Simulate
 ┌──────────────────┐   ┌──────────────┐    ┌─────────────────┐    ┌────────────┐
 │ Point, Segment,  │──▶│ System       │───▶│ SymbolicAWE     │───▶│ init!()    │
-│ Wing, Winch, ... │   │ Structure    │    │ Model           │    │ next_step! │
+│ Wing, Winch, ... │   │ Definition   │    │ Model           │    │ next_step! │
 │                  │   │              │    │ (symbolic eqs → │    │ sim!()     │
 │ Julia or YAML    │   │ (resolves    │    │  ODEProblem)    │    │            │
 │                  │   │  references) │    │                 │    │            │
@@ -56,6 +56,7 @@ pkg"add SymbolicAWEModels"
 
 ```julia
 using SymbolicAWEModels
+using SymbolicAWEModels: KiteGeometry
 import GLMakie
 using MakieControlPlots
 using KiteUtils: init!, next_step!, update_sys_state!
@@ -63,18 +64,17 @@ using KiteUtils: init!, next_step!, update_sys_state!
 set = Settings("system.yaml")
 set.v_wind = 0.0
 
-# Define components using symbolic names
+# Define components as KiteGeometry rows using symbolic names
+materials = KiteGeometry.MaterialTable()
 points = [
-    Point(:anchor, [0, 0, 0], STATIC),
-    Point(:mass, [0, 0, -50], DYNAMIC; extra_mass=1.0),
+    Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
+    Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),
 ]
-segments = [Segment(:spring, :anchor, :mass,
-    614600.0, 473.0, 0.004)]
-transforms = [Transform(:tf, deg2rad(-80), 0.0, 0.0;
-    base_pos=[0, 0, 50], base_point=:anchor, rot_point=:mass)]
+segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+    diameter=0.004, unit_stiffness=614600.0, model=SegmentSpring(; unit_damping=473.0))]
 
 # Assemble and compile
-sys = SystemStructure("pendulum", set; points, segments, transforms)
+sys = system_definition("pendulum", set; points, segments, materials)
 sam = SymbolicAWEModel(set, sys)
 init!(sam)
 
@@ -84,7 +84,7 @@ for _ in 1:100
 end
 
 # Visualize the result
-plot(sam.sys_struct)
+plot(sam)
 ```
 
 For the full tutorial, see [Building a System using Julia](tutorial_julia.md).
@@ -94,17 +94,21 @@ For YAML-based model definition, see [Building a System using YAML](tutorial_yam
 
 SymbolicAWEModels provides building blocks for flexible mechanical systems:
 
-- [`Point`](@ref) **masses** — static, dynamic, or body-fixed nodes
-- [`Segment`](@ref) **spring-dampers** — with per-unit-length stiffness, damping, and drag
-- [`Tether`](@ref)s — collections of segments controlled by a winch
-- [`Winch`](@ref)es — torque-controlled motors with Coulomb and viscous friction
-- [`Pulley`](@ref)s — equal-tension constraints between segments
-- [`Wing`](@ref AbstractWing)s — rigid-body or particle dynamics with aerodynamic forces from the
-  [Vortex Step Method](https://github.com/Albatross-Kite-Transport/VortexStepMethod.jl)
-- [`Station`](@ref)s — twist degrees of freedom for aeroelastic coupling
-- [`Body`](@ref)s — plain rigid bodies, linked by inflated [`Tube`](@ref)s,
-  simulated as [`TimoshenkoTube`](@ref) beam elements or [`ElasticTube`](@ref) springs
-- [`Transform`](@ref)s — spherical coordinate positioning of components
+- Point **masses** ([`PointModel`](@ref)) — static, dynamic, or body-fixed nodes
+- Segment **spring-dampers** ([`SegmentSpring`](@ref)) — with per-unit-length stiffness,
+  damping, and drag
+- Tethers — collections of segments controlled by a winch
+- Winches ([`WinchModel`](@ref)) — torque-controlled motors with Coulomb and viscous
+  friction
+- Pulleys ([`PulleyModel`](@ref)) — equal-tension constraints between segments
+- Wings ([`WingModel`](@ref)) — rigid-body or particle dynamics with aerodynamic forces from the
+  [Vortex Step Method](https://github.com/OpenSourceAWE/VortexStepMethod.jl)
+- Spanwise stations ([`StationModel`](@ref)) — twist degrees of freedom for aeroelastic
+  coupling
+- Bodies ([`BodyModel`](@ref)) — plain rigid bodies, linked by inflated tubes,
+  simulated as [`TimoshenkoTubeModel`](@ref) beam elements or [`ElasticTubeModel`](@ref) springs
+  ([`TimoshenkoTubeModel`](@ref), [`ElasticTubeModel`](@ref))
+- KiteGeometry `Transform`s — spherical coordinate positioning of components
 
 These components can be combined to model a wide range of systems, from simple
 hanging masses to complex kite power systems with multiple tethers, bridles,
@@ -116,11 +120,11 @@ Key related packages:
 - [RamAirKite.jl](https://github.com/OpenSourceAWE/RamAirKite.jl) — ram air kite model
 - [V3Kite.jl](https://github.com/OpenSourceAWE/V3Kite.jl) — TU Delft V3 kite model
 - [KiteUtils.jl](https://github.com/OpenSourceAWE/KiteUtils.jl) — shared types and utilities
-- [VortexStepMethod.jl](https://github.com/Albatross-Kite-Transport/VortexStepMethod.jl) — aerodynamic solver
-- [AtmosphericModels.jl](https://github.com/aenarete/AtmosphericModels.jl) — wind profiles
-- [KiteModels.jl](https://github.com/ufechner7/KiteModels.jl) — non-symbolic, predefined kite models
-- [KiteSimulators.jl](https://github.com/aenarete/KiteSimulators.jl) — meta-package
-- [KiteControllers.jl](https://github.com/aenarete/KiteControllers.jl) — control algorithms
+- [VortexStepMethod.jl](https://github.com/OpenSourceAWE/VortexStepMethod.jl) — aerodynamic solver
+- [AtmosphericModels.jl](https://github.com/OpenSourceAWE/AtmosphericModels.jl) — wind profiles
+- [KiteModels.jl](https://github.com/OpenSourceAWE/KiteModels.jl) — non-symbolic, predefined kite models
+- [RobustKiteControllers.jl](https://github.com/OpenSourceAWE/RobustKiteControllers.jl) — path following controllers
+- [KiteControllers.jl](https://github.com/OpenSourceAWE/KiteControllers.jl) — control algorithms
 
 Visualisation uses the built-in Makie extension
 (`ext/SymbolicAWEModelsMakieExt.jl`) — load a Makie backend together with

@@ -14,6 +14,8 @@
 # 5. It stays finite on a `ContinuousAero` wing, whose `aero_panel` kernel is the
 #    widest one the composition differentiates
 # 6. A plan that is not finite errors instead of reaching the solver
+# 7. The solver gets the right-hand side behind a function wrapper, and a Jacobian
+#    that matches forward mode
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -24,7 +26,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KernelBackend, ForwardDiff, VortexStepMethod,
+using SymbolicAWEModels: KernelBackend, ForwardDiff, SciMLBase, VortexStepMethod,
     check_jacobian_finite
 using KiteUtils
 using LinearAlgebra
@@ -51,8 +53,8 @@ points:
   data:
     - [attach_left, [-2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
     - [attach_right, [2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
-    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 5.0, 0.0, 0.2, 0.9]
-    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 5.0, 0.0, 0.3, 0.9]
+    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 0.0, 0.0, 0.2, 0.9]
+    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 0.0, 0.0, 0.3, 0.9]
 
 segments:
   headers: [name, point_i, point_j, l0, diameter_mm, youngs_modulus, damping_per_stiffness, density, compression_frac]
@@ -132,9 +134,9 @@ function jacobian_test_model(; analytic_jacobian)
     write(joinpath(tmpdir, "system.yaml"), "system:\n  sim_settings: settings.yaml\n")
     set_data_path(tmpdir)
     set = Settings("system.yaml")
-    sys = load_sys_struct_from_yaml(joinpath(tmpdir, "jacobian_geometry.yaml");
-                                    system_name="jacobian_test", set=set)
-    sam = SymbolicAWEModel(set, sys; backend=KernelBackend())
+    sys, transforms = load_authoring(joinpath(tmpdir, "jacobian_geometry.yaml");
+                                                name="jacobian_test", set=set)
+    sam = SymbolicAWEModel(set, sys; transforms, backend=KernelBackend())
     init!(sam; prn=false, remake=true, analytic_jacobian)
     next_step!(sam; dt=0.05)
     return sam
@@ -158,23 +160,29 @@ function continuous_wing_model()
     for vsm_wing_settings in vsm_set.wings
         vsm_wing_settings.spanwise_panel_distribution = VortexStepMethod.BILLOWING
     end
-    sys = load_sys_struct_from_yaml(
+    sys, transforms = load_authoring(
         joinpath(data_path, "particle_structural_geometry.yaml");
-        system_name="continuous_test", set, vsm_set, aero_mode=ContinuousAero())
-    sam = SymbolicAWEModel(set, sys; backend=KernelBackend())
+        name="continuous_test", set)
+    aero = Dict(wing.name => ContinuousAero() for wing in sys.wings)
+    sam = SymbolicAWEModel(set, sys; transforms, backend=KernelBackend(), vsm_set, aero)
     init!(sam; prn=false, analytic_jacobian=true)
     next_step!(sam; dt=0.05)
     return sam
 end
 
-"""The composed Jacobian and a global forward-mode one, at the model's state."""
-function jacobian_pair(sam)
-    jacobian = sam.prob.prob.f.jac
-    rhs = jacobian.rhs
+"""
+The Jacobian `f` holds, the composed problem's by default, filled into `f`'s prototype
+and made dense, and a global forward-mode one, at the state.
+"""
+function jacobian_pair(sam, f = sam.prob.prob.f)
+    rhs = sam.prob.prob.f.jac.rhs
     integrator = sam.integrator
     u, p, t = copy(integrator.u), integrator.p, integrator.t
-    composed = zeros(length(u), length(u))
-    jacobian(composed, u, p, t)
+    prototype = f.jac_prototype
+    filled = isnothing(prototype) ? zeros(length(u), length(u)) :
+             fill!(similar(prototype), 0)
+    f.jac(filled, u, p, t)
+    composed = Matrix(filled)
     reference = ForwardDiff.jacobian((du, x) -> rhs(du, x, p, t), similar(u), copy(u))
     return composed, reference, rhs
 end
@@ -225,6 +233,13 @@ end
         plain = jacobian_test_model(; analytic_jacobian=false)
         @test isnothing(plain.prob.prob.f.jac)
         @test plain.integrator.t > 0.0
+    end
+
+    @testset "Reaches the solver behind a wrapper, with its Jacobian" begin
+        handed = sam.integrator.f
+        @test handed.f isa SciMLBase.FunctionWrappersWrappers.FunctionWrappersWrapper
+        composed, reference, _ = jacobian_pair(sam, handed)
+        @test maximum(abs, composed .- reference) < 1e-8 * maximum(abs, reference)
     end
 
     @testset "Errors on a plan that is not finite" begin

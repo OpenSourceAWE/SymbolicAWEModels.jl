@@ -2,36 +2,44 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
 """
-    find_steady_state!(s::SymbolicAWEModel, integ=s.integrator; t=1.0, dt=1/s.set.sample_freq)
+    find_steady_state!(sam::SymbolicAWEModel; t=2.0, dt=t/10, vsm_interval=1)
 
 Run the simulation for a short period to allow the system to settle.
 
-During this period, the winches are braked and the wing's elevation and azimuth
-angles are fixed, but it is free to move radially (in distance). This allows the
-dynamic components of the bridle and tethers to settle into a stable, steady-state
-equilibrium before starting a maneuver or analysis.
+During this period, the winches are braked and each `RIGID_DYNAMICS` wing's
+elevation and azimuth angles are fixed, but it is free to move radially (in
+distance); a `PARTICLE_DYNAMICS` wing is not held. This allows the dynamic components
+of the bridle and tethers to settle into a stable, steady-state equilibrium before
+starting a maneuver or analysis.
 
 # Arguments
-- `s::SymbolicAWEModel`: The model to be stabilized.
-- `integ`: The integrator to use. Defaults to `s.integrator`.
+- `sam::SymbolicAWEModel`: The model to be stabilized.
 
 # Keywords
-- `t::Float64=1.0`: The duration [s] for which to run the settling simulation.
+- `t::Float64=2.0`: The duration [s] for which to run the settling simulation.
 - `dt::Float64`: The time step [s] for the settling simulation.
+- `vsm_interval`: Steps between VSM updates.
 """
-function find_steady_state!(sam::SymbolicAWEModel; 
-                            t=2.0, dt=t/10, vsm_interval=1)
-    (; winches, wings) = sam.sys_struct
-    old_brakes = [winch.brake for winch in winches]
-    old_fixes = [wing.fix_sphere for wing in wings]
-    [winch.brake=1.0 for winch in winches]
-    [wing.fix_sphere=true for wing in wings]
+function find_steady_state!(sam::SymbolicAWEModel; t=2.0, dt=t/10, vsm_interval=1)
+    winch_idxs = eachindex(sam.definition.winches)
+    wing_bodies = [wing_body(sam, wing_idx) for wing_idx in eachindex(sam.definition.wings)]
+    body_idxs = filter(body_idx -> body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS,
+                       wing_bodies)
+    old_brakes = [run_value(sam, :winches, i, :brake) for i in winch_idxs]
+    old_fixes = [run_value(sam, :bodies, body_idx, :fix_sphere) for body_idx in body_idxs]
+    foreach(i -> set_run_value!(sam, :winches, i, :brake, 1.0), winch_idxs)
+    foreach(body_idx -> set_run_value!(sam, :bodies, body_idx, :fix_sphere, true),
+            body_idxs)
     for _ in 1:Int(round(t ÷ dt))
         next_step!(sam; dt, vsm_interval)
     end
-    [winch.brake=old_brakes[winch.idx] for winch in winches]
-    [wing.fix_sphere=old_fixes[wing.idx] for wing in wings]
-    update_sys_struct!(sam.prob, sam.integrator, sam.sys_struct)
+    for (i, brake) in zip(winch_idxs, old_brakes)
+        set_run_value!(sam, :winches, i, :brake, brake)
+    end
+    for (body_idx, fix) in zip(body_idxs, old_fixes)
+        set_run_value!(sam, :bodies, body_idx, :fix_sphere, fix)
+    end
+    update_run_state!(sam.prob, sam.integrator, sam)
     return nothing
 end
 
@@ -65,32 +73,5 @@ function linearize!(sam::SymbolicAWEModel; set_values=nothing)
 
     lin_model = solve(lin_prob.prob)[1]
     return lin_model
-end
-
-"""
-    jacobian(f::Function, x::AbstractVector, ϵ::AbstractVector) -> Matrix
-
-Numerically compute the Jacobian of a vector-valued function `f` at point `x`, by
-forward finite differences.
-
-# Arguments
-- `f::Function`: The function to differentiate (`y = f(x)`).
-- `x::AbstractVector`: The point at which to evaluate the Jacobian.
-- `ϵ::AbstractVector`: A vector of perturbation sizes for each component of `x`.
-
-# Returns
-- `Matrix`: The Jacobian matrix `J`, where `J[i, j] = ∂f[i] / ∂x[j]`.
-"""
-function jacobian(f::Function, x::AbstractVector, ϵ::AbstractVector)
-    n = length(x)
-    fx = f(x)
-    m = length(fx)
-    J = zeros(m, n)
-    for i in 1:n
-        x_perturbed = copy(x)
-        x_perturbed[i] += ϵ[i]
-        J[:, i] = (f(x_perturbed) - fx) / ϵ[i]
-    end
-    return J
 end
 

@@ -7,7 +7,7 @@ Pkg.activate(@__DIR__)
 using Makie, VortexStepMethod
 using MakieControlPlots
 using SymbolicAWEModels
-using Documenter
+using Documenter, DocumenterMermaid
 using Literate
 
 # --- Convert Literate .jl sources to .md ---
@@ -50,7 +50,7 @@ makedocs(;
         repolink = "https://github.com/OpenSourceAWE/SymbolicAWEModels.jl",
         prettyurls=get(ENV, "CI", "false") == "true",
         canonical="https://OpenSourceAWE.github.io/SymbolicAWEModels.jl",
-        assets=String[],
+        assets=["assets/mermaid.css"],
         size_threshold=600 * 1024,
     ),
     pages=[
@@ -58,7 +58,7 @@ makedocs(;
         "Getting started" => "getting_started.md",
         "Building a system using Julia" => "tutorial_julia.md",
         "Building a system using YAML" => "tutorial_yaml.md",
-        "Compilation pipeline" => "pipeline.md",
+        "Architecture" => "pipeline.md",
         "Examples" => "examples.md",
         "VSM coupling" => "vsm_coupling.md",
         "Unsteady aerodynamics" => "unsteady_aero.md",
@@ -68,6 +68,7 @@ makedocs(;
         "Parameters" => "parameters.md",
         "Developer guide" => "developers.md",
         "Private API" => "private_functions.md",
+        "Private API — definition" => "private_definition.md",
         "Private API — kernel backend" => "private_kernel_backend.md",
     ],
 )

@@ -18,6 +18,11 @@ SymbolicAWEModels.KVec3
 SymbolicAWEModels.SVec3
 SymbolicAWEModels.InplaceGetter
 SymbolicAWEModels.ScatterGroup
+SymbolicAWEModels.sysstate_counts
+SymbolicAWEModels.tether_stretched_length
+SymbolicAWEModels.body_frame
+SymbolicAWEModels.state_vars
+SymbolicAWEModels.set_state_vars!
 SymbolicAWEModels.create_vsm_wing
 SymbolicAWEModels.build_vsm_engine
 SymbolicAWEModels.build_vsm_solver
@@ -26,12 +31,17 @@ SymbolicAWEModels.build_vsm_solver
 ## State management and model simplification
 
 ```@docs
-SymbolicAWEModels.copy!
 SymbolicAWEModels.reinit!
 SymbolicAWEModels.reposition!
-SymbolicAWEModels.update_sys_struct!
-SymbolicAWEModels.get_set_hash
-SymbolicAWEModels.get_sys_struct_hash
+SymbolicAWEModels.model_key
+SymbolicAWEModels.BAKED_SETTINGS
+SymbolicAWEModels.run_fields
+SymbolicAWEModels.scratch_fields
+SymbolicAWEModels.key_walk!
+SymbolicAWEModels.key_write!
+SymbolicAWEModels.TYPE_TEXT
+SymbolicAWEModels.callables_fit
+SymbolicAWEModels.callable_types
 ```
 
 ## Physics and geometry helpers
@@ -52,19 +62,11 @@ SymbolicAWEModels.wing_wind_source
 SymbolicAWEModels.seed_per_point_wind!
 SymbolicAWEModels.calc_angle_of_attack
 SymbolicAWEModels.calc_heading
-SymbolicAWEModels.calc_R_t_to_w
 SymbolicAWEModels.calc_R_v_to_w
-SymbolicAWEModels.calc_pos
-SymbolicAWEModels.calc_winch_force
-SymbolicAWEModels.quaternion_to_rotation_matrix
-SymbolicAWEModels.rotation_matrix_to_quaternion
-SymbolicAWEModels.rotate_v_around_k
 SymbolicAWEModels.smooth_norm
 SymbolicAWEModels.smooth_sign
 SymbolicAWEModels.coulomb_viscous_friction
 SymbolicAWEModels.smooth_normalize
-SymbolicAWEModels.get_rot_pos
-SymbolicAWEModels.get_base_pos
 SymbolicAWEModels.calc_aoa
 ```
 
@@ -87,6 +89,7 @@ SymbolicAWEModels.point_net_force
 SymbolicAWEModels.confined_derivatives
 SymbolicAWEModels.point_particle_params
 SymbolicAWEModels.dynamic_point_dynamics
+SymbolicAWEModels.wing_node
 SymbolicAWEModels.wing_structural_segment
 SymbolicAWEModels.segment_spring_params
 SymbolicAWEModels.rigid_body_pose_expressions
@@ -97,6 +100,7 @@ SymbolicAWEModels.elastic_tube_wrench
 SymbolicAWEModels.beam_hermite_ride_expressions
 SymbolicAWEModels.ground_wind_vec
 SymbolicAWEModels.wing_scalar_kinematics
+SymbolicAWEModels.mid_span_twist
 SymbolicAWEModels.station_dynamics
 SymbolicAWEModels.MAX_TWIST_ANGLE
 SymbolicAWEModels.pulley_split_eqs
@@ -106,6 +110,7 @@ SymbolicAWEModels.wing_frame_columns
 SymbolicAWEModels.wing_frame_rates
 SymbolicAWEModels.unit_vector_rate
 SymbolicAWEModels.body_frame_omega
+SymbolicAWEModels.fitted_frame_omega
 ```
 
 ## Equations and system management
@@ -122,11 +127,7 @@ SymbolicAWEModels.station_delta_eqs!
 SymbolicAWEModels.has_flap
 SymbolicAWEModels.has_body_flap
 SymbolicAWEModels.has_point_flap
-SymbolicAWEModels.flap_delta
 SymbolicAWEModels.point_flap_delta
-SymbolicAWEModels.init_station_flap!
-SymbolicAWEModels.derive_point_beam_anchor!
-SymbolicAWEModels.init_rigid_body!
 SymbolicAWEModels.n_orient_frames
 SymbolicAWEModels.aero_eqs!
 SymbolicAWEModels.point_eqs!
@@ -136,10 +137,8 @@ SymbolicAWEModels.wing_kinematics_from_points!
 SymbolicAWEModels.point_acceleration_w
 SymbolicAWEModels.write_wing_scalars!
 SymbolicAWEModels.sync_aero_density!
-SymbolicAWEModels.jacobian
 SymbolicAWEModels.load_serialized_model!
 SymbolicAWEModels.in_memory
-SymbolicAWEModels.backend_tag
 SymbolicAWEModels.default_autodiff
 SymbolicAWEModels.default_analytic_jacobian
 SymbolicAWEModels.default_sparse
@@ -157,9 +156,11 @@ SymbolicAWEModels.generate_prob_getters
 SymbolicAWEModels.scatter_spec
 SymbolicAWEModels.build_inplace_getter
 SymbolicAWEModels.build_grouped_views
-SymbolicAWEModels.copy_vec!
-SymbolicAWEModels.scatter_component
+SymbolicAWEModels.scatter_arrays
 SymbolicAWEModels.scatter_groups
+SymbolicAWEModels.xyz
+SymbolicAWEModels.write_columns!
+SymbolicAWEModels.write_column!
 SymbolicAWEModels.LinProbWithAttributes
 SymbolicAWEModels.ProbWithAttributes
 SymbolicAWEModels.ControlFuncWithAttributes
@@ -177,7 +178,7 @@ SymbolicAWEModels.copy_examples
 SymbolicAWEModels.copy_data
 SymbolicAWEModels.copy_dir
 SymbolicAWEModels.get_example_packages
-SymbolicAWEModels.make_lin_sys_state
+SymbolicAWEModels.row_dynamics_type
 ```
 
 ## Base overloads (internal use)
@@ -190,123 +191,13 @@ Base.setproperty!
 Serialization.serialize(::Serialization.AbstractSerializer, ::SymbolicAWEModels.InplaceGetter)
 ```
 
-## YAML loader internals
+## SystemDefinition internals
 
 ```@docs
-SymbolicAWEModels.optional_project_file
-SymbolicAWEModels.get_field_or_nothing
-SymbolicAWEModels.convert_to_type
-SymbolicAWEModels.substitute_variables
-SymbolicAWEModels.resolve_variable!
-SymbolicAWEModels.check_variable_names
-SymbolicAWEModels.expand_multi_variable_row
-SymbolicAWEModels.expand_multi_variables
-SymbolicAWEModels.resolve_yaml_variables
-SymbolicAWEModels.extract_args
-SymbolicAWEModels.call_yaml_constructor
-SymbolicAWEModels.parse_tether_init
-SymbolicAWEModels.yaml_row_name
-SymbolicAWEModels.yaml_block_empty
-SymbolicAWEModels.yaml_vec3
-SymbolicAWEModels.yaml_matrix3
-SymbolicAWEModels.yaml_ref_field
-SymbolicAWEModels.yaml_unset
-SymbolicAWEModels.yaml_field
-SymbolicAWEModels.yaml_float_or_nan
-SymbolicAWEModels.reject_renamed_mass
-SymbolicAWEModels.load_yaml_bodies
-SymbolicAWEModels.load_yaml_tubes
-SymbolicAWEModels.YAML_TUBE_MODELS
-SymbolicAWEModels.load_body_state!
-```
-
-## KiteGeometry models
-
-```@docs
-SymbolicAWEModels.PointModel
-SymbolicAWEModels.StationModel
-SymbolicAWEModels.WingModel
-SymbolicAWEModels.PulleyModel
-SymbolicAWEModels.BodyModel
-SymbolicAWEModels.register_definition_models
-```
-
-## Structure document internals
-
-```@docs
-SymbolicAWEModels.AWESIO_VERSION
-SymbolicAWEModels.STRUCTURE_SCHEMA
-SymbolicAWEModels.DOCUMENT_COLUMNS
-SymbolicAWEModels.TUBE_COLUMNS
-SymbolicAWEModels.TUBE_MODEL_UNITS
-SymbolicAWEModels.connectivity_sha
-SymbolicAWEModels.document_connectivity
-SymbolicAWEModels.linear_rigidity
-SymbolicAWEModels.vector3
-SymbolicAWEModels.matrix3
-SymbolicAWEModels.optional_symbol
-SymbolicAWEModels.component_name
-SymbolicAWEModels.ref_name
-SymbolicAWEModels.ref_names
-SymbolicAWEModels.table
-SymbolicAWEModels.document_table
-SymbolicAWEModels.point_rows
-SymbolicAWEModels.segment_rows
-SymbolicAWEModels.station_rows
-SymbolicAWEModels.station_wing
-SymbolicAWEModels.point_wing
-SymbolicAWEModels.pulley_rows
-SymbolicAWEModels.tether_rows
-SymbolicAWEModels.winch_rows
-SymbolicAWEModels.wing_rows
-SymbolicAWEModels.body_rows
-SymbolicAWEModels.body_mass_centre
-SymbolicAWEModels.tube_table
-SymbolicAWEModels.tube_model_name
-SymbolicAWEModels.tube_model_value
-SymbolicAWEModels.document_rows
-SymbolicAWEModels.check_document_version
-SymbolicAWEModels.check_connectivity
-SymbolicAWEModels.named_model
-SymbolicAWEModels.optional_columns
-SymbolicAWEModels.apply_body_row!
-SymbolicAWEModels.document_format
-SymbolicAWEModels.encode_document
-```
-
-## SystemStructure internals
-
-```@docs
-SymbolicAWEModels.resolve_material
-SymbolicAWEModels.segment_initial_length
 SymbolicAWEModels.segment_world_length
-SymbolicAWEModels.tether_ordered_point_idxs
-SymbolicAWEModels.tether_anchor_free
-SymbolicAWEModels.anchor_body_idxs
-SymbolicAWEModels.beam_body_neighbors
-SymbolicAWEModels.translated_body_idxs
-SymbolicAWEModels.rigid_point_siblings
-SymbolicAWEModels.tether_downstream_idxs
-SymbolicAWEModels.station_tethers_by_overlap
-SymbolicAWEModels.tether_unit_stiffness
-SymbolicAWEModels.apply_cluster_init_stretched_len!
-SymbolicAWEModels.cluster_standoff_shift
-SymbolicAWEModels.init_unstretched_len
 SymbolicAWEModels.tube_initial_frames
-SymbolicAWEModels.init_tube_rest!
 SymbolicAWEModels.rigidity_fields
-SymbolicAWEModels.concrete_rigidities
-SymbolicAWEModels.with_law_rigidities
 SymbolicAWEModels.timoshenko_element_frame
-SymbolicAWEModels.assign_indices_and_resolve!
-SymbolicAWEModels.resolve_ref
-SymbolicAWEModels.resolve_ref_spec
-SymbolicAWEModels.validate_sys_struct
-SymbolicAWEModels.build_name_dict
-SymbolicAWEModels.setup_wing_frame!
-SymbolicAWEModels.connected_body_groups
-SymbolicAWEModels.particle_wing_parts
-SymbolicAWEModels.finalize_particle_wing_mass!
 SymbolicAWEModels.compute_station_geometry!
 SymbolicAWEModels.setup_particle_point_mapping!
 SymbolicAWEModels.identify_wing_segments
@@ -316,50 +207,21 @@ SymbolicAWEModels.compute_spatial_station_mapping!
 SymbolicAWEModels.nearest_station
 SymbolicAWEModels.share_body_mass!
 SymbolicAWEModels.carrier_body_idx
-SymbolicAWEModels.combine_carried_points!
 SymbolicAWEModels.carried_position_b
-SymbolicAWEModels.copy_initial_pose!
-SymbolicAWEModels.start_placed!
-SymbolicAWEModels.carry_body_points!
-SymbolicAWEModels.store_initial_pose!
 SymbolicAWEModels.initial_rotation
 SymbolicAWEModels.initial_body_position
-SymbolicAWEModels.initial_chord_position
 SymbolicAWEModels.adjust_vsm_panels_to_origin!
 SymbolicAWEModels.apply_aero_z_offset!
-SymbolicAWEModels.calc_particle_dynamics_wing_frame
 SymbolicAWEModels.principal_frame
 SymbolicAWEModels.calc_inertia_y_rotation
 SymbolicAWEModels.point_mass_inertia
-SymbolicAWEModels.init_principal_state!
-SymbolicAWEModels.is_wing
+SymbolicAWEModels.has_aero
 SymbolicAWEModels.wing_dynamics
 SymbolicAWEModels.WingDynamics
 SymbolicAWEModels.RigidDynamics
 SymbolicAWEModels.ParticleDynamics
 SymbolicAWEModels.rotate_vsm_sections!
-SymbolicAWEModels.AERO_SCALE_CHORD
 SymbolicAWEModels.COLLOCATION_CHORD_FRAC
-SymbolicAWEModels.body_vsm_engine
-SymbolicAWEModels.expand_auto_tethers!
-SymbolicAWEModels.resolve!
-SymbolicAWEModels.validate_weights!
-SymbolicAWEModels.mark_wing_nodes!
-SymbolicAWEModels.wing_frame_member
-SymbolicAWEModels.distribute_mass_over_points!
-```
-
-## NamedCollection internals
-
-```@docs
-SymbolicAWEModels.names
-SymbolicAWEModels.get_idx
-SymbolicAWEModels.get_name
-Base.keys(::NamedCollection)
-Base.values(::NamedCollection)
-Base.haskey(::NamedCollection, ::Symbol)
-Base.setindex!(::NamedCollection, ::Any, ::Integer)
-Base.setindex!(::NamedCollection, ::Any, ::Symbol)
 ```
 
 ## Equation builders
@@ -373,7 +235,7 @@ SymbolicAWEModels.validate_station_modes
 SymbolicAWEModels.body_ride_eqs
 SymbolicAWEModels.beam_hermite_ride_eqs
 SymbolicAWEModels.point_damping_accel
-SymbolicAWEModels.broadcast_damping
+SymbolicAWEModels.flight_frame
 SymbolicAWEModels.assign_damping!
 SymbolicAWEModels.segment_rest_length_eqs
 ```
@@ -381,7 +243,6 @@ SymbolicAWEModels.segment_rest_length_eqs
 ## Plate aerodynamics internals
 
 ```@docs
-SymbolicAWEModels.load_plate_wing
 SymbolicAWEModels.plate_corners
 ```
 
@@ -390,21 +251,17 @@ SymbolicAWEModels.plate_corners
 ```@docs
 SymbolicAWEModels.vsm_engine
 SymbolicAWEModels.has_vsm_engine
-SymbolicAWEModels.require_vsm_engine
+SymbolicAWEModels.AeroSpec
+SymbolicAWEModels.setup_model_aero!
 SymbolicAWEModels.couples_to_sections
 SymbolicAWEModels.has_vsm_wing
-SymbolicAWEModels.provides_aero_override
-SymbolicAWEModels.aero_mode_tag
 SymbolicAWEModels.calc_side_slip
 SymbolicAWEModels.validate_aero_component
 SymbolicAWEModels.validate_aero_structure
 SymbolicAWEModels.remake_aero!
 SymbolicAWEModels.setup_aero!
-SymbolicAWEModels.attach_engine!
 SymbolicAWEModels.resize_aero_state!
 SymbolicAWEModels.init_aero_state!
-SymbolicAWEModels.normalized_inertia
-SymbolicAWEModels.normalized_point_inertia
 SymbolicAWEModels.n_aero_log_points
 SymbolicAWEModels.write_aero_log_points!
 SymbolicAWEModels.write_body_state!
@@ -412,7 +269,6 @@ SymbolicAWEModels.read_aero_log_points!
 SymbolicAWEModels.restore_aero_twist!
 SymbolicAWEModels.plot_wing_aero!
 SymbolicAWEModels.update_wing_aero_plot!
-SymbolicAWEModels.load_wing
 SymbolicAWEModels.restore_flap_delta!
 SymbolicAWEModels.restore_live_shape!
 SymbolicAWEModels.write_flap_deflections!
@@ -424,7 +280,6 @@ SymbolicAWEModels.n_flap_deflections
 ```@docs
 SymbolicAWEModels.refresh_rigid_aero!
 SymbolicAWEModels.refresh_particle_aero!
-SymbolicAWEModels.count_aero_log_points
 SymbolicAWEModels.build_point_to_vsm_point_mapping
 SymbolicAWEModels.update_vsm_wing_from_structure!
 SymbolicAWEModels.distribute_panel_forces_to_points!
@@ -433,6 +288,11 @@ SymbolicAWEModels.apply_direct_forces!
 SymbolicAWEModels.vsm_aero_coeffs
 SymbolicAWEModels.vsm_solve_objects
 SymbolicAWEModels.safe_vsm_solve!
+SymbolicAWEModels.circulation
+SymbolicAWEModels.circulation_alpha
+SymbolicAWEModels.n_vsm_panels
+SymbolicAWEModels.circulation_start
+SymbolicAWEModels.solve_circulation!
 SymbolicAWEModels.warn_or_rethrow
 SymbolicAWEModels.solve_and_freeze_circulation!
 SymbolicAWEModels.set_particle_panel_va!
@@ -495,13 +355,17 @@ SymbolicAWEModels.refit_live_polars!
 SymbolicAWEModels.refresh_live_pressure!
 SymbolicAWEModels.surface_pattern
 SymbolicAWEModels.panel_reynolds
-SymbolicAWEModels.live_polar_alpha
 SymbolicAWEModels.solve_with_live_polars!
 SymbolicAWEModels.contour_winding
-SymbolicAWEModels.write_aero_forces!
 SymbolicAWEModels.accumulate_point_offset!
 SymbolicAWEModels.restore_point_aero_forces!
-SymbolicAWEModels.carries_point_aero
+SymbolicAWEModels.point_aero_force_b
+SymbolicAWEModels.sync_aero_params!
+SymbolicAWEModels.sync_run_params!
+SymbolicAWEModels.refreshed_path
+SymbolicAWEModels.sync_class
+SymbolicAWEModels.LIVE_FIELDS
+SymbolicAWEModels.AERO_FIELDS
 SymbolicAWEModels.point_aero_force_array
 SymbolicAWEModels.zero_aero_force
 SymbolicAWEModels.PanelAeroList
@@ -529,41 +393,24 @@ SymbolicAWEModels.scatter_totals!
 SymbolicAWEModels.zero_weight_pair
 SymbolicAWEModels.scatter_entry_list
 SymbolicAWEModels.frame_sections
-SymbolicAWEModels.seed_wing_inertia!
-```
-
-## OBJ mesh mass properties
-
-```@docs
-SymbolicAWEModels.ObjAdapter
-SymbolicAWEModels.ObjAdapter.center_of_mass
-SymbolicAWEModels.ObjAdapter.calculate_inertia_tensor
-SymbolicAWEModels.ObjAdapter.unit_inertia_from_obj
-SymbolicAWEModels.ObjAdapter.unit_inertia_matrix
-SymbolicAWEModels.ObjAdapter.unit_inertia_vector
 ```
 
 ## Heading and geometry
 
 ```@docs
-SymbolicAWEModels.solve_heading_rotation
-SymbolicAWEModels.get_ref_position_from_points
-SymbolicAWEModels.sym_calc_R_t_to_w
-SymbolicAWEModels.wrap_to_pi
-SymbolicAWEModels.heading_reference_body
 ```
 
 ## Transform internals
 
 ```@docs
-SymbolicAWEModels.apply_azimuth_elevation!
-SymbolicAWEModels.apply_heading!
-SymbolicAWEModels.radial_direction
-SymbolicAWEModels.spherical_spin
-SymbolicAWEModels.apply_spherical_velocity!
-SymbolicAWEModels.finalize_transforms!
-SymbolicAWEModels.refresh_deformed_positions!
-SymbolicAWEModels.min_rotation
+SymbolicAWEModels.set_pose!
+SymbolicAWEModels.set_transform_velocities!
+SymbolicAWEModels.turn_velocities!
+SymbolicAWEModels.fit_body_frames!
+SymbolicAWEModels.transform_base_point
+SymbolicAWEModels.transform_base
+SymbolicAWEModels.parent_body
+SymbolicAWEModels.damping_base
 ```
 
 ## Flat parameters
@@ -571,6 +418,11 @@ SymbolicAWEModels.min_rotation
 ```@docs
 SymbolicAWEModels.read_path
 SymbolicAWEModels.PathReader
+SymbolicAWEModels.leaf_reader
+SymbolicAWEModels.CopyReader
+SymbolicAWEModels.StiffnessReader
+SymbolicAWEModels.path_reader
+SymbolicAWEModels.read_at
 SymbolicAWEModels.path_of
 SymbolicAWEModels.ParamEntry
 SymbolicAWEModels.ParamRegistry
@@ -589,6 +441,7 @@ SymbolicAWEModels.group_readers
 SymbolicAWEModels.sync_readers!
 SymbolicAWEModels.ParamGroup
 SymbolicAWEModels.ParamSync
+SymbolicAWEModels.ParamKinds
 SymbolicAWEModels.survivor_index
 SymbolicAWEModels.build_param_sync
 SymbolicAWEModels.sync_params!
@@ -615,9 +468,7 @@ SymbolicAWEModels.sync_initial!
 ## Inflated-tube rigidity internals
 
 ```@docs
-SymbolicAWEModels.BREUKELS_BENDING
-SymbolicAWEModels.BREUKELS_COLLAPSE
-SymbolicAWEModels.BREUKELS_TORSION
+SymbolicAWEModels.breukels_constants
 SymbolicAWEModels.check_tube_geometry
 SymbolicAWEModels.breukels_tip_force_coefficients
 SymbolicAWEModels.comer_levy_h
@@ -633,8 +484,5 @@ SymbolicAWEModels.fit_softening_exponent
 ## Other internals
 
 ```@docs
-SymbolicAWEModels.init_principal_frame!
-SymbolicAWEModels.init_body_frame_from_ref_points!
-SymbolicAWEModels.get_rot_pos_ENU
 KiteUtils.Logger(::SymbolicAWEModel, ::Int64)
 ```

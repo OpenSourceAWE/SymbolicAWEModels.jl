@@ -36,36 +36,34 @@ seg_diameter  = 0.004      # [m]
 
 # Points laid out horizontally; transform rotates to vertical
 points = [
-    Point(:top, [vertical_span, 0, 0], STATIC;
-        transform=:tf),
+    Point(; name=:top, pos_ENU=[vertical_span, 0, 0], fixed=true),
 ]
 for i in 1:n_segments - 1
     x = vertical_span - i * vertical_span / n_segments
-    push!(points, Point(Symbol("p$i"), [x, 0, 0], DYNAMIC;
-        world_frame_damping=1.0, transform=:tf))
+    push!(points, Point(; name=Symbol("p$i"), pos_ENU=[x, 0, 0],
+                        model=PointModel(; world_frame_damping=1.0)))
 end
-push!(points, Point(:bottom, [0, 0, 0], STATIC;
-    transform=:tf))
+push!(points, Point(; name=:bottom, pos_ENU=[0, 0, 0], fixed=true))
 
-l0_seg = total_length / n_segments
-segments = Segment[]
+rest_length_seg = total_length / n_segments
+materials = KiteGeometry.MaterialTable()
+segments = KiteGeometry.Segment[]
 for i in 1:n_segments
-    push!(segments, Segment(
-        Symbol("seg$i"), points[i].name,
-        points[i + 1].name,
-        seg_stiffness, seg_damping, seg_diameter;
-        l0=l0_seg, compression_frac=0.01))
+    push!(segments, KiteGeometry.line_segment(
+        Symbol("seg$i"), (points[i].name, points[i + 1].name), set, materials;
+        rest_length=rest_length_seg, diameter=seg_diameter, unit_stiffness=seg_stiffness,
+        model=SegmentSpring(; unit_damping=seg_damping, compression_frac=0.01)))
 end
 
 transforms = [
-    Transform(:tf, -deg2rad(90), 0, 0;
-              base_pos=[0, 0, vertical_span],
-              base_point=:top, rot_point=:bottom),
+    Transform(; name=:tf, elevation=-deg2rad(90), azimuth=0, heading=0,
+              base_pos=[0, 0, vertical_span], base_point=1,
+              rot_point=[length(points) => 1.0], points=collect(eachindex(points))),
 ]
 
-sys = SystemStructure("wind_drag", set;
-                      points, segments, transforms)
-sam = SymbolicAWEModel(set, sys)
+sys = system_definition("wind_drag", set; points, segments, materials)
+place!(sys, transforms)
+sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam; remake=false)
 
 n_steps = 800
@@ -81,6 +79,6 @@ end
 
 save_log(logger, "tether_deflection")
 syslog = load_log("tether_deflection")
-scene = replay(syslog, sam.sys_struct)
+scene = replay(syslog, sam)
 display(scene)
 @info "Wind deflection simulation complete"
