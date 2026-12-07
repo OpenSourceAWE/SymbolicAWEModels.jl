@@ -105,6 +105,7 @@ SymbolicAWEModels.WINCH_QUANTITIES
 SymbolicAWEModels.BODY_QUANTITIES
 SymbolicAWEModels.WING_QUANTITIES
 SymbolicAWEModels.TUBE_QUANTITIES
+SymbolicAWEModels.CANOPY_FACE_QUANTITIES
 SymbolicAWEModels.Columns
 SymbolicAWEModels.Parameter
 SymbolicAWEModels.Authored
@@ -137,11 +138,15 @@ SymbolicAWEModels.is_item_path
 SymbolicAWEModels.is_stiffness_path
 SymbolicAWEModels.item_index
 SymbolicAWEModels.item_slot
+SymbolicAWEModels.membrane_column
+SymbolicAWEModels.membrane_faces
+SymbolicAWEModels.membrane_rest_lengths
 SymbolicAWEModels.parameter_access
 SymbolicAWEModels.parameter_value
 SymbolicAWEModels.particle_wing_mass
 SymbolicAWEModels.point_apparent_winds
 SymbolicAWEModels.point_flap_angle
+SymbolicAWEModels.point_membranes
 SymbolicAWEModels.point_position_b
 SymbolicAWEModels.point_wing
 SymbolicAWEModels.point_wing_rotation

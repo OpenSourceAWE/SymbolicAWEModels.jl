@@ -24,6 +24,7 @@ These functions provide direct control over the simulation and tools for model a
 init!
 next_step!
 find_steady_state!
+find_equilibrium!
 linearize!
 position_slots
 check_live_polar
@@ -178,7 +179,9 @@ To plot a structure that has no run yet, plot a model built on it without settin
 - `extra_points`, `extra_groups`, `mesh`: Extra geometry to overlay
 
 Remaining keywords are forwarded to `plot!`, including:
-- `show_points`, `show_segments`, `show_orient`, `show_beams`: Layer visibility
+- `show_points`, `show_segments`, `show_orient`, `show_beams`, `show_membranes`: Layer
+  visibility; membrane canopy faces are drawn as triangles of `membrane_color` at
+  `membrane_opacity`
 - `transparency::Bool=true`: Order-independent transparency; `false` is much faster
 - `aero_mapping::Bool=false`: Overlay the [`AeroPressure`](@ref) station→point map
 - `linewidth`, `point_size`, `beam_color`, `airfoil_color`, …: Styling

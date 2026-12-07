@@ -81,6 +81,7 @@ VSMEngine
 create_plate_interpolations
 TimoshenkoTubeModel
 ElasticTubeModel
+MembraneModel
 ```
 
 ## Inflated-tube rigidity

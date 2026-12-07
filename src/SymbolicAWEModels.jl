@@ -74,6 +74,7 @@ export run_value, set_run_value!
 export PointModel, StationModel, SegmentSpring, PulleyModel, WinchModel, WingModel,
        BodyModel
 export TimoshenkoTubeModel, ElasticTubeModel
+export MembraneModel
 export segment_role
 export VSMEngine, AbstractVSMAero
 export create_plate_interpolations
@@ -103,7 +104,7 @@ export WindMode, ProfileWind, PerPointWind, per_point_wind
 export sim!, sim_reposition!
 
 # --- Low-Level Simulation Functions ---
-export find_steady_state!
+export find_steady_state!, find_equilibrium!
 export linearize!
 export set_world_frame_damping
 export set_body_frame_damping
@@ -209,6 +210,7 @@ include("backends.jl")
 include("kernel_backend/codegen/mtk_codegen.jl")
 include("components/kernels.jl")
 include("components/components.jl")
+include("components/membrane.jl")
 include("system_structure/system_structure.jl")
 include("vsm_refine.jl")
 include("generate_system/registries.jl")
@@ -242,6 +244,7 @@ include("kernel_backend/jacobian.jl")
 include("kernel_backend/backend.jl")
 include("model_key.jl")
 include("simulate.jl")
+include("equilibrium.jl")
 
 """
     copy_examples()

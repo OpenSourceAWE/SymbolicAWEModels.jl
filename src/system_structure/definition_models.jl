@@ -54,6 +54,28 @@ $(TYPEDFIELDS)
 end
 
 """
+    MembraneModel
+
+The fabric of a membrane triangle, the `sam_membrane` model of a `canopy_faces` row. A
+run reads it with the rest lengths of the face's edges in its built shape.
+
+$(TYPEDFIELDS)
+"""
+@kwdef mutable struct MembraneModel <: KiteGeometry.AbstractModel
+    "Young's modulus of the fabric [Pa]."
+    youngs_modulus::Float64
+    "Poisson's ratio of the fabric [-]."
+    poisson_ratio::Float64
+    "Thickness of the fabric [m]."
+    thickness::Float64
+    "Viscosity resisting the fabric's strain rate [Pa·s]."
+    damping::Float64
+    "Fraction of the taut energy kept where the fabric wrinkles or goes slack [-]; 1e-4
+    where `nothing`."
+    slack_frac::Union{Nothing, Float64} = nothing
+end
+
+"""
     StationModel
 
 What SymbolicAWEModels holds of a station beyond its KiteGeometry `spanwise_stations` row:
@@ -345,8 +367,8 @@ end
 
 Register SymbolicAWEModels' models of each KiteGeometry block, so `load_authoring` and
 `load_structure` read its columns into them: the default model of points, segments,
-stations, wings, pulleys, bodies and winches, and the tube models `timoshenko`, the
-default, and `elastic`.
+stations, wings, pulleys, bodies and winches, the tube models `timoshenko`, the default,
+and `elastic`, and the canopy face model `sam_membrane`.
 """
 function register_definition_models()
     register_model!(:points, "sam_point", PointModel,
@@ -375,6 +397,8 @@ function register_definition_models()
                     default=true)
     register_model!(:tubes, "elastic", ElasticTubeModel,
                     ("N/m", "N/m", "N*m/rad", "N*m/rad", "s", "m", "m"))
+    register_model!(:canopy_faces, "sam_membrane", MembraneModel,
+                    ("Pa", "-", "m", "Pa*s", "-"))
     foreach(register_winch_dynamics!, (TorqueWinch, CascadedLengthWinch))
     return nothing
 end

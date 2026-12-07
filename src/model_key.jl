@@ -46,6 +46,7 @@ run_fields(::Type{PointModel}) = (:body_frame_damping, :world_frame_damping, :ar
                                   :drag_coeff, :anchor_b, :apparent_mass)
 run_fields(::Type{<:KiteGeometry.Segment}) = (:rest_length, :diameter)
 run_fields(T::Type{SegmentSpring}) = fieldnames(T)
+run_fields(T::Type{MembraneModel}) = fieldnames(T)
 run_fields(::Type{StationModel}) = (:moment_frac, :damping, :stiffness, :chord, :y_airf,
                                     :area, :twist)
 run_fields(::Type{PulleyModel}) = (:efficiency, :damping, :friction_epsilon)

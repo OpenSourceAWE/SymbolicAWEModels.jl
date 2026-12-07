@@ -225,12 +225,14 @@ function test_init!(
 end
 
 """
-    load_2plate_particle_sys(system_name) -> (sys, set, vsm_set)
+    load_2plate_sys(system_name; geometry="particle_structural_geometry.yaml")
+        -> (sys, set, vsm_set, transforms)
 
-The 2plate kite's particle `SystemDefinition`, its settings and its VSM settings, loaded
-from a scratch copy of `data/2plate_kite`; the global data path is left as it was.
+The 2plate kite's `SystemDefinition` of the structural `geometry` file, its settings,
+its VSM settings and its transforms, loaded from a scratch copy of `data/2plate_kite`;
+the global data path is left as it was.
 """
-function load_2plate_particle_sys(system_name)
+function load_2plate_sys(system_name; geometry = "particle_structural_geometry.yaml")
     data_path = joinpath(mktempdir(), "2plate_kite")
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path)
     data_path_before = get_data_path()
@@ -241,12 +243,82 @@ function load_2plate_particle_sys(system_name)
     for wing in vsm_set.wings
         wing.geometry_file = SymbolicAWEModels.optional_project_file("aero_geometry")
     end
-    sys, _ = load_authoring(
-        joinpath(data_path, "particle_structural_geometry.yaml");
-        name=system_name, set)
+    sys, transforms = load_authoring(joinpath(data_path, geometry);
+                                     name=system_name, set)
     set_data_path(data_path_before)
-    return sys, set, vsm_set
+    return sys, set, vsm_set, transforms
 end
+
+"""Canopy faces of the 2plate kite, each quad split into two membrane triangles."""
+const MEMBRANE_CANOPY = """
+canopy_faces:
+  headers: [name, wing, points, model, youngs_modulus, poisson_ratio, thickness, damping]
+  data:
+    - [canopy_1a, main_wing, [le_left, te_left, te_center], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+    - [canopy_1b, main_wing, [le_left, te_center, le_center], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+    - [canopy_2a, main_wing, [le_center, te_center, te_right], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+    - [canopy_2b, main_wing, [le_center, te_right, le_right], sam_membrane, 5.0e8, 0.3, 3.0e-4, 1.0e5]
+"""
+
+"""
+    membrane_geometry() -> String
+
+Path of a copy of the 2plate kite's particle geometry whose canopy is
+[`MEMBRANE_CANOPY`](@ref).
+"""
+function membrane_geometry()
+    source = read(joinpath(dirname(@__DIR__), "data", "2plate_kite",
+                           "particle_structural_geometry.yaml"), String)
+    path = joinpath(mktempdir(), "membrane_structural_geometry.yaml")
+    # `\R`: a Windows checkout ends the geometry's lines in CRLF
+    write(path, replace(source, r"canopy_faces:\R(  .*\R)*" => MEMBRANE_CANOPY))
+    return path
+end
+
+
+"""
+    kernel_2plate(geometry) -> SymbolicAWEModel
+
+The 2plate kite of the structural `geometry` file on the `KernelBackend`.
+"""
+function kernel_2plate(geometry)
+    sys, set, vsm_set, transforms = load_2plate_sys("2plate_kite"; geometry)
+    return SymbolicAWEModel(set, sys; transforms, vsm_set,
+                            backend = SymbolicAWEModels.KernelBackend())
+end
+
+"""
+    start_at!(sam; elevation, v_wind) -> SymbolicAWEModel
+
+`sam` placed at `elevation` [deg], azimuth and heading zero, in a wind of `v_wind`
+[m/s], with its winches braked.
+"""
+function start_at!(sam; elevation, v_wind)
+    sam.set.v_wind = v_wind
+    transform = sam.transforms[1]
+    transform.elevation = deg2rad(elevation)
+    transform.azimuth = 0.0
+    transform.heading = 0.0
+    place!(sam)
+    init!(sam; prn = false)
+    foreach(idx -> set_run_value!(sam, :winches, idx, :brake, 1.0),
+            eachindex(sam.definition.winches))
+    return sam
+end
+
+"""Give every point of `sam` the world-frame `damping` [1/s] on all three axes."""
+damp_points!(sam, damping) =
+    foreach(eachindex(sam.definition.points)) do idx
+        set_run_value!(sam, :points, idx, :world_frame_damping, fill(damping, 3))
+    end
+
+"""The free point positions of `sam`'s ODE state, one column per point."""
+point_positions(sam) =
+    reshape(sam.integrator.u[SymbolicAWEModels.EquilibriumProblem(sam).layout.position],
+            3, :)
+
+"""The largest distance between matching columns of `a` and `b`."""
+largest_distance(a, b) = maximum(norm.(eachcol(a .- b)))
 
 """
     scalar_equation_pairs(eq) -> Vector{Tuple}
