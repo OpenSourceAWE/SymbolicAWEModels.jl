@@ -60,14 +60,14 @@ function crosswind!(sam)
 end
 
 """
-    flown_shape_change(sam, duration) -> NamedTuple
+    flown_shape_change(sam, duration; steering=0.0) -> NamedTuple
 
-Fly `sam` freely from its state for `duration` [s] in steps of 0.01 s and return the
-largest change of a distance between two of its kite's points [m], with the tether
-force and the first wing's aerodynamic force [N] at the start and averaged over the
-flight.
+Fly `sam` from its state for `duration` [s] in steps of 0.01 s, steered by the moment
+`steering` about its tether [N m], and return the largest change of a distance between
+two of its kite's points [m], with the tether force and the first wing's aerodynamic
+force [N] at the start and averaged over the flight, and the sideslip at the end [rad].
 """
-function flown_shape_change(sam, duration)
+function flown_shape_change(sam, duration; steering = 0.0)
     problem = EquilibriumProblem(sam)
     on_kite = problem.layout.on_kite[1:3:end]
     kite_points(u) = reshape(u[problem.layout.position], 3, :)[:, on_kite]
@@ -78,14 +78,16 @@ function flown_shape_change(sam, duration)
     start_tether, start_aero = tether_force(), aero_force()
     tether, aero = Float64[], Float64[]
     for _ in 1:round(Int, duration / 0.01)
+        steer!(sam, steering)
         next_step!(sam; dt = 0.01)
         push!(tether, tether_force())
         push!(aero, aero_force())
     end
+    steer!(sam, 0.0)
     flown = distances(kite_points(sam.integrator.u))
     return (; shape_change = maximum(abs.(flown .- start)),
             start_tether, tether = sum(tether) / length(tether), start_aero,
-            aero = sum(aero) / length(aero))
+            aero = sum(aero) / length(aero), sideslip = SymbolicAWEModels.sideslip(sam))
 end
 
 """
@@ -224,6 +226,7 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         radial = SymbolicAWEModels.KiteGeometry.radial_direction(transform)
         @test dot(spin, radial) ≈ turn_rate atol = 1e-12
         @test norm(result.velocity) > 10
+        @test abs(result.sideslip) < π / 2
         found = copy(particle.integrator.u)
         flown = flown_shape_change(particle, 0.25)
         @test flown.shape_change < 0.05
@@ -232,6 +235,20 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         at_found_speed = early_shape_change(particle, found, spin)
         @test min(early_shape_change(particle, found, 0.8spin),
                   early_shape_change(particle, found, 1.2spin)) > 5at_found_speed
+    end
+
+    @testset "steered by the moment it reports, a kite keeps the state it was found" begin
+        crosswind!(particle)
+        result = find_equilibrium!(particle; flying = true)
+        found = copy(particle.integrator.u)
+        steered = flown_shape_change(particle, 0.25; steering = result.steering_moment)
+        SymbolicAWEModels.settle!(particle, found)
+        refresh_aero!(particle)
+        sync_aero_params!(particle.prob.param_sync, particle.integrator, particle)
+        free = flown_shape_change(particle, 0.25)
+        @test steered.shape_change < 0.5free.shape_change
+        @test abs(steered.sideslip - result.sideslip) <
+              0.5abs(free.sideslip - result.sideslip)
     end
 
     @testset "the tangent is the force's derivative with the aerodynamic loads held" begin
@@ -323,6 +340,13 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test !result.converged
         @test result.rounds == 1 && result.iterations == 1
         @test isfinite(result.residual) && result.residual > 0
+    end
+
+    @testset "a model whose winch may reel is refused by name" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        set_run_value!(particle, :winches, 1, :brake, 0.0)
+        @test_throws "brake" find_equilibrium!(particle)
+        set_run_value!(particle, :winches, 1, :brake, 1.0)
     end
 
     @testset "a model on the monolith backend is refused by name" begin

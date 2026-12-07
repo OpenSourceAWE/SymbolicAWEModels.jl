@@ -8,6 +8,8 @@ The coordinates [`find_equilibrium!`](@ref) moves, as slots of the ODE state, an
 inertia that turns each one's acceleration into the force on it.
 """
 struct EquilibriumLayout
+    "index of each free point, in the order of the translational coordinates"
+    points::Vector{Int}
     "state slots of each translational coordinate: free points, then body centres of mass"
     position::Vector{Int}
     "state slots of the matching velocities"
@@ -107,6 +109,7 @@ function EquilibriumLayout(sam::SymbolicAWEModel)
                 for idx in twists]]
     tether = tether_points(sam.definition)
     return EquilibriumLayout(
+        free_points,
         reduce(vcat, [state_slots(model, instance, pos) for (instance, pos, _) in parts];
                init = Int[]),
         reduce(vcat, [state_slots(model, instance, vel) for (instance, _, vel) in parts];
@@ -562,21 +565,24 @@ point and `turn_limit` [rad] per body, solves the aerodynamics on the settled sh
 flying, trims the rates on it; the next round starts from the shape and rates
 [`next_input`](@ref) predicts from the last five. Stops once no coordinate carries more
 than `rtol` times the kite's weight plus its aerodynamic force, in [N] or [N m], or after
-`max_rounds` rounds. Needs the `KernelBackend` and the model's Jacobian. Leaves `sam` at
-the state found, moving.
+`max_rounds` rounds. Needs the `KernelBackend`, the model's Jacobian and every winch
+braked. Leaves `sam` at the state found, moving.
 
 Returns `(; converged, rounds, iterations, residual, moment, velocity, steering_moment,
 sideslip)`: the rounds and Newton steps taken, the largest unbalanced load left [N], the
 moment about the base [N m, world frame] that holding the pose takes, the velocity of the
-kite's centre of mass [m/s, world frame], that moment about the tether, which steering
-has to supply [N m], and the angle from the first wing's heading to its course [rad],
-`NaN` at rest.
+kite's centre of mass [m/s, world frame], the moment about the tether that steering has
+to supply in its place [N m, see [`steer!`](@ref)], and the [`sideslip`](@ref), `NaN` at
+rest.
 """
 function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0,
                            rtol = 1e-4, max_rounds = 80, max_iterations = 100,
                            move_limit = 0.25, turn_limit = 0.2)
     flying || iszero(turn_rate) || error("find_equilibrium!: a turn needs `flying`.")
     problem = EquilibriumProblem(sam; flying, turn_rate)
+    all(idx -> run_value(sam, :winches, idx, :brake) > 0.5,
+        eachindex(sam.definition.winches)) ||
+        error("find_equilibrium! holds the tether lengths: brake every winch first.")
     (; start) = problem
     transform = first(sam.transforms)
     rates = flying ? [transform.elevation_vel, transform.azimuth_vel] : zeros(2)
@@ -608,7 +614,7 @@ function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.
         return (; converged = unsettled(loads) <= loads.tolerance, rounds, iterations,
                 residual = unsettled(loads), moment,
                 velocity = cross(loads.spin, kite_mean(problem.layout, u) .- problem.base),
-                steering_moment = dot(moment, problem.radial),
+                steering_moment = -dot(moment, problem.radial),
                 sideslip = flying ? sideslip(sam) : NaN)
     end
 end
@@ -639,12 +645,39 @@ function without_world_damping(f, sam::SymbolicAWEModel)
 end
 
 """
+    steer!(sam, moment)
+
+Apply `moment` [N m] about the line from the base of `sam`'s first transform through its
+kite's centre of mass, as world-frame external forces on the kite's free points shared as
+[`find_equilibrium!`](@ref) shares holding the heading: each point's mass times its
+distance from that line. Applying a flying state's `steering_moment`, and again as the
+kite moves, flies it along that state's path.
+"""
+function steer!(sam::SymbolicAWEModel, moment)
+    layout = EquilibriumLayout(sam)
+    isempty(layout.quaternion) ||
+        error("steer!: a kite with dynamic bodies is not supported.")
+    (; transforms) = sam
+    base = KiteGeometry.base_position(KiteGeometry.Pose(sam), transforms, first(transforms))
+    u = sam.integrator.u
+    axis = normalize(kite_mean(layout, u) .- base)
+    levers = [cross(axis, u[slots] .- base) for slots in triples(layout.position)]
+    masses = layout.mass[1:3:end] .* layout.on_kite[1:3:end]
+    rate = moment / sum(masses .* dot.(levers, levers))
+    for (point, mass, lever) in zip(layout.points, masses, levers)
+        set_run_value!(sam, :points, point, :ext_force_w, mass * rate .* lever)
+    end
+    return nothing
+end
+
+"""
     sideslip(sam) -> Float64
 
-The angle from the first wing's heading to its course [rad], in `(-π, π]`.
+The angle from the direction the first wing's nose points to its course [rad], in
+`(-π, π]`. Its heading follows the wing's x axis, from leading to trailing edge.
 """
 sideslip(sam::SymbolicAWEModel) =
-    rem2pi(run_value(sam, :wings, 1, :course) - run_value(sam, :wings, 1, :heading),
+    rem2pi(run_value(sam, :wings, 1, :course) - run_value(sam, :wings, 1, :heading) - π,
            RoundNearest)
 
 """
