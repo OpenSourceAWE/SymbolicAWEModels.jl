@@ -86,6 +86,9 @@ run holds.
 function EquilibriumLayout(sam::SymbolicAWEModel)
     sam.backend isa KernelBackend ||
         error("find_equilibrium! needs a model built with the KernelBackend.")
+    isnothing(sam.integrator.f.jac) &&
+        error("find_equilibrium! needs the model's Jacobian: `init!` it with " *
+              "`analytic_jacobian = true`.")
     (; bodies, spanwise_stations) = sam.definition
     model = sam.prob.initial_sync.model
     free_points = [idx for (idx, role) in enumerate(model.point_roles)
@@ -559,7 +562,8 @@ point and `turn_limit` [rad] per body, solves the aerodynamics on the settled sh
 flying, trims the rates on it; the next round starts from the shape and rates
 [`next_input`](@ref) predicts from the last five. Stops once no coordinate carries more
 than `rtol` times the kite's weight plus its aerodynamic force, in [N] or [N m], or after
-`max_rounds` rounds. Needs the `KernelBackend`. Leaves `sam` at the state found, moving.
+`max_rounds` rounds. Needs the `KernelBackend` and the model's Jacobian. Leaves `sam` at
+the state found, moving.
 
 Returns `(; converged, rounds, iterations, residual, moment, velocity, steering_moment,
 sideslip)`: the rounds and Newton steps taken, the largest unbalanced load left [N], the

@@ -322,4 +322,10 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
                                     backend = SymbolicAWEModels.MonolithBackend())
         @test_throws "KernelBackend" find_equilibrium!(monolith)
     end
+
+    @testset "a model without its Jacobian is refused by name" begin
+        no_jacobian = kernel_2plate("particle_structural_geometry.yaml")
+        init!(no_jacobian; prn = false, analytic_jacobian = false)
+        @test_throws "analytic_jacobian" find_equilibrium!(no_jacobian)
+    end
 end
