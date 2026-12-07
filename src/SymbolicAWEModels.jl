@@ -71,8 +71,8 @@ export ModelBackend, MonolithBackend, KernelBackend,
 # System Structure Components
 export system_definition
 export run_value, set_run_value!
-export PointModel, StationModel, SegmentSpring, PulleyModel, WinchModel, WingModel,
-       BodyModel
+export PointModel, StationModel, SegmentSpring, TetherModel, PulleyModel, WinchModel,
+       WingModel, BodyModel
 export TimoshenkoTubeModel, ElasticTubeModel
 export segment_role
 export VSMEngine, AbstractVSMAero
@@ -122,7 +122,7 @@ export tether_length
 
 # --- Winch component API ---
 export AbstractWinchModel, TorqueWinch, CascadedLengthWinch
-export winch_component, is_builtin_winch, validate_winch_component
+export winch_component, is_builtin_winch, validate_winch_component, register_winch_dynamics!
 
 # --- Helper Functions ---
 export init_module
@@ -241,6 +241,7 @@ include("kernel_backend/assembly.jl")
 include("kernel_backend/state.jl")
 include("kernel_backend/jacobian.jl")
 include("kernel_backend/backend.jl")
+include("model_key.jl")
 include("simulate.jl")
 
 """

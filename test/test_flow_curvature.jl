@@ -267,8 +267,9 @@ end
                 @test SymbolicAWEModels.flow_curvature_enabled(mode_on)
                 @test !SymbolicAWEModels.flow_curvature_enabled(sam_off.aero[1])
                 # The term is in the equations, so no shared cached model.
-                @test SymbolicAWEModels.structure_hash(sam_on) !=
-                      SymbolicAWEModels.structure_hash(sam_off)
+                key(sam) = SymbolicAWEModels.model_key(sam; sparse=false,
+                                                       analytic_jacobian=false)
+                @test key(sam_on) != key(sam_off)
             end
 
             test_init!(sam_on)
