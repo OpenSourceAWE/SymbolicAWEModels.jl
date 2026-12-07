@@ -349,6 +349,25 @@ system:
         println("\n  ====== Free fall: v=$(round(vz_final, digits=3)) m/s, expected=$(round(vz_expected, digits=3)) m/s ======\n")
     end
 
+    @testset "an external force accelerates a free point on either backend" begin
+        set.g_earth = 0.0
+        set.v_wind = 0.0
+        sys, transforms = load_authoring(yaml_no_drag_path;
+            name="point_external_force", set=set)
+        for backend in (SymbolicAWEModels.MonolithBackend(),
+                        SymbolicAWEModels.KernelBackend())
+            sam = SymbolicAWEModel(set, sys; transforms, backend)
+            init!(sam; prn=false)
+            set_run_value!(sam, :points, :test_point, :ext_force_w,
+                           [0.69 * 2.0, 0.0, 0.0])
+            for _ in 1:100
+                next_step!(sam; dt=0.001, vsm_interval=0)
+            end
+            @test run_value(sam, :points, :test_point, :vel_w)[1] ≈ 0.2 rtol=1e-3
+        end
+        set.g_earth = 9.81
+    end
+
     # ========================================================================
     # Physics Test 6: World frame damping - terminal velocity
     # ========================================================================
