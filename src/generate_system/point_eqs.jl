@@ -25,9 +25,10 @@ end
     point_damping_accel(i, params, R_b_to_w, body_idx, frame, pos_w, vel_w)
 
 Per-mass damping acceleration for DYNAMIC point `i` at `pos_w`: a world-frame term
-against its world velocity `vel_w`, plus, for a point on the wing of body `body_idx`
-(`0` for none), the [`body_frame_damp_accel`](@ref) on that body's axes against the
-wing's [`small_earth_frame`](@ref) `frame`.
+against its world velocity `vel_w`, plus, for a point damped in the frame of the wing of
+body `body_idx` (`0` for none, [`damping_wings`](@ref)), the
+[`body_frame_damp_accel`](@ref) on that body's axes against the wing's
+[`small_earth_frame`](@ref) `frame`.
 """
 function point_damping_accel(i, params, R_b_to_w, body_idx, frame, pos_w, vel_w)
     accel = collect(params.points[i].world_frame_damping .* vel_w)
@@ -286,9 +287,10 @@ function point_eqs!(sam, eqs, defaults, params, initial;
             # Free particle: integrated position/velocity (DYNAMIC point or an
             # unanchored surface node).
             pars = point_particle_params(params, i)
-            frame = body_idx == 0 ? nothing : flight_frame(sam, body_idx, pos;
+            damp_body = damping_wing_body(sam, i)
+            frame = damp_body == 0 ? nothing : flight_frame(sam, damp_body, pos;
                 body_com_w, body_com_vel, body_R_b_to_w, body_ω_b)
-            damp_accel = point_damping_accel(i, params, R_b_to_w, body_idx, frame,
+            damp_accel = point_damping_accel(i, params, R_b_to_w, damp_body, frame,
                 pos[:, i], vel[:, i])
             velocity, acceleration = confined_derivatives(
                 pos[:, i], vel[:, i], collect(acc[:, i]),

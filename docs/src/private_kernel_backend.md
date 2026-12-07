@@ -222,7 +222,6 @@ SymbolicAWEModels.ElasticTubeComponent
 SymbolicAWEModels.TimoshenkoTubeComponent
 SymbolicAWEModels.PointRole
 SymbolicAWEModels.classify_points
-SymbolicAWEModels.point_wing_body
 SymbolicAWEModels.pulley_point_index
 SymbolicAWEModels.SegmentRole
 SymbolicAWEModels.classify_segments
