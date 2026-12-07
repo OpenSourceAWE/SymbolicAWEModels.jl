@@ -507,6 +507,16 @@ environment:
 
         mass_z = run_value(sam2, :points, :mass, :pos_w)[3]
         @test mass_z ≈ expected_z rtol=0.01
+
+        @testset "sim_reposition! holds a winch by the torque of its own drum" begin
+            set_run_value!(sam2, :winches, :winch, :brake, false)
+            set_run_value!(sam2, :winches, :winch, :drum_radius, 2 * set.drum_radius)
+            tension = norm(run_value(sam2, :winches, :winch, :force))
+            log = sim_reposition!(sam2; dt=0.05, total_time=0.05, reposition_interval_s=1.0,
+                                  prn=false)
+            held = -2 * set.drum_radius / set.gear_ratio * tension
+            @test only(log.syslog.set_torque[end]) ≈ held rtol=1e-5
+        end
     end
 
     # ============================================================

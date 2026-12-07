@@ -37,16 +37,16 @@ Custom winch model: `set_value` is a target tether length. Drum params come from
 the flat `params` view (mirrors `TorqueWinch`); the controller gains and
 `friction_epsilon` are the model's own fields.
 """
-mutable struct CascadedLengthWinch <: AbstractWinchModel
+mutable struct TapeLengthWinch <: AbstractWinchModel
     v_max::Float64
     K_pos::Float64
     K_p::Float64
     friction_epsilon::Float64
 end
-CascadedLengthWinch(; v_max, K_pos, K_p, friction_epsilon=6.0) =
-    CascadedLengthWinch(v_max, K_pos, K_p, friction_epsilon)
+TapeLengthWinch(; v_max, K_pos, K_p, friction_epsilon=6.0) =
+    TapeLengthWinch(v_max, K_pos, K_p, friction_epsilon)
 
-function SymbolicAWEModels.winch_component(model::CascadedLengthWinch,
+function SymbolicAWEModels.winch_component(model::TapeLengthWinch,
         sam, winch_idx; name, params)
     @variables begin
         vel(t)
@@ -104,7 +104,7 @@ tethers = [Tether(; name=:main, segments=[:line], init_stretched_length=50.0)]
 winches = [Winch(; name=:winch, tethers=[:main], winch_point=:ground,
                  model=WinchModel(;
                      inertia_total=0.001,  # tiny rotor → near-instant velocity tracking
-                     dynamics=CascadedLengthWinch(v_max=1.0, K_pos=50.0, K_p=10.0)))]
+                     dynamics=TapeLengthWinch(v_max=1.0, K_pos=50.0, K_p=10.0)))]
 
 sys = system_definition("custom_winch_vel", set;
                       points, segments, tethers, winches)

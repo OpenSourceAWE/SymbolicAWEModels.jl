@@ -70,7 +70,7 @@ tether:
                            # SK75: 109 to 132 GPa according to datasheet
 
 winch:
-    winch_model: "TorqueControlledMachine" # cache key only; select the motor model
+    winch_model: "TorqueControlledMachine" # not read by the model; select the motor model
                                            # with `WinchModel(; dynamics=TorqueWinch())`
     max_force: 4000        # maximal (nominal) tether force; short overload allowed [N]
     v_ro_max:  8.0         # maximal reel-out speed                          [m/s]

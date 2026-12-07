@@ -175,6 +175,12 @@ function every_model_column(set, vsm_set)
     return [kite, tether, tubes]
 end
 
+"""Winch dynamics no package ships."""
+mutable struct DocumentTestWinch <: AbstractWinchModel
+    gain::Float64
+end
+DocumentTestWinch(; gain) = DocumentTestWinch(gain)
+
 """The model types SymbolicAWEModels registers for the rows of each block."""
 const SAM_MODELS = (points=(PointModel,), segments=(SegmentSpring,),
                     spanwise_stations=(StationModel,), wings=(WingModel,),
@@ -307,6 +313,19 @@ end
               (2 * set.gear_ratio, 2 * set.drum_radius)
     end
 
+    @testset "custom winch dynamics are refused when written until registered" begin
+        model = WinchModel(; dynamics=DocumentTestWinch(2.5))
+        sys = pretensioned_tether(set; winches=[Winch(; name=:reel, tethers=[:line],
+                                                      winch_point=:ground, model)])
+        refusal = @test_throws ArgumentError structure_document(sys)
+        @test occursin("register_winch_dynamics!", sprint(showerror, refusal.value))
+        register_winch_dynamics!(DocumentTestWinch)
+        reread = only(SystemDefinition(structure_document(sys)).winches)
+        delete!(SymbolicAWEModels.WINCH_DYNAMICS, "DocumentTestWinch")
+        @test reread.model.dynamics isa DocumentTestWinch
+        @test reread.model.gain == 2.5
+    end
+
     @testset "a station names the wing whose twist it carries" begin
         document = structure_document(first(two_plate_kite(set, vsm_set)))
         @test all(==("main_wing"), values(cells(document, "spanwise_stations", "wing")))
@@ -430,8 +449,11 @@ end
         end
     end
 
-    @testset "a wing's unit_inertia holds what a document writes, not a Matrix" begin
-        @test_throws MethodError WingModel(; unit_inertia=Matrix(1.0I, 3, 3))
+    @testset "a wing's unit_inertia given as a matrix is written as its rows" begin
+        inertia = [1.0 0.1 0.0; 0.1 2.0 0.0; 0.0 0.0 3.0]
+        model = WingModel(; unit_inertia=inertia)
+        @test model.unit_inertia == [[1.0, 0.1, 0.0], [0.1, 2.0, 0.0], [0.0, 0.0, 3.0]]
+        @test SymbolicAWEModels.unit_inertia_tensor(model.unit_inertia) == inertia
     end
 
     @testset "a document whose connectivity_sha does not describe it is refused" begin
