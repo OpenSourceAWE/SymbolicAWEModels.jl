@@ -39,25 +39,53 @@ rotation(axis, angle) = cos(angle) * I + sin(angle) * [0 -axis[3] axis[2];
         -> SymbolicAWEModel
 
 The 2plate kite built from `geometry` on `backend`, initialised while its transform
-turns it over the sphere about the ground point at `elevation_vel` [rad/s], the inner
-points of its tether given `tether_damping` [1/s] as their `body_frame_damping`.
+turns it over the sphere about the ground point at `elevation_vel` [rad/s], its tether
+row's `body_frame_damping` column `tether_damping` [1/s].
 """
 function flying_two_plate(backend, geometry, root, elevation_vel; tether_damping = nothing)
-    data_path = joinpath(root, string(nameof(typeof(backend))), geometry, "2plate_kite")
-    mkpath(dirname(data_path))
+    data_path = two_plate_data(joinpath(root, string(nameof(typeof(backend))), geometry))
+    isnothing(tether_damping) ||
+        add_tether_damping(joinpath(data_path, geometry), tether_damping)
+    set, vsm_set, sys, transforms = load_two_plate(data_path, geometry)
+    transforms[1].elevation_vel = elevation_vel
+    sam = SymbolicAWEModel(set, sys; transforms, vsm_set, backend)
+    init!(sam; prn = false, remake = true)
+    return sam
+end
+
+"""A copy of the 2plate kite's data folder in folder `root`; its path."""
+function two_plate_data(root)
+    data_path = joinpath(root, "2plate_kite")
+    mkpath(root)
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force = true)
+    return data_path
+end
+
+"""
+    load_two_plate(data_path, geometry) -> (set, vsm_set, sys, transforms)
+
+The settings, VSM settings, definition and transforms of the 2plate kite `geometry` in
+`data_path`, which becomes the data path.
+"""
+function load_two_plate(data_path, geometry)
     set_data_path(data_path)
     set = Settings("system.yaml")
     vsm_set = VortexStepMethod.VSMSettings(
         joinpath(data_path, "vsm_settings.yaml"); data_prefix = false)
     sys, transforms = load_authoring(joinpath(data_path, geometry);
                                      name = "small_earth_frame_damping", set)
-    transforms[1].elevation_vel = elevation_vel
-    isnothing(tether_damping) ||
-        set_body_frame_damping(sys, tether_damping, tether_points(sys))
-    sam = SymbolicAWEModel(set, sys; transforms, vsm_set, backend)
-    init!(sam; prn = false, remake = true)
-    return sam
+    return set, vsm_set, sys, transforms
+end
+
+"""Give the tether row of the 2plate geometry at `path` a `body_frame_damping` column of
+`damping` [1/s]."""
+function add_tether_damping(path, damping)
+    lines = readlines(path)
+    header = findfirst(contains("headers: [name, start_point, end_point, n_seg"), lines)
+    lines[header] = replace(lines[header], "n_segments" => "n_segments, body_frame_damping")
+    row = findfirst(contains("- [main_tether"), lines)
+    lines[row] = replace(lines[row], "ground, 6" => "ground, 6, $damping")
+    write(path, join(lines, "\n"))
 end
 
 """The indices of the inner points of the 2plate kite's tether in definition `sys`."""
@@ -200,14 +228,9 @@ end
 
     @testset "a free point damps in the frame of the one wing its chain hangs from" begin
         data_path_before = get_data_path()
-        data_path = joinpath(dirname(@__DIR__), "data", "2plate_kite")
-        set_data_path(data_path)
-        set = Settings("system.yaml")
-        vsm_set = VortexStepMethod.VSMSettings(
-            joinpath(data_path, "vsm_settings.yaml"); data_prefix = false)
-        sys, transforms = load_authoring(
-            joinpath(data_path, "particle_structural_geometry.yaml");
-            name = "small_earth_frame_damping", set)
+        set, vsm_set, sys, transforms = load_two_plate(
+            joinpath(dirname(@__DIR__), "data", "2plate_kite"),
+            "particle_structural_geometry.yaml")
         chain = tether_points(sys)
         @test length(chain) == 5
         kite = SymbolicAWEModel(set, sys; transforms, vsm_set)
@@ -235,6 +258,28 @@ end
             materials)
         @test all(isnothing, SymbolicAWEModel(set, line(0.0)).topology.damping_wings)
         @test_throws ErrorException SymbolicAWEModel(set, line(1.0))
+    end
+
+    @testset "a tether row's body_frame_damping reaches its inner points that set \
+              none" begin
+        data_path_before = get_data_path()
+        data_path = two_plate_data(mktempdir())
+        geometry = "particle_structural_geometry.yaml"
+        add_tether_damping(joinpath(data_path, geometry), 0.5)
+        set, vsm_set, sys, transforms = load_two_plate(data_path, geometry)
+        @test only(sys.tethers).model isa TetherModel
+        @test only(sys.tethers).body_frame_damping == 0.5
+        chain = tether_points(sys)
+        own = [0.0, 0.0, 3.0]
+        set_body_frame_damping(sys, own, chain[2:2])
+        kite = SymbolicAWEModel(set, sys; transforms, vsm_set)
+        damping(i) = kite.definition.points[i].body_frame_damping
+        @test damping(chain[2]) == own
+        @test all(damping(i) == fill(0.5, 3) for i in chain if i != chain[2])
+        @test all(==(1), damping_wing(kite, i) for i in chain)
+        @test all(isnothing(sys.points[i].body_frame_damping)
+                  for i in chain if i != chain[2])
+        set_data_path(data_path_before)
     end
 
     data_path_before = get_data_path()

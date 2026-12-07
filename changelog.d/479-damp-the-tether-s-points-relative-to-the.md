@@ -1,6 +1,7 @@
 ### Added
 
-- The free points of a wing's tether, bridle and KCU chain that set a `body_frame_damping` damp it against the small-earth frame their wing's nodes damp against, turn at the kite's heading rate and radial stretch included, on the wing's axes. Each point keeps its own coefficient; set it on a tether's generated points with `set_body_frame_damping`. A free point belongs to a wing when the segments it hangs on lead, past no winch or fixed point, to that wing and no other.
+- The free points of a wing's tether, bridle and KCU chain that set a `body_frame_damping` damp it against the small-earth frame their wing's nodes damp against, turn at the kite's heading rate and radial stretch included, on the wing's axes. Each point keeps its own coefficient. A free point belongs to a wing when the segments it hangs on lead, past no winch or fixed point, to that wing and no other.
+- A `tethers` row takes a `body_frame_damping` column [1/s], a `TetherModel` field, which every inner point of that tether that sets none of its own takes as its own.
 
 ### Changed
 

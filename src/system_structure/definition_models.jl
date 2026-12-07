@@ -55,6 +55,20 @@ $(TYPEDFIELDS)
 end
 
 """
+    TetherModel
+
+What SymbolicAWEModels holds of a tether beyond its KiteGeometry `tethers` row: the columns
+only it reads, each `nothing` where the row leaves it unset.
+
+$(TYPEDFIELDS)
+"""
+@kwdef mutable struct TetherModel <: KiteGeometry.AbstractModel
+    "Body-frame damping per unit mass of each inner point that sets none [1/s], one value or
+    one per axis."
+    body_frame_damping::Union{Nothing, Float64, Vector{Float64}} = nothing
+end
+
+"""
     StationModel
 
 What SymbolicAWEModels holds of a station beyond its KiteGeometry `spanwise_stations` row:
@@ -346,8 +360,8 @@ end
 
 Register SymbolicAWEModels' models of each KiteGeometry block, so `load_authoring` and
 `load_structure` read its columns into them: the default model of points, segments,
-stations, wings, pulleys, bodies and winches, and the tube models `timoshenko`, the
-default, and `elastic`.
+tethers, stations, wings, pulleys, bodies and winches, and the tube models `timoshenko`,
+the default, and `elastic`.
 """
 function register_definition_models()
     register_model!(:points, "sam_point", PointModel,
@@ -355,6 +369,7 @@ function register_definition_models()
                     default=true)
     register_model!(:segments, "spring", SegmentSpring, ("N*s", "s", "-", "-");
                     default=true)
+    register_model!(:tethers, "sam_tether", TetherModel, ("1/s",); default=true)
     register_model!(:spanwise_stations, "sam_station", StationModel,
                     ("-", "-", "N*m*s/rad", "N*m/rad", "-", "-", "-", "-", "m", "-", "m^2",
                      "rad", "-");
