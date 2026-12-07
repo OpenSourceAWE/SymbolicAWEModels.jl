@@ -54,7 +54,7 @@ GeometryBasics = "5c1252a2-5f33-56bf-86c9-59e7332b4326"
 MakieControlPlots = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
 
 [sources]
-KiteGeometry = {url = "https://github.com/OpenSourceAWE/KiteGeometry.jl", rev = "agent/SymbolicAWEModels.jl-489"}
+KiteGeometry = {url = "https://github.com/OpenSourceAWE/KiteGeometry.jl", rev = "main"}
 
 [extensions]
 SymbolicAWEModelsMakieExt = ["GeometryBasics", "MakieControlPlots"]

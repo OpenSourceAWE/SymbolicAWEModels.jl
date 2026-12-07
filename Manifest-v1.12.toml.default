@@ -1502,8 +1502,8 @@ version = "0.6.12"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "ff321ff6f5770cd3296380969553f03c50033c55"
-repo-rev = "agent/SymbolicAWEModels.jl-489"
+git-tree-sha1 = "1d1a4a5775c692669d63496aabd938123979956f"
+repo-rev = "main"
 repo-url = "https://github.com/OpenSourceAWE/KiteGeometry.jl"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
 version = "0.7.2"
