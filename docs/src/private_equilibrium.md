@@ -40,7 +40,7 @@ SymbolicAWEModels.energy_slope
 SymbolicAWEModels.line_search
 SymbolicAWEModels.limit_step
 SymbolicAWEModels.descent_step
-SymbolicAWEModels.while_searching
+SymbolicAWEModels.without_world_damping
 SymbolicAWEModels.sideslip
 SymbolicAWEModels.loads_at!
 SymbolicAWEModels.unsettled

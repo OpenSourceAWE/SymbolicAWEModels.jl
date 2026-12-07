@@ -13,10 +13,9 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: KernelBackend, EquilibriumProblem, loads_at!, next_input,
-                         refresh_aero!, sync_aero_params!, circulation, circulation_alpha
+                         refresh_aero!, sync_aero_params!
 using KiteUtils
 using LinearAlgebra
-using VortexStepMethod
 
 """
     kernel_2plate(geometry) -> SymbolicAWEModel
@@ -135,15 +134,6 @@ function stretch!(sam, factor)
     return sam
 end
 
-"""
-    stalled_panels(sam) -> Int
-
-The number of VSM panels of the first wing of `sam` flying past their stall angle at its
-circulation.
-"""
-stalled_panels(sam) = count(circulation_alpha(sam, 1) .>
-                            VortexStepMethod.stall_angle.(sam.aero[1].vsm_aero.panels))
-
 # `init!` writes the assembled model under the data path; an earlier test file may
 # have left it on a directory it has since removed.
 data_path = joinpath(mktempdir(), "2plate_kite")
@@ -189,21 +179,6 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         force = SymbolicAWEModels.generalized_force(problem, sam.integrator.u)
         @test SymbolicAWEModels.largest_load(problem, SymbolicAWEModels.unbalanced(
             problem, sam.integrator.u, force)) <= 1e-4 * SymbolicAWEModels.kite_load(sam)
-    end
-
-    @testset "a search solves the aerodynamics on attached flow from any circulation" begin
-        start_at!(particle; elevation = 50.0, v_wind = 15.51)
-        problem = EquilibriumProblem(particle)
-        u = copy(particle.integrator.u)
-        circulation(particle, 1) .= 0
-        loads_at!(problem, u, zeros(2), 1e-4)
-        @test stalled_panels(particle) > 0
-        circulation(particle, 1) .= 0
-        SymbolicAWEModels.while_searching(particle) do
-            loads_at!(problem, u, zeros(2), 1e-4)
-        end
-        @test stalled_panels(particle) == 0
-        @test !particle.aero[1].vsm_solver.attached_flow
     end
 
     @testset "the next time step starts from the state found" begin

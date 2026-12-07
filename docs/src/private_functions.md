@@ -285,7 +285,6 @@ SymbolicAWEModels.safe_vsm_solve!
 SymbolicAWEModels.circulation
 SymbolicAWEModels.circulation_alpha
 SymbolicAWEModels.n_vsm_panels
-SymbolicAWEModels.swap_attached_flow!
 SymbolicAWEModels.circulation_start
 SymbolicAWEModels.solve_circulation!
 SymbolicAWEModels.warn_or_rethrow
