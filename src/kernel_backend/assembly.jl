@@ -12,21 +12,13 @@ const PARTICLE_OUTPUTS = [:pos, :vel]
 const PULLEY_POINT_INPUTS = [PARTICLE_INPUTS; :tension_in; :line_in]
 const PULLEY_POINT_OUTPUTS = [:pos, :vel, :pulley_len_out, :pulley_vel_out]
 const WINCH_INPUTS = [PARTICLE_INPUTS; :tension_in]
-const SEGMENT_INPUTS = [:src_pos, :src_vel, :dst_pos, :dst_vel]
 const SEGMENT_OUTPUTS = [:src_force, :dst_force, :half_mass, :half_drag]
 const BODY_INPUTS = [:force_in, :moment_in]
 const BODY_OUTPUTS = [:pos, :vel, :frame, :com, :com_velocity, :omega_w]
-const RIDE_INPUTS = [:pose_pos, :pose_frame, :pose_com, :pose_com_velocity,
-                     :pose_omega]
 const RIDE_OUTPUTS = [:pos, :vel, :arm, :height]
-const WRENCH_INPUTS = [:height, :vel, :arm, :force_in, :mass_in, :drag_in]
 const WRENCH_OUTPUTS = [:force_out, :moment_out]
-const JOINT_INPUTS = [:a_pos, :a_frame, :a_com, :a_com_velocity, :a_omega,
-                      :b_pos, :b_frame, :b_com, :b_com_velocity, :b_omega]
 const JOINT_OUTPUTS = [:force_a, :moment_a, :force_b, :moment_b]
 const HERMITE_RIDE_OUTPUTS = [:pos, :vel, :arm_a, :arm_b, :height]
-const HERMITE_WRENCH_INPUTS = [:height, :vel, :arm_a, :arm_b, :force_in,
-                               :mass_in, :drag_in]
 const KINEMATIC_INPUTS = [:z1_pos, :z2_pos, :y1_pos, :y2_pos, :z1_vel, :z2_vel,
                           :y1_vel, :y2_vel, :origin_pos, :origin_vel]
 """A flap's two frames, nine scalars each rather than two vectors: a hinge axis
@@ -37,24 +29,16 @@ const FLAP_INPUTS = [[Symbol(:main_frame_, k) for k in 1:9];
 """A point flap's three chord positions and the wing frame its hinge axis is in."""
 const POINT_FLAP_INPUTS = [[Symbol(:point_pos_, k) for k in 1:3];
                            [Symbol(:wing_frame_, k) for k in 1:9]]
-const WING_AERO_POSE_INPUTS = [:wing_pos, :wing_frame]
-const AERO_INFLOW_POINT_INPUTS = [:pos, :vel, :wing_pos, :wing_frame]
 const AERO_INFLOW_POINT_OUTPUTS = [:pos_b, :va_b, :rho]
 const AERO_INFLOW_INPUTS = [:va_in, :rho_in]
 const AERO_INFLOW_OUTPUTS = [:va, :rho]
-const AERO_PANEL_INPUTS = [:le_a, :te_a, :le_b, :te_b,
-                           :va_a, :va_b, :rho_a, :rho_b]
-const AERO_PANEL_PITCH_INPUTS = [:dva_a, :dva_b]
-const AERO_PANEL_WAGNER_INPUTS = [:wagner_deficiency]
+const AERO_PANEL_INPUTS = [:le_a, :te_a, :le_b, :te_b]
 const WAGNER_LAG_INPUTS = [:va_in]
 const WAGNER_LAG_OUTPUTS = [:deficiency]
 const AERO_PANEL_OUTPUTS = [:force_out, :couple_out]
-const AERO_POINT_FORCE_INPUTS = [:pos_b, :wing_frame, :force_b_in]
+const AERO_POINT_FORCE_INPUTS = [:force_b_in]
 const AERO_POINT_FORCE_OUTPUTS = [:force, :force_b, :moment_b]
 const WING_AERO_SUM_INPUTS = [:force_b_in, :moment_b_in]
-const TWIST_NODE_INPUTS = [RIDE_INPUTS; :twist_angle]
-const TWIST_WRENCH_INPUTS = [:height, :vel, :arm, :frame, :twist_angle, :force_in,
-                             :mass_in, :drag_in]
 const TWIST_OUTPUTS = [:twist_angle, :twist_vel]
 const STATION_INPUTS = [:aero_moment_in, :node_moment_in, :node_force_in,
                               :node_mass_in]
@@ -260,8 +244,13 @@ struct KernelEntry
     source_reads::Vector{SourceRead}
 end
 
-"""The output variables of each kind of component another one can read by role."""
-const SOURCE_OUTPUTS = (; bodies = body_variables, points = point_variables)
+"""The output variables of each kind of component another one can read by role, by
+the container [`link!`](@ref) finds its instances in."""
+const SOURCE_OUTPUTS = (; bodies = body_variables, points = point_variables,
+                        rides = ride_variables, stations = twist_variables,
+                        flaps = flap_variables, inflow_points = inflow_point_variables,
+                        inflows = inflow_variables, pitches = inflow_variables,
+                        wagner = wagner_variables)
 
 """
     kernel!(builder, table, sam, key, source, make, inputs, outputs; sources = nothing)
@@ -271,7 +260,7 @@ Return the kernel registered under `key`, compiling it on first use.
 `make(params)` builds the component `System` from a fresh parameter view, so every
 field the component reads is recorded against `source` and can be remapped to each
 instance. Given `sources`, the roles of the components it reads from, each
-`container => index` ([`wire_links!`](@ref)), it is `make(params, inputs)` with an
+`container => index` ([`link!`](@ref)), it is `make(params, inputs)` with an
 [`InputView`](@ref) on them, and every output it reads becomes one of its inputs.
 """
 function kernel!(builder, table, sam, key, source, make, inputs, outputs;
@@ -365,7 +354,7 @@ function assemble(sam; verbose = false)
                                   point_roles[i], body_instances, wrench_instances,
                                   twist_instances)
                        for i in eachindex(sys.points)]
-    segment_instances = [add_segment!(builder, table, bindings, sam, k,
+    segment_instances = [add_segment!(builder, table, bindings, links, sam, k,
                                       segment_roles[k])
                          for k in eachindex(sys.segments)]
     for k in eachindex(sys.segments)
@@ -377,18 +366,18 @@ function assemble(sam; verbose = false)
         wire_kinematic_body!(builder, sam, body_idx, body_instances[body_idx],
                              point_instances)
     end
-    wire_links!(builder, links, (; bodies = body_instances, points = point_instances))
     for tube_idx in eachindex(sys.tubes)
-        add_tube!(builder, table, bindings, sam, tube_idx, body_instances)
+        add_tube!(builder, table, bindings, links, sam, tube_idx, body_instances)
     end
-    flap_instances = add_flap_deltas!(builder, table, bindings, sam, body_instances,
-                                      point_instances)
-    inflow_instances = zeros(Int, length(sys.points))
+    instances = (; bodies = body_instances, points = point_instances,
+                 rides = point_instances, stations = twist_instances,
+                 flaps = add_flap_deltas!(builder, table, bindings, sam, body_instances,
+                                          point_instances),
+                 inflow_points = zeros(Int, length(sys.points)))
+    wire_links!(builder, links, instances)
     aero_force_outputs = fill((0, :force), length(sys.points))
-    aero_instances = [add_wing_aero!(builder, table, bindings, sam, wing_idx,
-                                     body_instances, point_instances, flap_instances,
-                                     twist_instances, wrench_instances,
-                                     inflow_instances, aero_force_outputs)
+    aero_instances = [add_wing_aero!(builder, table, bindings, sam, wing_idx, instances,
+                                     wrench_instances, aero_force_outputs)
                       for wing_idx in eachindex(sys.wings)]
 
     system = build_system(builder)
@@ -401,7 +390,7 @@ function assemble(sam; verbose = false)
     return KernelModel(system, u0, params, sync, point_instances,
                           wrench_instances, segment_instances, body_instances,
                           point_roles, segment_roles, aero_instances,
-                          twist_instances, inflow_instances, aero_force_outputs)
+                          twist_instances, instances.inflow_points, aero_force_outputs)
 end
 
 """
@@ -443,10 +432,11 @@ function add_flap_deltas!(builder, table, bindings, sam, bodies, points)
 end
 
 """
-    add_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, points, flaps,
-                   twists, wrenches, inflow_instances, aero_force_outputs) -> Int
+    add_wing_aero!(builder, table, bindings, sam, wing_idx, instances, wrenches,
+                   aero_force_outputs) -> Int
 
-Add the aero instance of wing `wing_idx` and wire it, dispatching on how the wing
+Add the aero instance of wing `wing_idx` and wire it to the structure's `instances`
+([`link!`](@ref)), dispatching on how the wing
 carries its loads: a `PARTICLE_DYNAMICS` wing's aero delivers a force to each
 structural point ([`ParticleWingAero`](@ref)), a `RIGID_DYNAMICS` wing's delivers one
 wrench to its body ([`add_rigid_wing_aero!`](@ref)).
@@ -455,48 +445,38 @@ Either way the aero is a component of its own, not a term inside the points or t
 body: nothing about it is a cycle, so the schedule runs the structure, then the wing
 frame, then the aero, then the derivatives.
 """
-function add_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, points, flaps,
-                        twists, wrenches, inflow_instances, aero_force_outputs)
+function add_wing_aero!(builder, table, bindings, sam, wing_idx, instances, wrenches,
+                        aero_force_outputs)
     wing_dynamics_type(sam.definition.wings[wing_idx]) == PARTICLE_DYNAMICS ||
-        return add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, bodies,
-                                    twists)
+        return add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, instances)
     supports_panel_decomposition(sam.aero[wing_idx]) && return add_panel_wing_aero!(
-        builder, table, bindings, sam, wing_idx, bodies, points, flaps, wrenches,
-        inflow_instances, aero_force_outputs)
+        builder, table, bindings, sam, wing_idx, instances, wrenches, aero_force_outputs)
     nodes = wing_points(sam, wing_idx)
-    surfaces = wing_flap_surfaces(sam, wing_idx)
-    body = bodies[wing_body(sam, wing_idx)]
+    flaps = instances.flaps
+    sources = (; wing = :bodies => wing_body(sam, wing_idx),
+               (Symbol(:point_, k) => :points => node for (k, node) in enumerate(nodes))...,
+               (Symbol(:flap_, surface) => :flaps => (haskey(flaps, surface) ? surface : 0)
+                for surface in wing_flap_surfaces(sam, wing_idx))...)
     key = Symbol(:wing_aero_, wing_idx)
-    inputs = [WING_AERO_POSE_INPUTS
-              [Symbol(:point_pos_, k) for k in eachindex(nodes)]
-              [Symbol(:point_vel_, k) for k in eachindex(nodes)]
-              [Symbol(:flap_delta_, surface) for surface in surfaces]]
     outputs = [Symbol(:point_force_, k) for k in eachindex(nodes)]
     entry = kernel!(builder, table, sam, key, wing_idx,
-                    params -> ParticleWingAero(sam, params, wing_idx; name = key),
-                    inputs, outputs)
+                    (params, inputs) -> ParticleWingAero(sam, params, inputs, wing_idx;
+                                                         name = key),
+                    Symbol[], outputs; sources)
     instance = add_instance!(builder, entry.index)
     push!(bindings, (instance, entry, Dict{Symbol, Int}()))
-    connect!(builder, body, :pos, instance, :wing_pos)
-    connect!(builder, body, :frame, instance, :wing_frame)
+    link!(builder, instance, entry, sources, instances)
     for (k, node) in enumerate(nodes)
-        connect!(builder, points[node], :pos, instance, Symbol(:point_pos_, k))
-        connect!(builder, points[node], :vel, instance, Symbol(:point_vel_, k))
         connect!(builder, instance, Symbol(:point_force_, k),
-                 load_target(points, wrenches, node), :force_in)
+                 load_target(instances.points, wrenches, node), :force_in)
         aero_force_outputs[node] = (instance, Symbol(:point_force_, k))
-    end
-    for surface in surfaces
-        haskey(flaps, surface) || continue
-        connect!(builder, flaps[surface], :delta, instance,
-                 Symbol(:flap_delta_, surface))
     end
     return instance
 end
 
 """
-    add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, points,
-                         flaps, wrenches, inflow_instances, aero_force_outputs) -> Int
+    add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, instances, wrenches,
+                         aero_force_outputs) -> Int
 
 Add the aerodynamics of `PARTICLE_DYNAMICS` wing `wing_idx` as small repeated
 components: one [`AeroInflowPoint`](@ref) per structural point, one
@@ -509,18 +489,12 @@ the sum's instance, which is where the wing's readouts hang.
 The one-component equivalent, [`ParticleWingAero`](@ref), is superlinear in the wing's
 size; this decomposition is not, which is what makes a large wing buildable.
 """
-function add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, points,
-                              flaps, wrenches, inflow_instances,
-                              aero_force_outputs)
+function add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, instances,
+                              wrenches, aero_force_outputs)
     mode = sam.aero[wing_idx]
     nodes = wing_points(sam, wing_idx)
-    body_idx = wing_body(sam, wing_idx)
-    body = bodies[body_idx]
-    inflow_points = add_aero_inflow_points!(builder, table, bindings, sam, nodes,
-                                            points, body_idx, body)
-    for (node, instance) in zip(nodes, inflow_points)
-        inflow_instances[node] = instance
-    end
+    inflow_points = add_aero_inflow_points!(builder, table, bindings, sam, wing_idx,
+                                            nodes, instances)
     groups, section_group = aero_inflow_groups(mode, sam, wing_idx)
     inflows = add_aero_inflows!(builder, table, bindings, sam, groups, inflow_points)
     pitches = if flow_curvature_enabled(mode)
@@ -530,12 +504,13 @@ function add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, p
         nothing
     end
     wagner = wagner_enabled(mode) ?
-        add_wagner_lag!(builder, table, bindings, sam, wing_idx, inflow_points) :
+        [add_wagner_lag!(builder, table, bindings, sam, wing_idx, inflow_points)] :
         nothing
     panels = add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points,
-                              inflows, pitches, section_group, flaps, wagner)
+                              (; inflows, pitches, wagner, flaps = instances.flaps),
+                              section_group)
     forces = add_aero_point_forces!(builder, table, bindings, sam, wing_idx, nodes,
-                                    inflow_points, body, points, wrenches)
+                                    instances, wrenches)
     for (node, instance) in zip(nodes, forces)
         aero_force_outputs[node] = (instance, :force)
     end
@@ -551,33 +526,29 @@ function add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, p
 end
 
 """
-    add_aero_inflow_points!(builder, table, bindings, sam, nodes, points, body_idx,
-                            body)
+    add_aero_inflow_points!(builder, table, bindings, sam, wing_idx, nodes, instances)
 
-One [`AeroInflowPoint`](@ref) per structural point of a wing, wired from that point's
-kinematics and the pose of the wing's body `body_idx`, instance `body`. The only
+One [`AeroInflowPoint`](@ref) per structural point `nodes` of wing `wing_idx`, reading
+that point and the wing's body, recorded in `instances.inflow_points`. The only
 per-component field the kernel reads is the point's prescribed wind, remapped per
 instance, so every point of every wing shares it. Returns the instances, indexed as
 `nodes` is.
 """
-function add_aero_inflow_points!(builder, table, bindings, sam, nodes, points, body_idx,
-                                 body)
-    source = first(nodes)
-    entry = kernel!(builder, table, sam, :aero_inflow_point, source,
-                    params -> AeroInflowPoint(sam, params, source;
-                                              name = :aero_inflow_point),
-                    AERO_INFLOW_POINT_INPUTS, AERO_INFLOW_POINT_OUTPUTS)
-    instances = Int[]
+function add_aero_inflow_points!(builder, table, bindings, sam, wing_idx, nodes,
+                                 instances)
+    body_idx = wing_body(sam, wing_idx)
     for node in nodes
+        sources = (; point = :points => node, wing = :bodies => body_idx)
+        entry = kernel!(builder, table, sam, :aero_inflow_point, node,
+                        (params, inputs) -> AeroInflowPoint(sam, params, inputs, node;
+                                                            name = :aero_inflow_point),
+                        Symbol[], AERO_INFLOW_POINT_OUTPUTS; sources)
         instance = add_instance!(builder, entry.index)
         push!(bindings, (instance, entry, Dict(:points => node, :bodies => body_idx)))
-        connect!(builder, points[node], :pos, instance, :pos)
-        connect!(builder, points[node], :vel, instance, :vel)
-        connect!(builder, body, :pos, instance, :wing_pos)
-        connect!(builder, body, :frame, instance, :wing_frame)
-        push!(instances, instance)
+        link!(builder, instance, entry, sources, instances)
+        instances.inflow_points[node] = instance
     end
-    return instances
+    return instances.inflow_points[nodes]
 end
 
 """
@@ -604,51 +575,63 @@ function add_aero_inflows!(builder, table, bindings, sam, groups, inflow_points)
 end
 
 """
-    add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points, inflows,
-                     pitches, section_group, flaps, wagner=nothing) -> Vector{Int}
+    add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points, instances,
+                     section_group) -> Vector{Int}
 
 One [`AeroPanel`](@ref) per refined panel of wing `wing_idx`, reading its two
-sections' corners from the strut interpolation ([`aero_geometry_entries`](@ref)),
-their inflow from the group they belong to, and its flap deflection from the station
-it deflects with. Every panel of a wing shares one kernel.
+sections' corners from the strut interpolation ([`aero_geometry_entries`](@ref)) and,
+by [`panel_sources`](@ref), their inflow from the group they belong to and its flap
+deflection from the station it deflects with. Every panel of a wing shares one kernel.
 
-`pitches` are the [`aero_pitch_groups`](@ref) gathers, or `nothing` on a wing without
-[`flow_curvature_enabled`](@ref), which then has no such inputs to connect. `wagner`
-is the wing's [`add_wagner_lag!`](@ref) instance, or `nothing` in the same way.
+`instances` holds what the panels read from: the `inflows`, the `pitches` of
+[`aero_pitch_groups`](@ref) or `nothing` on a wing without
+[`flow_curvature_enabled`](@ref), the one [`add_wagner_lag!`](@ref) instance in
+`wagner` or `nothing` in the same way, and the `flaps`.
 """
 function add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points,
-                          inflows, pitches, section_group, flaps, wagner=nothing)
+                          instances, section_group)
     mode = sam.aero[wing_idx]
     with_flap = !isempty(wing_flap_surfaces(sam, wing_idx))
-    inputs = isnothing(pitches) ? AERO_PANEL_INPUTS :
-        [AERO_PANEL_INPUTS; AERO_PANEL_PITCH_INPUTS]
-    isnothing(wagner) || (inputs = [inputs; AERO_PANEL_WAGNER_INPUTS])
-    with_flap && (inputs = [inputs; :flap_delta])
-    instances = Int[]
+    panels = Int[]
     key = Symbol(:aero_panel_, wing_idx)
     for panel_idx in 1:Int(mode.vsm_wing.n_panels)
+        sources = panel_sources(mode, instances, section_group, panel_idx, with_flap)
         entry = kernel!(builder, table, sam, key, panel_idx,
-                        params -> AeroPanel(sam, params, wing_idx, panel_idx;
-                                            name = key, with_flap),
-                        inputs, AERO_PANEL_OUTPUTS)
+                        (params, inputs) -> AeroPanel(sam, params, inputs, wing_idx,
+                                                      panel_idx; name = key, with_flap),
+                        AERO_PANEL_INPUTS, AERO_PANEL_OUTPUTS; sources)
         instance = add_instance!(builder, entry.index)
         push!(bindings, (instance, entry, Dict(:panels => panel_idx)))
-        for (side, section) in ((:a, panel_idx), (:b, panel_idx + 1))
-            inflow = inflows[section_group[section]]
-            connect!(builder, inflow, :va, instance, Symbol(:va_, side))
-            connect!(builder, inflow, :rho, instance, Symbol(:rho_, side))
-            isnothing(pitches) || connect!(builder, pitches[section_group[section]],
-                                           :va, instance, Symbol(:dva_, side))
-        end
-        isnothing(wagner) || connect!(builder, wagner, :deficiency, instance,
-                                      :wagner_deficiency)
-        push!(instances, instance)
+        link!(builder, instance, entry, sources, instances)
+        push!(panels, instance)
     end
     for (panel, corner, node, weight) in aero_geometry_entries(mode, sam, wing_idx)
-        connect!(builder, inflow_points[node], :pos_b, instances[panel], corner; weight)
+        connect!(builder, inflow_points[node], :pos_b, panels[panel], corner; weight)
     end
-    with_flap && wire_panel_flaps!(builder, mode, instances, flaps)
-    return instances
+    return panels
+end
+
+"""
+    panel_sources(mode, instances, section_group, panel_idx, with_flap)
+
+The roles of the components panel `panel_idx` of a wing flown with aero mode `mode`
+reads from ([`AeroPanel`](@ref)): the inflow group `section_group` puts each of its two
+sections in as `inflow_a`/`inflow_b`, their pitch groups as `pitch_a`/`pitch_b` where
+`instances` has `pitches`, the wing's `wagner` lag where it has one, and the station it
+deflects with as `flap` where the wing has flaps — `0`, unwired, for a panel mapped to
+no surface or to one without a flap instance.
+"""
+function panel_sources(mode, instances, section_group, panel_idx, with_flap)
+    group_a, group_b = section_group[panel_idx], section_group[panel_idx + 1]
+    sources = (; inflow_a = :inflows => group_a, inflow_b = :inflows => group_b)
+    isnothing(instances.pitches) ||
+        (sources = (; sources..., pitch_a = :pitches => group_a,
+                    pitch_b = :pitches => group_b))
+    isnothing(instances.wagner) || (sources = (; sources..., wagner = :wagner => 1))
+    with_flap || return sources
+    surface = mode.panel_station[panel_idx]
+    flap = haskey(instances.flaps, surface) ? surface : 0
+    return (; sources..., flap = :flaps => flap)
 end
 
 """
@@ -673,46 +656,33 @@ function add_wagner_lag!(builder, table, bindings, sam, wing_idx, inflow_points)
 end
 
 """
-    wire_panel_flaps!(builder, mode, panels, flaps)
+    add_aero_point_forces!(builder, table, bindings, sam, wing_idx, nodes, instances,
+                           wrenches) -> Vector{Int}
 
-Connect each panel's flap deflection to the [`FlapDelta`](@ref) of the station it
-deflects with. A panel mapped to no surface keeps its input unconnected, which reads
-zero — the same deflection `flap_delta_inputs` gives it.
-"""
-function wire_panel_flaps!(builder, mode, panels, flaps)
-    for (panel, surface) in enumerate(mode.panel_station)
-        haskey(flaps, surface) || continue
-        connect!(builder, flaps[surface], :delta, panels[panel], :flap_delta)
-    end
-    return nothing
-end
-
-"""
-    add_aero_point_forces!(builder, table, bindings, sam, wing_idx, nodes,
-                           inflow_points, body, points, wrenches) -> Vector{Int}
-
-One [`AeroPointForce`](@ref) per structural point of wing `wing_idx`, gathering the
-panels' scattered body-frame load and delivering the world force to the point (or to
-its wrench half, when the point rides a body).
+One [`AeroPointForce`](@ref) per structural point of wing `wing_idx`, reading the
+point's [`AeroInflowPoint`](@ref) and the wing's body, gathering the panels' scattered
+body-frame load and delivering the world force to the point (or to its wrench half,
+when the point rides a body).
 """
 function add_aero_point_forces!(builder, table, bindings, sam, wing_idx, nodes,
-                                inflow_points, body, points, wrenches)
+                                instances, wrenches)
     key = Symbol(:aero_point_force_, wing_idx)
-    instances = Int[]
-    for (k, node) in enumerate(nodes)
+    forces = Int[]
+    for node in nodes
+        sources = (; inflow = :inflow_points => node,
+                   wing = :bodies => wing_body(sam, wing_idx))
         entry = kernel!(builder, table, sam, key, node,
-                        params -> AeroPointForce(sam, params, wing_idx, node;
-                                                 name = key),
-                        AERO_POINT_FORCE_INPUTS, AERO_POINT_FORCE_OUTPUTS)
+                        (params, inputs) -> AeroPointForce(sam, params, inputs, wing_idx,
+                                                           node; name = key),
+                        AERO_POINT_FORCE_INPUTS, AERO_POINT_FORCE_OUTPUTS; sources)
         instance = add_instance!(builder, entry.index)
         push!(bindings, (instance, entry, Dict(:points => node)))
-        connect!(builder, inflow_points[k], :pos_b, instance, :pos_b)
-        connect!(builder, body, :frame, instance, :wing_frame)
-        connect!(builder, instance, :force, load_target(points, wrenches, node),
+        link!(builder, instance, entry, sources, instances)
+        connect!(builder, instance, :force, load_target(instances.points, wrenches, node),
                  :force_in)
-        push!(instances, instance)
+        push!(forces, instance)
     end
-    return instances
+    return forces
 end
 
 """
@@ -735,7 +705,7 @@ function add_wing_aero_sum!(builder, table, bindings, sam, forces)
 end
 
 """
-    add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, twists) -> Int
+    add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, instances) -> Int
 
 Add the [`WingAero`](@ref) of `RIGID_DYNAMICS` wing `wing_idx` and wire it: its
 body's pose and each of its stations' angle and rate in, the world wrench about the
@@ -743,33 +713,28 @@ body COM back into the body, and each surface's aerodynamic hinge moment on to t
 surface. Returns the instance. `aero_eqs!` drives every surface's hinge moment
 except a prescribed one with no aero sections, which has nothing to drive it with.
 """
-function add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, twists)
+function add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, instances)
     surfaces = wing_station_idxs(sam, wing_idx)
-    body = bodies[wing_body(sam, wing_idx)]
+    body_idx = wing_body(sam, wing_idx)
+    body = instances.bodies[body_idx]
+    twists = instances.stations
+    sources = (; pose = :bodies => body_idx,
+               (Symbol(:station_, surface) => :stations => surface
+                for surface in surfaces)...)
     key = Symbol(:wing_aero_, wing_idx)
-    inputs = [RIDE_INPUTS
-              [Symbol(:twist_angle_, surface) for surface in surfaces]
-              [Symbol(:twist_vel_, surface) for surface in surfaces]]
     outputs = [WRENCH_OUTPUTS
                [Symbol(:twist_moment_, surface) for surface in surfaces]]
     entry = kernel!(builder, table, sam, key, wing_idx,
-                    params -> WingAero(sam, params, wing_idx; name = key),
-                    inputs, outputs)
+                    (params, inputs) -> WingAero(sam, params, inputs, wing_idx;
+                                                 name = key),
+                    Symbol[], outputs; sources)
     instance = add_instance!(builder, entry.index)
     push!(bindings, (instance, entry, Dict{Symbol, Int}()))
-    for (source, target) in ((:pos, :pose_pos), (:frame, :pose_frame),
-                             (:com, :pose_com), (:com_velocity, :pose_com_velocity),
-                             (:omega_w, :pose_omega))
-        connect!(builder, body, source, instance, target)
-    end
+    link!(builder, instance, entry, sources, instances)
     connect!(builder, instance, :force_out, body, :force_in)
     connect!(builder, instance, :moment_out, body, :moment_in)
     for surface in surfaces
         twists[surface] == 0 && continue
-        connect!(builder, twists[surface], :twist_angle, instance,
-                 Symbol(:twist_angle_, surface))
-        connect!(builder, twists[surface], :twist_vel, instance,
-                 Symbol(:twist_vel_, surface))
         station_aero_driven(sam, surface) &&
             connect!(builder, instance, Symbol(:twist_moment_, surface),
                      twists[surface], :aero_moment_in)
@@ -778,17 +743,31 @@ function add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, t
 end
 
 """
+    link!(builder, instance, entry, sources, instances)
+
+Wire every [`SourceRead`](@ref) the kernel `entry` of `instance` made from the output
+of the instance `instances[container][index]` that `sources` names its role by. An
+index `0`, the world origin, and an instance `0`, a station with no twist, are no
+component: the input is left unwired and so reads zero.
+"""
+function link!(builder, instance, entry, sources, instances)
+    for read in entry.source_reads
+        container, index = sources[read.role]
+        source = index == 0 ? 0 : instances[container][index]
+        source == 0 || connect!(builder, source, read.output, instance, read.input)
+    end
+    return nothing
+end
+
+"""
     wire_links!(builder, links, instances)
 
-Wire every [`SourceRead`](@ref) of each `(instance, entry, sources)` in `links` from
-the output of the instance `instances[container][index]` that `sources` names its role
-by. Index `0` is the world origin, which is left unwired and so reads zero.
+[`link!`](@ref) each `(instance, entry, sources)` in `links`, recorded while some of the
+instances they read from did not exist yet.
 """
 function wire_links!(builder, links, instances)
-    for (instance, entry, sources) in links, read in entry.source_reads
-        container, index = sources[read.role]
-        index == 0 && continue
-        connect!(builder, instances[container][index], read.output, instance, read.input)
+    for (instance, entry, sources) in links
+        link!(builder, instance, entry, sources, instances)
     end
     return nothing
 end
@@ -889,21 +868,21 @@ end
         -> Int
 
 Add the instance for point `i` and record which container indices its parameters
-must be remapped to. A `:ride` point becomes two instances — the kinematics, whose
-index is returned so segments wire to it, and the wrench, recorded in `wrenches` and
-wired to its body here.
+must be remapped to, and in `links` what it reads from other components. A `:ride`
+point becomes two instances — the kinematics, whose index is returned so segments wire
+to it, and the wrench, recorded in `wrenches` and wired to its body here.
 """
 function add_point!(builder, table, bindings, links, sam, i, role, bodies, wrenches,
                     twists)
     sys = sam.definition
     index_map = Dict(:points => i)
-    role.kind === :ride && return add_ride_point!(builder, table, bindings, sam, i,
-                                                  role, bodies, wrenches)
-    role.kind === :twist_node && return add_twist_node!(builder, table, bindings, sam,
-                                                        i, role, bodies, wrenches,
+    role.kind === :ride && return add_ride_point!(builder, table, bindings, links, sam,
+                                                  i, role, bodies, wrenches)
+    role.kind === :twist_node && return add_twist_node!(builder, table, bindings, links,
+                                                        sam, i, role, bodies, wrenches,
                                                         twists)
     role.kind === :hermite && return add_hermite_ride_point!(builder, table, bindings,
-                                                             sam, i, role, bodies,
+                                                             links, sam, i, role, bodies,
                                                              wrenches)
     sources = point_damping_sources(sam, i, role)
     entry = if role.kind === :wing_node
@@ -952,41 +931,35 @@ function add_point!(builder, table, bindings, links, sam, i, role, bodies, wrenc
 end
 
 """
-    add_ride_point!(builder, table, bindings, sam, i, role, bodies, wrenches)
+    add_ride_point!(builder, table, bindings, links, sam, i, role, bodies, wrenches)
 
-Add the two instances `BODY_STATIC` point `i` needs and wire them to its body: the
+Add the two instances `BODY_STATIC` point `i` needs and link them to its body: the
 [`RidePoint`](@ref) reads the body's pose, the [`RideWrench`](@ref) reads the ride
-point's `pos`/`vel`/`arm` and delivers force and moment back. Returns the ride
+point's `vel`/`arm`/`height` and delivers force and moment back. Returns the ride
 point, which is what the incident segments connect to.
 """
-function add_ride_point!(builder, table, bindings, sam, i, role, bodies, wrenches)
-    body = bodies[role.body_idx]
+function add_ride_point!(builder, table, bindings, links, sam, i, role, bodies,
+                         wrenches)
+    pose = (; pose = :bodies => role.body_idx)
     kinematics = kernel!(builder, table, sam, :ride_point, i,
-                         params -> RidePoint(sam, params, i; name = :ride_point),
-                         RIDE_INPUTS, RIDE_OUTPUTS)
+                         (params, inputs) -> RidePoint(sam, params, inputs, i;
+                                                       name = :ride_point),
+                         Symbol[], RIDE_OUTPUTS; sources = pose)
     gravity = carrier_body_idx(sam, i) == 0
     key = gravity ? :ride_wrench : :riding_wrench
+    ride_source = (; ride = :rides => i)
     statics = kernel!(builder, table, sam, key, i,
-                      params -> RideWrench(sam, params, i; name = key,
-                                           with_gravity = gravity),
-                      WRENCH_INPUTS, WRENCH_OUTPUTS)
+                      (params, inputs) -> RideWrench(sam, params, inputs, i; name = key,
+                                                     with_gravity = gravity),
+                      PARTICLE_INPUTS, WRENCH_OUTPUTS; sources = ride_source)
     ride = add_instance!(builder, kinematics.index)
     wrench = add_instance!(builder, statics.index)
     push!(bindings, (ride, kinematics, Dict(:points => i)))
     push!(bindings, (wrench, statics, Dict(:points => i)))
+    push!(links, (ride, kinematics, pose), (wrench, statics, ride_source))
     wrenches[i] = wrench
-    for (source, target) in ((:pos, :pose_pos), (:vel, :pose_pos),
-                             (:frame, :pose_frame), (:com, :pose_com),
-                             (:com_velocity, :pose_com_velocity),
-                             (:omega_w, :pose_omega))
-        source === :vel && continue
-        connect!(builder, body, source, ride, target)
-    end
-    connect!(builder, ride, :height, wrench, :height)
-    connect!(builder, ride, :vel, wrench, :vel)
-    connect!(builder, ride, :arm, wrench, :arm)
-    connect!(builder, wrench, :force_out, body, :force_in)
-    connect!(builder, wrench, :moment_out, body, :moment_in)
+    connect!(builder, wrench, :force_out, bodies[role.body_idx], :force_in)
+    connect!(builder, wrench, :moment_out, bodies[role.body_idx], :moment_in)
     return ride
 end
 
@@ -1019,137 +992,140 @@ function add_stations!(builder, table, bindings, sam)
 end
 
 """
-    add_twist_node!(builder, table, bindings, sam, i, role, bodies, wrenches, twists)
+    add_twist_node!(builder, table, bindings, links, sam, i, role, bodies, wrenches,
+                    twists)
 
-Add the two instances structural node `i` of a `RIGID_DYNAMICS` wing needs and wire
+Add the two instances structural node `i` of a `RIGID_DYNAMICS` wing needs and link
 them: the [`TwistNodePoint`](@ref) places it from the wing body's pose and its
 surface's twist, the [`TwistNodeWrench`](@ref) sends its load and moment back to the
 body and its bridle couple and mass on to the surface. Returns the node, which is
 what the incident segments connect to. Only a `DYNAMIC` surface takes the couple; a
 prescribed one holds its twist whatever the nodes pull.
 """
-function add_twist_node!(builder, table, bindings, sam, i, role, bodies, wrenches,
+function add_twist_node!(builder, table, bindings, links, sam, i, role, bodies, wrenches,
                          twists)
     body = bodies[role.body_idx]
     surface = role.element_idx
+    sources = (; pose = :bodies => role.body_idx, ride = :rides => i,
+               station = :stations => surface)
     gated = surface > 0 &&
         !run_value(sam, :bodies, role.body_idx, :group_points_moment)
     index_map = Dict(:points => i, :bodies => role.body_idx)
     surface > 0 && (index_map[:spanwise_stations] = surface)
     suffix = surface > 0 ? "" : "_free"
     kinematics = kernel!(builder, table, sam, Symbol(:twist_node, suffix), i,
-                         params -> TwistNodePoint(sam, params, i;
-                                                  name = :twist_node,
-                                                  surface_idx = surface),
-                         TWIST_NODE_INPUTS, RIDE_OUTPUTS)
+                         (params, inputs) -> TwistNodePoint(sam, params, inputs, i;
+                                                            name = :twist_node,
+                                                            surface_idx = surface),
+                         Symbol[], RIDE_OUTPUTS; sources)
     outputs = surface > 0 ?
               [WRENCH_OUTPUTS; :node_force; :node_moment; :node_mass] :
               WRENCH_OUTPUTS
     key = Symbol(:twist_wrench, suffix, gated ? "_ungated" : "")
     statics = kernel!(builder, table, sam, key, i,
-                      params -> TwistNodeWrench(sam, params, i; name = key,
-                                                surface_idx = surface, gated),
-                      TWIST_WRENCH_INPUTS, outputs)
+                      (params, inputs) -> TwistNodeWrench(sam, params, inputs, i;
+                                                          name = key,
+                                                          surface_idx = surface, gated),
+                      PARTICLE_INPUTS, outputs; sources)
     node = add_instance!(builder, kinematics.index)
     wrench = add_instance!(builder, statics.index)
     push!(bindings, (node, kinematics, index_map))
     push!(bindings, (wrench, statics, index_map))
+    push!(links, (node, kinematics, sources), (wrench, statics, sources))
     wrenches[i] = wrench
-    for (source, target) in ((:pos, :pose_pos), (:frame, :pose_frame),
-                             (:com, :pose_com), (:com_velocity, :pose_com_velocity),
-                             (:omega_w, :pose_omega))
-        connect!(builder, body, source, node, target)
-    end
-    connect!(builder, body, :frame, wrench, :frame)
-    connect!(builder, node, :height, wrench, :height)
-    connect!(builder, node, :vel, wrench, :vel)
-    connect!(builder, node, :arm, wrench, :arm)
     connect!(builder, wrench, :force_out, body, :force_in)
     connect!(builder, wrench, :moment_out, body, :moment_in)
-    if surface > 0 && twists[surface] != 0
-        connect!(builder, twists[surface], :twist_angle, node, :twist_angle)
-        connect!(builder, twists[surface], :twist_angle, wrench, :twist_angle)
-        if station_type(sam.definition.spanwise_stations[surface]) == DYNAMIC
-            connect!(builder, wrench, :node_force, twists[surface], :node_force_in)
-            connect!(builder, wrench, :node_moment, twists[surface], :node_moment_in)
-            connect!(builder, wrench, :node_mass, twists[surface], :node_mass_in)
-        end
+    if surface > 0 && twists[surface] != 0 &&
+       station_type(sam.definition.spanwise_stations[surface]) == DYNAMIC
+        connect!(builder, wrench, :node_force, twists[surface], :node_force_in)
+        connect!(builder, wrench, :node_moment, twists[surface], :node_moment_in)
+        connect!(builder, wrench, :node_mass, twists[surface], :node_mass_in)
     end
     return node
 end
 
 """
-    add_hermite_ride_point!(builder, table, bindings, sam, i, role, bodies, wrenches)
+    add_hermite_ride_point!(builder, table, bindings, links, sam, i, role, bodies,
+                            wrenches)
 
-Add the two instances beam-anchored point `i` needs and wire them to the two end
-bodies of the Timoshenko element it rides: the [`HermiteRidePoint`](@ref) reads both
-poses, the [`HermiteRideWrench`](@ref) reads the ride point's `pos`/`vel` and two
-moment arms and delivers a share of its load to each body. Returns the ride point,
-which is what the incident segments connect to.
+Add the two instances beam-anchored point `i` needs and link them to the two end bodies `a`
+and `b` of the Timoshenko element it rides: the [`HermiteRidePoint`](@ref) reads both poses,
+the [`HermiteRideWrench`](@ref) reads the ride point's `vel`, two moment arms and `height`
+and delivers a share of its load to each body. Returns the ride point, which is what the
+incident segments connect to.
 """
-function add_hermite_ride_point!(builder, table, bindings, sam, i, role, bodies,
+function add_hermite_ride_point!(builder, table, bindings, links, sam, i, role, bodies,
                                  wrenches)
     tube_idx = role.element_idx
     index_map = Dict(:points => i, :tubes => tube_idx)
+    ends = tube_sources(sam, tube_idx)
     kinematics = kernel!(builder, table, sam, :hermite_ride_point, i,
-                         params -> HermiteRidePoint(sam, params, i;
-                                                    name = :hermite_ride_point),
-                         JOINT_INPUTS, HERMITE_RIDE_OUTPUTS)
+                         (params, inputs) -> HermiteRidePoint(sam, params, inputs, i;
+                                                              name = :hermite_ride_point),
+                         Symbol[], HERMITE_RIDE_OUTPUTS; sources = ends)
+    ride_source = (; ride = :rides => i)
     statics = kernel!(builder, table, sam, :hermite_ride_wrench, i,
-                      params -> HermiteRideWrench(sam, params, i;
-                                                  name = :hermite_ride_wrench),
-                      HERMITE_WRENCH_INPUTS, JOINT_OUTPUTS)
+                      (params, inputs) -> HermiteRideWrench(sam, params, inputs, i;
+                                                            name = :hermite_ride_wrench),
+                      PARTICLE_INPUTS, JOINT_OUTPUTS; sources = ride_source)
     ride = add_instance!(builder, kinematics.index)
     wrench = add_instance!(builder, statics.index)
     push!(bindings, (ride, kinematics, index_map))
     push!(bindings, (wrench, statics, index_map))
+    push!(links, (ride, kinematics, ends), (wrench, statics, ride_source))
     wrenches[i] = wrench
-    body_a, body_b = sam.definition.tubes[tube_idx].bodies
-    for (prefix, body) in ((:a, body_a), (:b, body_b))
-        for source in (:pos, :frame, :com, :com_velocity)
-            connect!(builder, bodies[body], source, ride, Symbol(prefix, :_, source))
-        end
-        connect!(builder, bodies[body], :omega_w, ride, Symbol(prefix, :_omega))
-        connect!(builder, ride, Symbol(:arm_, prefix), wrench, Symbol(:arm_, prefix))
-        connect!(builder, wrench, Symbol(:force_, prefix), bodies[body], :force_in)
-        connect!(builder, wrench, Symbol(:moment_, prefix), bodies[body], :moment_in)
-    end
-    connect!(builder, ride, :height, wrench, :height)
-    connect!(builder, ride, :vel, wrench, :vel)
+    deliver_joint_wrench!(builder, sam, tube_idx, wrench, bodies)
     return ride
 end
 
 """
-    add_tube!(builder, table, bindings, sam, tube_idx, bodies)
+    tube_sources(sam, tube_idx)
 
-Add tube `tube_idx` and wire it: both end bodies' poses in, the restoring wrench on
+The roles of the two end bodies of tube `tube_idx` of `sam`, `a` and `b`, as everything
+spanning the tube reads them.
+"""
+function tube_sources(sam, tube_idx)
+    body_a, body_b = sam.definition.tubes[tube_idx].bodies
+    return (; a = :bodies => body_a, b = :bodies => body_b)
+end
+
+"""
+    deliver_joint_wrench!(builder, sam, tube_idx, instance, bodies)
+
+Connect the force and moment `instance` emits on each end body of tube `tube_idx` of
+`sam` ([`joint_wrench_variables`](@ref)) into that body's `force_in`/`moment_in`.
+"""
+function deliver_joint_wrench!(builder, sam, tube_idx, instance, bodies)
+    body_a, body_b = sam.definition.tubes[tube_idx].bodies
+    for (prefix, body) in ((:a, body_a), (:b, body_b))
+        connect!(builder, instance, Symbol(:force_, prefix), bodies[body], :force_in)
+        connect!(builder, instance, Symbol(:moment_, prefix), bodies[body], :moment_in)
+    end
+    return nothing
+end
+
+"""
+    add_tube!(builder, table, bindings, links, sam, tube_idx, bodies)
+
+Add tube `tube_idx` and link it: both end bodies' poses in, the restoring wrench on
 each back out. Its row model picks the component ([`tube_kernel`](@ref)); its parameters
 are remapped over `tubes`.
 """
-function add_tube!(builder, table, bindings, sam, tube_idx, bodies)
+function add_tube!(builder, table, bindings, links, sam, tube_idx, bodies)
     columns = tube_columns(sam.definition.tubes[tube_idx])
     kind, make = tube_kernel(columns)
     fields = rigidity_fields(columns)
     rigidities = NamedTuple{fields}(map(field -> run_value(sam, :tubes, tube_idx, field),
                                         fields))
     key = callable_field_key(kind, rigidities, fields)
+    sources = tube_sources(sam, tube_idx)
     entry = kernel!(builder, table, sam, key, tube_idx,
-                    params -> make(sam, params, tube_idx; name = kind),
-                    JOINT_INPUTS, JOINT_OUTPUTS)
+                    (params, inputs) -> make(sam, params, inputs, tube_idx; name = kind),
+                    Symbol[], JOINT_OUTPUTS; sources)
     instance = add_instance!(builder, entry.index)
     push!(bindings, (instance, entry, Dict(:tubes => tube_idx)))
-    body_a, body_b = sam.definition.tubes[tube_idx].bodies
-    for (prefix, body) in ((:a, body_a), (:b, body_b))
-        for (source, target) in ((:pos, :pos), (:frame, :frame), (:com, :com),
-                                 (:com_velocity, :com_velocity),
-                                 (:omega_w, :omega))
-            connect!(builder, bodies[body], source, instance,
-                     Symbol(prefix, :_, target))
-        end
-        connect!(builder, instance, Symbol(:force_, prefix), bodies[body], :force_in)
-        connect!(builder, instance, Symbol(:moment_, prefix), bodies[body],
-                 :moment_in)
-    end
+    push!(links, (instance, entry, sources))
+    deliver_joint_wrench!(builder, sam, tube_idx, instance, bodies)
     return instance
 end
 
@@ -1163,37 +1139,42 @@ tube_kernel(::ElasticTubeModel) = (:elastic_tube, ElasticTubeComponent)
 tube_kernel(::TimoshenkoTubeModel) = (:timoshenko_tube, TimoshenkoTubeComponent)
 
 """
-    add_segment!(builder, table, bindings, sam, k, role) -> Int
+    add_segment!(builder, table, bindings, links, sam, k, role) -> Int
 
-Add the instance for segment `k` and record its parameter remapping.
+Add the instance for segment `k`, record its parameter remapping and link it to its
+two endpoints, `src` and `dst`.
 """
-function add_segment!(builder, table, bindings, sam, k, role)
+function add_segment!(builder, table, bindings, links, sam, k, role)
     index_map = Dict(:segments => k)
+    source, target = sam.definition.segments[k].points
+    sources = (; src = :points => source, dst = :points => target)
     stiffness = (:unit_stiffness,)
     segment = (; unit_stiffness = run_value(sam, :segments, k, :unit_stiffness))
     entry = if role.kind === :pulley
         index_map[:pulleys] = role.pulley_idx
         kernel!(builder, table, sam,
                 callable_field_key(:pulley_segment, segment, stiffness), k,
-                params -> PulleySegment(sam, params, k, role.pulley_idx;
-                                        name = :pulley_segment),
-                [SEGMENT_INPUTS; :rest_len; :rest_vel],
-                [SEGMENT_OUTPUTS; :tension; :line])
+                (params, inputs) -> PulleySegment(sam, params, inputs, k,
+                                                  role.pulley_idx; name = :pulley_segment),
+                [:rest_len, :rest_vel], [SEGMENT_OUTPUTS; :tension; :line]; sources)
     elseif role.kind === :tether
         kernel!(builder, table, sam,
                 callable_field_key(:tether_segment, segment, stiffness), k,
-                params -> TetherSegment(sam, params, k; name = :tether_segment),
-                [SEGMENT_INPUTS; :rest_len; :rest_vel],
-                [SEGMENT_OUTPUTS; :src_tension; :dst_tension])
+                (params, inputs) -> TetherSegment(sam, params, inputs, k;
+                                                  name = :tether_segment),
+                [:rest_len, :rest_vel], [SEGMENT_OUTPUTS; :src_tension; :dst_tension];
+                sources)
     else
         with_drag = role.kind === :spring
         key = with_drag ? :spring_segment : :structural_segment
-        kernel!(builder, table, sam, callable_field_key(key, segment, stiffness),
-                k, params -> SpringSegment(sam, params, k; name = key, with_drag),
-                SEGMENT_INPUTS, SEGMENT_OUTPUTS)
+        kernel!(builder, table, sam, callable_field_key(key, segment, stiffness), k,
+                (params, inputs) -> SpringSegment(sam, params, inputs, k; name = key,
+                                                  with_drag),
+                Symbol[], SEGMENT_OUTPUTS; sources)
     end
     instance = add_instance!(builder, entry.index)
     push!(bindings, (instance, entry, index_map))
+    push!(links, (instance, entry, sources))
     return instance
 end
 
@@ -1201,12 +1182,11 @@ end
     wire_segment!(builder, sys, k, role, point_instances, segment_instances,
                   wrench_instances)
 
-Connect segment `k` of definition `sys` to its two endpoints: their pose into its
-inputs, its endpoint force, mass share and drag share back into theirs — a clamped
-endpoint included, which does not move in response but does report the load it
-carries. A pulley segment also exchanges the rope split and its tension with the
-pulley point; a tether segment takes its rest length from the winch and delivers its
-tension there.
+Connect segment `k` of definition `sys` to its two endpoints: its endpoint force, mass share
+and drag share into theirs — a clamped endpoint included, which does not move in response
+but does report the load it carries. A pulley segment also exchanges the rope split and its
+tension with the pulley point; a tether segment takes its rest length from the winch and
+delivers its tension there.
 """
 function wire_segment!(builder, sys, k, role, point_instances, segment_instances,
                        wrench_instances)
@@ -1216,9 +1196,6 @@ function wire_segment!(builder, sys, k, role, point_instances, segment_instances
         "KernelBackend: segment $(sys.segments[k].name) has both endpoints at point " *
         "$source.")
     for (endpoint, prefix) in ((source, :src), (target, :dst))
-        point = point_instances[endpoint]
-        connect!(builder, point, :pos, segment, Symbol(prefix, :_pos))
-        connect!(builder, point, :vel, segment, Symbol(prefix, :_vel))
         loaded = load_target(point_instances, wrench_instances, endpoint)
         connect!(builder, segment, :half_drag, loaded, :drag_in)
         connect!(builder, segment, Symbol(prefix, :_force), loaded, :force_in)
