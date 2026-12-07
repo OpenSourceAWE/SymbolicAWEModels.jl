@@ -444,8 +444,10 @@ lengths, twist angles, segment spring forces, the wings' circulation) into the r
 e.g. to plot one snapshot of a `SysLog` with the Makie extension or to resume from it,
 reading each body's pose, a wing's among them, at its body slot and frame, as
 [`update_sys_state!`](@ref) logs them. Fields `SysState` cannot supply
-(winch forces) are left as they are, a log without spring forces leaves them `NaN` and one
-without circulation leaves the wings none.
+(winch forces, a rigid VSM wing's linearisation and held twist moments) are left as they
+are, a log without spring forces leaves them `NaN` and one without circulation leaves the
+wings none. The ground wind stays that of the settings: the log's `v_wind_gnd` is not
+read.
 
 `sam` must have been created with the same model configuration as the simulation that
 produced the log; its point count must match the parametric type `P` of `SysState{P}`.
@@ -530,11 +532,6 @@ function update_from_sysstate!(sam::SymbolicAWEModel, sys_state::SysState{P}) wh
         restore_live_shape!(mode, sam, w)
     end
 
-    set = sam.set
-    if !isnothing(set) && set.use_wind_vec
-        set.wind_vec = MVec3(sys_state.v_wind_gnd)
-    end
-
     # Only the force is logged; a segment's length follows from its points.
     has_spring_force = length(sys_state.spring_force) == length(sys.segments)
     for i in eachindex(sys.segments)
@@ -609,6 +606,24 @@ set_body_frame_damping(sys::SystemDefinition, damping::Union{Real, AbstractVecto
 set_body_frame_damping(components::AbstractVector, damping::Union{Real, AbstractVector},
                        idxs=eachindex(components)) =
     assign_damping!(components, :body_frame_damping, damping, idxs)
+
+"""
+    damp_tether_points!(sys::SystemDefinition) -> sys
+
+Give every inner point of each tether of `sys` whose [`TetherModel`](@ref) sets a
+`body_frame_damping`, and that sets none of its own, the tether's.
+"""
+function damp_tether_points!(sys::SystemDefinition)
+    for tether in sys.tethers
+        tether.model isa TetherModel || continue
+        damping = tether.body_frame_damping
+        isnothing(damping) && continue
+        inner = KiteGeometry.tether_ordered_point_idxs(tether, sys.segments)[2:(end - 1)]
+        undamped = filter(i -> isnothing(sys.points[i].body_frame_damping), inner)
+        set_body_frame_damping(sys, damping, undamped)
+    end
+    return sys
+end
 
 """
     set_angular_damping(bodies::AbstractVector, damping[, idxs])

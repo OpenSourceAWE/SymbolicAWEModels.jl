@@ -69,7 +69,8 @@ How one point is realised: `kind` is `:particle`, `:anchor`, `:pulley`, `:winch`
 `:wing_node`, `:ride` or `:hermite`. A `:pulley` point carries the pulley it splits
 and one of that pulley's segments (whose material gives the rope mass); a `:winch`
 point carries its winch; a `:ride` point carries the body it is anchored to, and a
-`:wing_node` or `:pulley` point the body of the fitted wing it is damped against.
+`:wing_node` or `:pulley` point the body of the wing it is damped against
+([`damping_wings`](@ref)).
 `element_idx` is the Timoshenko tube a `:hermite` point rides, or the station of a
 `:twist_node`.
 """
@@ -114,7 +115,7 @@ function classify_points(sam)
         point_type(point) in (STATIC, DYNAMIC) || error(
             "KernelBackend: point $(point.name) has type $(point_type(point)); only " *
             "STATIC, DYNAMIC and BODY_STATIC are supported so far.")
-        body_idx = point_wing_body(sam, i)
+        body_idx = damping_wing_body(sam, i)
         kind = point_type(point) == STATIC ? :anchor :
             body_idx == 0 ? :particle : :wing_node
         roles[i] = PointRole(kind, 0, 0, 0, body_idx, 0)
@@ -125,7 +126,7 @@ function classify_points(sam)
             "only DYNAMIC pulleys exist.")
         point = pulley_point_index(sys, i)
         roles[point] = PointRole(:pulley, i, pulley.segments[1], 0,
-                                 point_wing_body(sam, point), 0)
+                                 damping_wing_body(sam, point), 0)
     end
     for (i, winch) in enumerate(sys.winches)
         point_type(sys.points[winch.winch_point]) == STATIC || error(
@@ -163,16 +164,6 @@ function station_of(sam, i)
         "KernelBackend: point $(sam.definition.points[i].name) is in " *
         "$(length(found)) stations; expected 0 or 1.")
     return isempty(found) ? 0 : only(found)
-end
-
-"""
-    point_wing_body(sam, i) -> Int
-
-The body of the wing point `i` of `sam` flies with, or `0` where it has none.
-"""
-function point_wing_body(sam, i)
-    wing_idx = point_wing(sam, i)
-    return isnothing(wing_idx) ? 0 : wing_body(sam, wing_idx)
 end
 
 """

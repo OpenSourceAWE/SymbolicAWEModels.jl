@@ -55,8 +55,8 @@ points:
   data:
     - [attach_left, [-2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
     - [attach_right, [2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
-    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 5.0, 0.0, 0.2, 0.9]
-    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 5.0, 0.0, 0.3, 0.9]
+    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 0.0, 0.0, 0.2, 0.9]
+    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 0.0, 0.0, 0.3, 0.9]
 
 segments:
   headers: [name, point_i, point_j, l0, diameter_mm, youngs_modulus, damping_per_stiffness, density, compression_frac]

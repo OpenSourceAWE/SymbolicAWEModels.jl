@@ -80,28 +80,53 @@ function differential_inner_name(expr)
     end
 end
 
+"""Winch dynamics a structure document can name, by the name of their type."""
+const WINCH_DYNAMICS = Dict{String, Type{<:AbstractWinchModel}}()
+
+"""
+    register_winch_dynamics!(T)
+
+Let a structure document hold winch dynamics of type `T <: AbstractWinchModel`: written as
+the name of `T` and its fields, read back by `T`'s keyword constructor.
+"""
+function register_winch_dynamics!(T::Type{<:AbstractWinchModel})
+    WINCH_DYNAMICS[String(nameof(T))] = T
+    return T
+end
+
 """
     winch_dynamics(cell, friction_epsilon) -> AbstractWinchModel
 
 The motor dynamics of a winch whose `dynamics` cell is `cell`: a [`TorqueWinch`](@ref) of
-`friction_epsilon` where it is `nothing`, else the built-in [`AbstractWinchModel`](@ref)
-the table names under `model`, built from its other entries. Refuses a name that is no
-built-in model.
+`friction_epsilon` where it is `nothing`, else the registered
+([`register_winch_dynamics!`](@ref)) model the table names under `model`, built from its
+other entries.
 """
 winch_dynamics(::Nothing, friction_epsilon) = torque_winch(friction_epsilon)
 function winch_dynamics(cell::AbstractDict, friction_epsilon)
-    models = (TorqueWinch=TorqueWinch, CascadedLengthWinch=CascadedLengthWinch)
-    name = Symbol(cell["model"])
-    haskey(models, name) || throw(ArgumentError(
-        "no built-in winch dynamics named $name; a document can name " *
-        join(keys(models), " or ")))
-    return models[name](; (Symbol(key) => value for (key, value) in cell
-                           if key != "model")...)
+    name = string(cell["model"])
+    haskey(WINCH_DYNAMICS, name) || throw(ArgumentError(
+        "no registered winch dynamics named $name; register_winch_dynamics! has " *
+        join(sort!(collect(keys(WINCH_DYNAMICS))), ", ")))
+    return WINCH_DYNAMICS[name](; (Symbol(key) => value for (key, value) in cell
+                                   if key != "model")...)
 end
 
 """The `dynamics` cell of a winch row as a structure document writes it: the name of the
-type of `dynamics` under `model`, then its fields."""
-KiteGeometry.document_cell(dynamics::AbstractWinchModel) =
-    OrderedDict{String, Any}("model" => String(nameof(typeof(dynamics))),
-                             (String(field) => getfield(dynamics, field)
-                              for field in fieldnames(typeof(dynamics)))...)
+type of `dynamics` under `model`, then its fields. Refuses a type that is not registered
+([`register_winch_dynamics!`](@ref))."""
+function KiteGeometry.document_cell(dynamics::AbstractWinchModel)
+    T = typeof(dynamics)
+    get(WINCH_DYNAMICS, String(nameof(T)), nothing) === T || throw(ArgumentError(
+        "winch dynamics $T cannot be written, as no reader knows it; " *
+        "register_winch_dynamics!($T) lets a document hold it"))
+    return OrderedDict{String, Any}("model" => String(nameof(T)),
+                                    (String(field) => getfield(dynamics, field)
+                                     for field in fieldnames(T))...)
+end
+
+"""A new object of the type and field values of winch dynamics `dynamics`."""
+function Base.copy(dynamics::AbstractWinchModel)
+    T = typeof(dynamics)
+    return T((getfield(dynamics, field) for field in fieldnames(T))...)
+end

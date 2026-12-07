@@ -43,6 +43,8 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
             jac = wrap_jacobian(jacobian, prototype, arguments)),
         model.u0, (zero(step), step), model.params)
     sync_run_params!(model.param_sync, problem, sam)
+    sam.callables = callable_types((reader for group in model.param_sync.callable_groups
+                                    for reader in group.readers), sam)
     isnothing(jacobian) || check_jacobian_finite(jacobian, problem.u0, problem.p)
     sam.prob = ProbWithAttributes(; prob = problem,
         param_sync = model.param_sync, initial_sync = KernelInitialSync(model),
@@ -102,14 +104,14 @@ no registry reader syncs keeps the value the run had when the bin was built, as 
 the monolith.
 """
 function init_backend!(::KernelBackend, sam, solver;
-        adaptive = true, prn = true, remake_vsm = false,
-        reset_integrator = true, vsm_min_wind = 0.5, lin_vsm = true,
-        sparse = false, analytic_jacobian = true, remake = false, reload = false)
-    model_name = get_model_name(sam; sparse, analytic_jacobian)
+        adaptive = true, prn = true, reset_integrator = true, vsm_min_wind = 0.5,
+        lin_vsm = true, sparse = false, analytic_jacobian = true, remake = false,
+        reload = false)
+    key = model_key(sam; sparse, analytic_jacobian)
+    model_name = get_model_name(sam, key)
     model_path = joinpath(KiteUtils.get_data_path(), model_name)
     prn && @info "Model bin name: $model_name"
-    loaded = load_serialized_model!(sam, model_path; remake, reload, prn)
-    remake_vsm && remake_wing_aero!(sam)
+    loaded = load_serialized_model!(sam, model_path, key; remake, reload, prn)
     init_wind!(sam)
     if loaded && !isnothing(sam.prob)
         prn && @info "Reusing the assembled model, so no kernel is compiled here."
