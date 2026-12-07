@@ -68,6 +68,10 @@ SymbolicAWEModels.copy_unsteady
 SymbolicAWEModels.point_apparent_wind
 SymbolicAWEModels.point_segments
 SymbolicAWEModels.point_wings
+SymbolicAWEModels.damping_wings
+SymbolicAWEModels.rides_wing
+SymbolicAWEModels.loose_chain!
+SymbolicAWEModels.damp_tether_points!
 SymbolicAWEModels.segment_tethers
 SymbolicAWEModels.segment_pulleys
 SymbolicAWEModels.segment_rest_length
@@ -144,6 +148,8 @@ SymbolicAWEModels.point_apparent_winds
 SymbolicAWEModels.point_flap_angle
 SymbolicAWEModels.point_position_b
 SymbolicAWEModels.point_wing
+SymbolicAWEModels.damping_wing
+SymbolicAWEModels.damping_wing_body
 SymbolicAWEModels.point_wing_rotation
 SymbolicAWEModels.read_parameter
 SymbolicAWEModels.read_station_aero_moment
@@ -161,13 +167,13 @@ SymbolicAWEModels.station_vsm
 SymbolicAWEModels.station_vsm_value
 SymbolicAWEModels.station_y_airf
 SymbolicAWEModels.law_rigidity
-SymbolicAWEModels.structure_hash
 SymbolicAWEModels.tube_anchors_b
 SymbolicAWEModels.tube_column
 SymbolicAWEModels.tube_columns
 SymbolicAWEModels.tube_rest
 SymbolicAWEModels.tube_rest_value
 SymbolicAWEModels.tube_rigidity
+SymbolicAWEModels.check_tube_rigidities
 SymbolicAWEModels.update_run_state!
 SymbolicAWEModels.validate_run
 SymbolicAWEModels.vsm_point_to_struct

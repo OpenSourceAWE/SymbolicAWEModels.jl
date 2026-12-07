@@ -15,10 +15,9 @@ Jacobian is dense, as the monolith's is. `analytic_jacobian` hands it a
 [`KernelJacobian`](@ref) rather than leaving it to differentiate the right-hand side
 numerically, unless [`build_jacobian`](@ref) declines to plan one; the plan is
 evaluated once at the synchronised initial state and has to be finite there
-([`check_jacobian_finite`](@ref)). `FullSpecialize` because the right-hand side is
-one concrete type, so `SciMLBase`'s function wrappers would only add indirection and
-allocate; it goes on the `ODEFunction` as well as the problem, a bare `ODEFunction`
-being `AutoSpecialize`.
+([`check_jacobian_finite`](@ref)). The problem is `AutoSpecialize`, so the solver
+receives the right-hand side behind a function wrapper rather than as the model's own
+kernel type.
 """
 function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = true,
                      prn = true)
@@ -36,12 +35,14 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
         time = @elapsed jacobian = build_jacobian(rhs; prn)
         prn && println("\tPlanned the analytical Jacobian in $time seconds.")
     end
-    problem = ODEProblem{true, SciMLBase.FullSpecialize}(
-        ODEFunction{true, SciMLBase.FullSpecialize}(
+    problem = ODEProblem{true, SciMLBase.AutoSpecialize}(
+        ODEFunction{true, SciMLBase.AutoSpecialize}(
             rhs; mass_matrix = model.system.mass_matrix,
             jac_prototype = prototype, jac = jacobian),
         model.u0, (0.0, step), model.params)
     sync_run_params!(model.param_sync, problem, sam)
+    sam.callables = callable_types((reader for group in model.param_sync.callable_groups
+                                    for reader in group.readers), sam)
     isnothing(jacobian) || check_jacobian_finite(jacobian, problem.u0, problem.p)
     sam.prob = ProbWithAttributes(; prob = problem,
         param_sync = model.param_sync, initial_sync = KernelInitialSync(model),
@@ -86,14 +87,14 @@ no registry reader syncs keeps the value the run had when the bin was built, as 
 the monolith.
 """
 function init_backend!(::KernelBackend, sam, solver;
-        adaptive = true, prn = true, remake_vsm = false,
-        reset_integrator = true, vsm_min_wind = 0.5, lin_vsm = true,
-        sparse = false, analytic_jacobian = true, remake = false, reload = false)
-    model_name = get_model_name(sam; sparse, analytic_jacobian)
+        adaptive = true, prn = true, reset_integrator = true, vsm_min_wind = 0.5,
+        lin_vsm = true, sparse = false, analytic_jacobian = true, remake = false,
+        reload = false)
+    key = model_key(sam; sparse, analytic_jacobian)
+    model_name = get_model_name(sam, key)
     model_path = joinpath(KiteUtils.get_data_path(), model_name)
     prn && @info "Model bin name: $model_name"
-    loaded = load_serialized_model!(sam, model_path; remake, reload, prn)
-    remake_vsm && remake_wing_aero!(sam)
+    loaded = load_serialized_model!(sam, model_path, key; remake, reload, prn)
     init_wind!(sam)
     if loaded && !isnothing(sam.prob)
         prn && @info "Reusing the assembled model, so no kernel is compiled here."
