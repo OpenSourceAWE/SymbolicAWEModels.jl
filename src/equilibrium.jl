@@ -544,7 +544,7 @@ function limit_step(problem::EquilibriumProblem, step, move_limit, turn_limit)
 end
 
 """
-    find_equilibrium!(sam; flying=false, turn_rate=0.0, rtol=1e-4, max_rounds=50,
+    find_equilibrium!(sam; flying=false, turn_rate=0.0, rtol=1e-4, max_rounds=80,
                       max_iterations=100, move_limit=0.25, turn_limit=0.2) -> NamedTuple
 
 Move `sam` to its quasi-steady state with the elevation, azimuth and heading of its first
@@ -574,7 +574,7 @@ has to supply [N m], and the angle from the first wing's heading to its course [
 `NaN` at rest.
 """
 function find_equilibrium!(sam::SymbolicAWEModel; flying = false, turn_rate = 0.0,
-                           rtol = 1e-4, max_rounds = 50, max_iterations = 100,
+                           rtol = 1e-4, max_rounds = 80, max_iterations = 100,
                            move_limit = 0.25, turn_limit = 0.2)
     flying || iszero(turn_rate) || error("find_equilibrium!: a turn needs `flying`.")
     problem = EquilibriumProblem(sam; flying, turn_rate)
