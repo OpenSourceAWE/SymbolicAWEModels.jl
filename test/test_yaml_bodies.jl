@@ -6,7 +6,8 @@
 # and the point `body_idx`/`anchor_b` fields of load_authoring). A
 # clamped root body and a free tip body joined by one tube must load with
 # references resolved and sag under gravity to where the same beam settled when
-# it was written as a `timoshenko_joints` or `elastic_joints` row.
+# it was written as a `timoshenko_joints` or `elastic_joints` row, and a
+# `timoshenko_energy` or `elastic_energy` row to where its energy settles it.
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -76,7 +77,7 @@ tubes:
   headers: [name, bodies, diameter, pressure, law, model, EA, GA, GJ, EIy, EIz,
             shear_coeff, damping]
   data:
-    - [tube, [nodeA, nodeB], 0.1, 30000.0, breukels2011, timoshenko, 10000.0,
+    - [tube, [nodeA, nodeB], 0.1, 30000.0, breukels2011, MODEL, 10000.0,
        1500.0, 50.0, 100.0, 100.0, 0.8333, 0.05]
 """,
     "elastic" => """
@@ -85,17 +86,22 @@ tubes:
             stiffness_axial, stiffness_shear, stiffness_torsion, stiffness_bending,
             damping]
   data:
-    - [tube, [nodeA, nodeB], 0.1, 30000.0, breukels2011, elastic, [0.5, 0.0, 0.0],
+    - [tube, [nodeA, nodeB], 0.1, 30000.0, breukels2011, MODEL, [0.5, 0.0, 0.0],
        [-0.5, 0.0, 0.0], 10000.0, 1500.0, 50.0, 100.0, 0.05]
 """)
 
-# Where nodeB came to rest after 400 steps of 5 ms under v0.19.0, with the
-# same beam written as a `timoshenko_joints` or `elastic_joints` row.
+# Where nodeB comes to rest after 400 steps of 5 ms: under v0.19.0 with the same beam
+# written as a `timoshenko_joints` or `elastic_joints` row, and with the forces derived
+# from the tube's strain energy.
 SETTLED_TIP = Dict(
     "timoshenko" => (pos_w = [0.9992186305467761, 0.0, -0.04051691939002452],
                      Q_b_to_w = [0.999699629386848, 0.0, 0.0245081823846388, 0.0]),
     "elastic" => (pos_w = [0.9993996077904469, 0.0, -0.031035544080983943],
-                  Q_b_to_w = [0.999699758818729, 0.0, 0.024502902231676792, 0.0]))
+                  Q_b_to_w = [0.999699758818729, 0.0, 0.024502902231676792, 0.0]),
+    "timoshenko_energy" => (pos_w = [0.9992172485411126, 0.0, -0.04055183209065709],
+        Q_b_to_w = [0.9996991113252223, 0.0, 0.024529305240078462, 0.0]),
+    "elastic_energy" => (pos_w = [0.9993981624403822, 0.0, -0.03106499319209853],
+        Q_b_to_w = [0.9996990359263122, 0.0, 0.024532377952454495, 0.0]))
 
 function load_beam(model_name)
     pkg_root = dirname(@__DIR__)
@@ -105,7 +111,8 @@ function load_beam(model_name)
     write(joinpath(data_path, "system.yaml"),
         "system:\n  sim_settings: settings.yaml\n")
     struc_yaml = joinpath(data_path, "yaml_bodies_test.yaml")
-    write(struc_yaml, replace(STRUC_YAML, "TUBES" => TUBE_ROWS[model_name]))
+    tube_rows = replace(TUBE_ROWS[first(split(model_name, '_'))], "MODEL" => model_name)
+    write(struc_yaml, replace(STRUC_YAML, "TUBES" => tube_rows))
     set_data_path(data_path)
     set = Settings("system.yaml")
     sys, transforms = load_authoring(struc_yaml;
@@ -129,7 +136,7 @@ end
         @test tube.bodies[2] == KiteGeometry.row_index(sys.bodies, :nodeB)
         @test (tube.diameter, tube.pressure, sys.materials[tube.material].name) ==
               (0.1, 30000.0, :breukels2011)
-        @test tube.model isa TimoshenkoTubeModel
+        @test tube.model isa TimoshenkoTubeModel{ForceLaws}
         @test tube_value(:rest_length) ≈ 1.0     # taken from placed geometry
         @test tube_value(:EA) ≈ 10000.0
         anchor = sys.points[:tip_anchor]
@@ -165,8 +172,14 @@ end
                                         :no_such_law)
     end
 
-    for model_name in ("timoshenko", "elastic")
-        @testset "$model_name tube settles where its joint row did" begin
+    @testset "a $(kind)_energy row takes its forces from its energy" for
+            (kind, model) in (("timoshenko", TimoshenkoTubeModel),
+                              ("elastic", ElasticTubeModel))
+        @test load_beam(kind * "_energy")[2].tubes[:tube].model isa model{StrainEnergy}
+    end
+
+    for model_name in ("timoshenko", "elastic", "timoshenko_energy", "elastic_energy")
+        @testset "$model_name tube settles where it did" begin
             set, sys, transforms = model_name == "timoshenko" ?
                 (set, sys, transforms) : load_beam(model_name)
             sam = SymbolicAWEModel(set, sys; transforms)

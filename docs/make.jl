@@ -62,6 +62,7 @@ makedocs(;
         "Examples" => "examples.md",
         "VSM coupling" => "vsm_coupling.md",
         "Unsteady aerodynamics" => "unsteady_aero.md",
+        "Tube formulations" => "tube_formulations.md",
         "Coordinate frames" => "coordinate_frames.md",
         "Types" => "exported_types.md",
         "Functions" => "exported_functions.md",
@@ -70,6 +71,7 @@ makedocs(;
         "Private API" => "private_functions.md",
         "Private API — definition" => "private_definition.md",
         "Private API — kernel backend" => "private_kernel_backend.md",
+        "Private API — equilibrium solver" => "private_equilibrium.md",
     ],
 )
 
