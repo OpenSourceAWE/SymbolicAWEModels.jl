@@ -23,22 +23,24 @@ colors = Makie.wong_colors()
 
 panel = glasgow_static_panel()
 results = [name => glasgow_loop_errors(panel, unsteady) for (name, unsteady) in settings]
-figure = Figure(size=(1100, 560), fontsize=13)
+shown = results[[1, 4]]
+closed(values) = [values; values[1]]
+figure = Figure(size=(1100, 600), fontsize=13)
 for (index, (run, (alpha_mean, k))) in enumerate(GLASGOW_RUNS)
     row, column = fldmod1(index, 4)
+    rms = join((round(errors[index]; digits=2) for (_, (errors, _)) in shown), " / ")
     axis = Axis(figure[row, column]; title="$(alpha_mean)° ± 8°, k = $(round(k; digits=3))",
-                xlabel=row == 2 ? "α [°]" : "", ylabel=column == 1 ? "cl" : "")
-    measured = glasgow_run(run)
-    for (color, (name, (errors, loops))) in zip(colors, results)
-        name in ("static polar", "Wagner and separation") || continue
+                subtitle="rms $rms", xlabel=row == 2 ? "α [°]" : "",
+                ylabel=column == 1 ? "cl" : "")
+    for (color, (name, (_, loops))) in zip(colors, shown)
         loop = loops[index]
-        lines!(axis, rad2deg.([loop.alpha; loop.alpha[1]]), [loop.cl; loop.cl[1]]; color,
-               label="$name, rms $(round(errors[index]; digits=2))")
+        lines!(axis, rad2deg.(closed(loop.alpha)), closed(loop.cl); color, label=name)
     end
-    lines!(axis, rad2deg.([measured.alpha; measured.alpha[1]]), [measured.cl; measured.cl[1]];
-           color=:black, label="Glasgow")
-    axislegend(axis; position=:lt, labelsize=9, framevisible=false, rowgap=0, padding=2)
+    measured = glasgow_run(run)
+    lines!(axis, rad2deg.(closed(measured.alpha)), closed(measured.cl); color=:black,
+           label="Glasgow, measured")
 end
+Legend(figure[3, 1:4], figure.content[1]; orientation=:horizontal, framevisible=false)
 save(joinpath(assets, "section_loops_glasgow.png"), figure)
 
 unsteady = UnsteadyAero(; wagner=WING_LAG)
@@ -54,14 +56,14 @@ end
 jones_curve = [1 - sum(unsteady.wagner_gains[i] * im * k / (im * k + unsteady.wagner_rates[i])
                        for i in 1:2) for k in exp.(range(log(0.005), log(5); length=200))]
 theodorsen = [0.9090 - 0.1306im, 0.8319 - 0.1723im, 0.7276 - 0.1886im, 0.5979 - 0.1507im]
-figure = Figure(size=(560, 380), fontsize=13)
-axis = Axis(figure[1, 1]; xlabel="Re C(k)", ylabel="Im C(k)", aspect=DataAspect(),
+figure = Figure(size=(820, 340), fontsize=13)
+axis = Axis(figure[1, 1]; xlabel="Re C(k)", ylabel="Im C(k)",
             title="Circulatory lift lag at k = ωc/(2V)")
 lines!(axis, real.(jones_curve), imag.(jones_curve); color=colors[1], label="Jones")
 scatter!(axis, real.(theodorsen), imag.(theodorsen); color=:black, marker=:xcross,
          markersize=12, label="Theodorsen, k = 0.05, 0.1, 0.2, 0.5")
 scatter!(axis, real.(responses), imag.(responses); color=colors[2],
          label="section model, k = 0.02 … 0.8")
-axislegend(axis; position=:lb)
+Legend(figure[1, 2], axis; framevisible=false)
 save(joinpath(assets, "section_loops_wagner.png"), figure)
 nothing

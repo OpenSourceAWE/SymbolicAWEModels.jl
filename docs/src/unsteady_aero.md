@@ -381,6 +381,33 @@ at 41.5°, with a lag per panel, for `T` from 1 to 8 chords against the static w
 Each step solves the VSM with every panel held at its lag state and then advances the
 lag, which is what a `SECTION_LAG` unit of one panel does in a model.
 
+### Validation against pitch-oscillation experiments
+
+[`section_lag_model`](@ref) builds one two-dimensional section with a panel's polars and the lag equations of one lag unit, and [`section_lift_loop`](@ref) pitches it as `α = α₀ + α₁·sin(ωt)` and returns the lift loop of the last period. `test/test_section_loops.jl` runs it against two references and fails if any number below moves; `scripts/section_loop_figures.jl` draws the figures.
+
+**Wagner lag against Jones and Theodorsen.** Pitching a section with a linear polar by 1° and dividing the lift's first harmonic by `2π·α₁` gives the lag's frequency response. It equals Jones's two-term approximation `C(k) = 1 − Σ Aᵢ·ik/(ik + bᵢ)` to 10⁻⁴ at every `k` tested, so the states integrate the indicial function they are meant to. Jones's approximation itself lies within 0.015 of Theodorsen's `C(k)` at `k` = 0.05, 0.1, 0.2 and 0.5 (Theodorsen evaluated from his Bessel-function form). The lag models the circulatory lift only: the apparent-mass lift of Theodorsen's full solution is the [apparent mass](#Apparent-mass) section's, on the nodes.
+
+![Frequency response of the Wagner lag against Jones and Theodorsen](assets/section_loops_wagner.png)
+
+**Lift loops of a NACA 0012 through stall.** The University of Glasgow dynamic stall database (Green & Giuni 2017) holds phase-averaged surface pressures of a NACA 0012 at a Reynolds number of 1.5·10⁶ and Mach 0.12, pitching by 8° about 10° (just through stall) and about 15° (deep stall) at `k ≈ 0.01, 0.05, 0.10, 0.15`. The lift is integrated from the pressures (no skin friction). The section's polar is the database's static sweep on its upstroke, and `T = 4`.
+
+![Lift loops of the NACA 0012 against the Glasgow measurements](assets/section_loops_glasgow.png)
+
+Root mean square lift error over a cycle, static polar → separation lag alone → Wagner and separation lags:
+
+| run | k ≈ 0.01 | k ≈ 0.05 | k ≈ 0.10 | k ≈ 0.15 |
+|:--|:--|:--|:--|:--|
+| 10° ± 8° | 0.20 → 0.17 → 0.16 | 0.40 → 0.25 → 0.22 | 0.46 → 0.28 → 0.27 | 0.40 → 0.17 → 0.14 |
+| 15° ± 8° | 0.21 → 0.17 → 0.15 | 0.48 → 0.29 → 0.26 | 0.70 → 0.41 → 0.41 | 0.85 → 0.52 → 0.54 |
+
+The Wagner lag alone changes the static error by less than 0.04 except at 10° ± 8°, `k ≈ 0.15` (0.40 → 0.27). Where the model agrees and where it does not:
+
+- **Light stall at high frequency** (10° ± 8°, `k ≈ 0.15`): the measured section never stalls and the lagged model follows it, error 0.14.
+- **Quasi-steady** (`k ≈ 0.01`): the measured section stalls 1°–2° later than its static sweep and does not reattach until about 10° on the way down, a static hysteresis loop of 0.3–0.4 in lift. The model has no static hysteresis: the lag only delays the static polar by `T` chords, which at this frequency is less than a degree. Its downstroke lift is 0.3–0.4 too high.
+- **Dynamic stall** (`k` ≥ 0.05): the measured lift keeps rising past the static stall to 1.9–2.4 at 15° ± 8°, then collapses and stays low until well into the downstroke. This is the leading-edge vortex, which Øye's model does not represent: the lagged model overshoots only to 1.5, collapses less and reattaches too early. The lags halve the static error but leave 0.2–0.5, most of it in the vortex lift and the late reattachment.
+
+A Beddoes–Leishman model with a vortex module (Hansen, Gaunaa & Madsen 2004 omit it too) would be needed to follow the deep-stall loops. Whether a kite's canopy, with its thin membrane and leading-edge tube, sheds such a vortex is not known: no oscillating-pitch data of a kite section exists.
+
 ### What would pin τ
 
 `T = 4` is a wind-turbine aerofoil value; nothing has measured it for a canopy. What
@@ -408,6 +435,7 @@ the last solution. It was not reproduced here, since that needs the SK100 model.
 ## References
 
 - Faber, M. (2018). *A comparison of dynamic stall models and their effect on instabilities of wind turbine blades*. MSc thesis, TU Delft / DTU. <https://repository.tudelft.nl/file/File_a8ae1e52-2302-421f-87b5-26d64391846e>
+- Green, R. B. & Giuni, M. (2017). *Dynamic stall database*. University of Glasgow, CC BY 4.0. <https://doi.org/10.5525/gla.researchdata.464>
 - Hansen, M. H., Gaunaa, M. & Madsen, H. Aa. (2004). *A Beddoes-Leishman type dynamic stall model in state-space and indicial formulations*. Risø-R-1354(EN), Risø National Laboratory. <https://backend.orbit.dtu.dk/ws/portalfiles/portal/7711084/ris_r_1354.pdf>
 - Hansen, M. O. L., Sørensen, J. N., Voutsinas, S., Sørensen, N. & Madsen, H. Aa. (2006). State of the art in wind turbine aerodynamics and aeroelasticity. *Progress in Aerospace Sciences* 42(4), 285–330. <https://doi.org/10.1016/j.paerosci.2006.10.002> (cited through Faber 2018; not read)
 - Jones, R. T. (1940). *The unsteady lift of a wing of finite aspect ratio*. NACA Report 681. <https://ntrs.nasa.gov/api/citations/19930091758/downloads/19930091758.pdf>

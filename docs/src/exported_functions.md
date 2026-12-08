@@ -293,6 +293,8 @@ frame_quaternion_xy
 unsteady_aero
 apply_apparent_mass!
 panel_separation
+section_lag_model
+section_lift_loop
 ```
 
 ## Utility and helper functions

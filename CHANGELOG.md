@@ -16,6 +16,7 @@
 - `LagScope` (`NO_LAG`, `WING_LAG`, `SECTION_LAG`) sets whether a lag has one set of states for the wing or one per unrefined section.
 - `panel_separation(sam, wing_idx)` returns each panel's separation, 1 attached and 0 separated.
 - The Unsteady aerodynamics page shows the stall branches of the 2plate wing, lagged sweeps through stall, and how a gust and a steering input near stall depend on the separation time constant.
+- `section_lag_model` and `section_lift_loop` pitch a single section through the lags of an `UnsteadyAero`. The Unsteady aerodynamics page validates them against Jones's and Theodorsen's frequency response and the NACA 0012 pitch oscillations of the University of Glasgow dynamic stall database, and cites the source of every model and constant.
 
 ### Fixed
 
