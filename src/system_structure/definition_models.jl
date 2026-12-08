@@ -365,7 +365,7 @@ the default, and `elastic`.
 """
 function register_definition_models()
     register_model!(:points, "sam_point", PointModel,
-                    ("N*s/m", "N*s/m", "m^2", "-", "-", "-", "m", "kg", "-");
+                    ("1/s", "1/s", "m^2", "-", "-", "-", "m", "kg", "-");
                     default=true)
     register_model!(:segments, "spring", SegmentSpring, ("N*s", "s", "-", "-");
                     default=true)
