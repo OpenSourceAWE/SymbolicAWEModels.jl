@@ -3,31 +3,12 @@
 
 include("section_loop_data.jl")
 
-"""
-    THEODORSEN
-
-Theodorsen's function `C(k) = F + iG` at reduced frequencies `k = ωc/(2V)`, evaluated from
-the Bessel-function form in Theodorsen (1935), NACA Report 496, p. 8.
-"""
-const THEODORSEN = [0.05 => 0.9090 - 0.1306im, 0.1 => 0.8319 - 0.1723im,
-                    0.2 => 0.7276 - 0.1886im, 0.5 => 0.5979 - 0.1507im]
-
-"Jones's two-term approximation of Theodorsen's function at reduced frequency `k`."
-jones(unsteady, k) = 1 - sum(unsteady.wagner_gains[i] * im * k /
-                             (im * k + unsteady.wagner_rates[i]) for i in 1:2)
-
 @testset "Section lift loops" begin
     @testset "Wagner lag follows Jones's frequency response, near Theodorsen's" begin
         unsteady = UnsteadyAero(; wagner=WING_LAG)
-        slope = 2π
-        alphas = deg2rad.(-30:30)
-        model = section_lag_model(section_panel(alphas, slope .* alphas), unsteady)
-        phases = range(0, 2π; length=129)[1:128]
+        model = section_lag_model(linear_panel(), unsteady)
         for (k, theodorsen) in THEODORSEN
-            amplitude = deg2rad(1)
-            case = (; alpha_mean=0.0, amplitude, reduced_frequency=k)
-            loop = section_lift_loop(model, case; cycles=ceil(Int, 60k) + 6, phases)
-            response = first_harmonic(loop.cl ./ slope, phases, amplitude)
+            response = wagner_response(model, k)
             @test response ≈ jones(unsteady, k) atol = 1e-4
             @test abs(response - theodorsen) < 0.017
         end

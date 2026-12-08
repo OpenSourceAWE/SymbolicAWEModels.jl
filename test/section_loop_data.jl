@@ -110,3 +110,37 @@ phase, imaginary part a quarter period ahead.
 first_harmonic(signal, phases, amplitude) =
     complex(2 * sum(signal .* sin.(phases)), 2 * sum(signal .* cos.(phases))) /
     (length(signal) * amplitude)
+
+"""
+    THEODORSEN
+
+Theodorsen's function `C(k) = F + iG` at reduced frequencies `k = ωc/(2V)`, evaluated from
+the Bessel-function form in Theodorsen (1935), NACA Report 496, p. 8.
+"""
+const THEODORSEN = [0.05 => 0.9090 - 0.1306im, 0.1 => 0.8319 - 0.1723im,
+                    0.2 => 0.7276 - 0.1886im, 0.5 => 0.5979 - 0.1507im]
+
+"Jones's two-term approximation of Theodorsen's function at reduced frequency `k`."
+jones(unsteady, k) = 1 - sum(unsteady.wagner_gains[i] * im * k /
+                             (im * k + unsteady.wagner_rates[i]) for i in 1:2)
+
+"""
+    linear_panel()
+
+[`section_panel`](@ref) with the thin-aerofoil lift `2π·α` from -30° to 30°.
+"""
+linear_panel() = section_panel(deg2rad.(-30:30), 2π .* deg2rad.(-30:30))
+
+"""
+    wagner_response(model, k) -> ComplexF64
+
+The frequency response at reduced frequency `k` of the section `model` on
+[`linear_panel`](@ref): its lift's first harmonic under a 1° pitch, over the lift of that
+pitch.
+"""
+function wagner_response(model, k)
+    phases = range(0, 2π; length=129)[1:128]
+    case = (; alpha_mean=0.0, amplitude=deg2rad(1), reduced_frequency=k)
+    loop = section_lift_loop(model, case; cycles=ceil(Int, 60k) + 6, phases)
+    return first_harmonic(loop.cl ./ 2π, phases, deg2rad(1))
+end
