@@ -6,7 +6,7 @@
 
 - `run_value(sam, collection, id, name)` reads a value of a run, such as `run_value(sam, :points, :kite, :pos_w)`.
 - `set_run_value!` writes a run value: a `SysState` column, or a parameter of the run's integrator.
-- SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads.
+- SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads. A point's `body_frame_damping` and `world_frame_damping` columns are per unit mass, in `1/s`; a document giving them in `N*s/m` is refused.
 - A tube's `model` column picks `timoshenko` (the default) or `elastic`.
 - Several models can be built on one definition and one settings object: each holds rows, row models, winch dynamics and transforms of its own, and a winch with no `gear_ratio` or `drum_radius` takes its model's settings'.
 - `register_winch_dynamics!(T)` lets a structure document hold custom winch dynamics of type `T`; writing an unregistered one errors.
@@ -21,6 +21,7 @@
 ### Fixed
 
 - `init!` with `reset_integrator=false` starts a wing's Wagner lag from steady flow at the run's state; it kept the states the problem was built with.
+- BREAKING: `SysState.turn_rates` holds the wing's angular velocity in its body frame (KA when the wing's reference points give aft-right-up), as KiteUtils defines it, instead of in the view frame. The linear-simulation log writes the body-frame yaw rate `body_ω_b[3, 1]` to `turn_rates[3]`, where it threw a `BoundsError` before. The `plot_turn_rates` panel and the heading-rate panel's yaw rate are labelled `ω_b`. A wing's `turn_rate` stays in the view frame.
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before.
 - Runs that reposition, such as `sim_reposition!`, give different results.
@@ -36,7 +37,7 @@
 
 - BREAKING: `UnsteadyAero(; wagner)` takes a `LagScope` instead of a `Bool`: `wagner=true` is `wagner=WING_LAG`. `SECTION_LAG` gives each unrefined section its own Wagner lag.
 - On the `KernelBackend`, a wing with a lag is built as one whole-wing component, as on the monolith, and its lag states start from steady flow; they started at zero.
-
+- BREAKING: The `KernelBackend`'s `ODEProblem` is the same type for every model: its parameter is the plain numeric buffer, the right-hand side holds the polars and rigidity laws, and the right-hand side and Jacobian go into the problem behind function wrappers (`FunctionWrapperSpecialize`). A model the precompile workload has not built therefore reuses the solver code compiled for the workload, in `init!` and on the first step; the warm step is unchanged. Called directly, `prob.f` and `prob.f.jac` accept only the solver's argument types; `SciMLBase.unwrapped_f` gives the raw functions.
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
 - Requires KiteGeometry 0.7.2.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.

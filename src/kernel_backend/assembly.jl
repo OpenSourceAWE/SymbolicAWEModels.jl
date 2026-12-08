@@ -15,8 +15,6 @@ const WINCH_INPUTS = [PARTICLE_INPUTS; :tension_in]
 const SEGMENT_INPUTS = [:src_pos, :src_vel, :dst_pos, :dst_vel]
 const SEGMENT_OUTPUTS = [:src_force, :dst_force, :half_mass, :half_drag]
 const BODY_INPUTS = [:force_in, :moment_in]
-const WING_FRAME_INPUTS = [:wing_frame, :wing_com, :wing_velocity, :wing_spin]
-const PARENTED_BODY_INPUTS = [BODY_INPUTS; WING_FRAME_INPUTS]
 const BODY_OUTPUTS = [:pos, :vel, :frame, :com, :com_velocity, :omega_w]
 const RIDE_INPUTS = [:pose_pos, :pose_frame, :pose_com, :pose_com_velocity,
                      :pose_omega]
@@ -31,7 +29,6 @@ const HERMITE_WRENCH_INPUTS = [:height, :vel, :arm_a, :arm_b, :force_in,
                                :mass_in, :drag_in]
 const KINEMATIC_INPUTS = [:z1_pos, :z2_pos, :y1_pos, :y2_pos, :z1_vel, :z2_vel,
                           :y1_vel, :y2_vel, :origin_pos, :origin_vel]
-const WING_NODE_INPUTS = [PARTICLE_INPUTS; WING_FRAME_INPUTS]
 """A flap's two frames, nine scalars each rather than two vectors: a hinge axis
 leaves some entries unread, and `mtkcompile` will not take part of a declared
 array."""
@@ -66,7 +63,8 @@ How one point is realised: `kind` is `:particle`, `:anchor`, `:pulley`, `:winch`
 `:wing_node`, `:ride` or `:hermite`. A `:pulley` point carries the pulley it splits
 and one of that pulley's segments (whose material gives the rope mass); a `:winch`
 point carries its winch; a `:ride` point carries the body it is anchored to, and a
-`:wing_node` or `:pulley` point the body of the fitted wing it is damped against.
+`:wing_node` or `:pulley` point the body of the wing it is damped against
+([`damping_wings`](@ref)).
 `element_idx` is the Timoshenko tube a `:hermite` point rides, or the station of a
 `:twist_node`.
 """
@@ -111,7 +109,7 @@ function classify_points(sam)
         point_type(point) in (STATIC, DYNAMIC) || error(
             "KernelBackend: point $(point.name) has type $(point_type(point)); only " *
             "STATIC, DYNAMIC and BODY_STATIC are supported so far.")
-        body_idx = point_wing_body(sam, i)
+        body_idx = damping_wing_body(sam, i)
         kind = point_type(point) == STATIC ? :anchor :
             body_idx == 0 ? :particle : :wing_node
         roles[i] = PointRole(kind, 0, 0, 0, body_idx, 0)
@@ -122,7 +120,7 @@ function classify_points(sam)
             "only DYNAMIC pulleys exist.")
         point = pulley_point_index(sys, i)
         roles[point] = PointRole(:pulley, i, pulley.segments[1], 0,
-                                 point_wing_body(sam, point), 0)
+                                 damping_wing_body(sam, point), 0)
     end
     for (i, winch) in enumerate(sys.winches)
         point_type(sys.points[winch.winch_point]) == STATIC || error(
@@ -163,24 +161,17 @@ function station_of(sam, i)
 end
 
 """
-    point_wing_body(sam, i) -> Int
+    point_damping_sources(sam, i, role)
 
-The body of the wing point `i` of `sam` flies with, or `0` where it has none.
+The roles of the components point `i` of `sam`, realised as `role`, damps against
+([`damping_sources`](@ref)): its wing's body and that body's tether base, where it is a
+wing node or pulley point on a wing and sets `body_frame_damping`; none otherwise.
 """
-function point_wing_body(sam, i)
-    wing_idx = point_wing(sam, i)
-    return isnothing(wing_idx) ? 0 : wing_body(sam, wing_idx)
+function point_damping_sources(sam, i, role)
+    damped = role.kind in (:wing_node, :pulley) && role.body_idx != 0 &&
+        sam.definition.points[i].body_frame_damping !== nothing
+    return damped ? damping_sources(sam, role.body_idx, role.body_idx) : (;)
 end
-
-"""
-    reads_wing_frame(sys, i, role) -> Bool
-
-Whether point `i` of definition `sys`, realised as `role`, reads its wing's frame:
-every wing node does, and a pulley point on a wing when it damps in it.
-"""
-reads_wing_frame(sys, i, role) = role.kind === :wing_node ||
-    (role.kind === :pulley && role.body_idx != 0 &&
-     sys.points[i].body_frame_damping !== nothing)
 
 """
     pulley_point_index(sys, i) -> Int
@@ -252,33 +243,49 @@ function classify_segments(sam)
 end
 
 """
-    KernelEntry(index, registry, source)
+    KernelEntry(index, registry, source, source_reads)
 
 A compiled component type: its position in the runtime's kernel table, the
-`ParamRegistry` its build filled, and the component index it was built from — the
-index every instance's parameter paths are remapped away from.
+`ParamRegistry` its build filled, the component index it was built from — the
+index every instance's parameter paths are remapped away from — and the
+[`SourceRead`](@ref)s its build made from other components.
 """
 struct KernelEntry
     index::Int
     registry::ParamRegistry
     source::Int
+    source_reads::Vector{SourceRead}
 end
 
+"""The output variables of each kind of component another one can read by role."""
+const SOURCE_OUTPUTS = (; bodies = body_variables, points = point_variables)
+
 """
-    kernel!(builder, table, sam, key, source, make, inputs, outputs) -> KernelEntry
+    kernel!(builder, table, sam, key, source, make, inputs, outputs; sources = nothing)
+        -> KernelEntry
 
 Return the kernel registered under `key`, compiling it on first use.
 `make(params)` builds the component `System` from a fresh parameter view, so every
 field the component reads is recorded against `source` and can be remapped to each
-instance.
+instance. Given `sources`, the roles of the components it reads from, each
+`container => index` ([`wire_links!`](@ref)), it is `make(params, inputs)` with an
+[`InputView`](@ref) on them, and every output it reads becomes one of its inputs.
 """
-function kernel!(builder, table, sam, key, source, make, inputs, outputs)
+function kernel!(builder, table, sam, key, source, make, inputs, outputs;
+                 sources = nothing)
     entry = get(table, key, nothing)
     entry === nothing || return entry
     registry = ParamRegistry()
-    seconds = @elapsed kernel = compile_kernel(make(ParamView(registry, sam)), inputs,
-                                               outputs; name = key)
-    fresh = KernelEntry(add_kernel!(builder, kernel, seconds), registry, source)
+    reads = InputRegistry(map(origin -> SOURCE_OUTPUTS[first(origin)](),
+                              something(sources, (;))))
+    seconds = @elapsed begin
+        params = ParamView(registry, sam)
+        system = isnothing(sources) ? make(params) : make(params, InputView(reads))
+        kernel = compile_kernel(system, [inputs; [read.input for read in reads.reads]],
+                                outputs; name = key)
+    end
+    fresh = KernelEntry(add_kernel!(builder, kernel, seconds), registry, source,
+                        reads.reads)
     builder.verbose && @printf("\t  compiled %-28s %7.2f s\n", key, seconds)
     table[key] = fresh
     return fresh
@@ -302,21 +309,22 @@ end
 """
     KernelModel
 
-An assembled model: the runtime `system`, its initial state and parameters, the
-parameter sync, and the instance index of every point, segment and body, which is
-all the state getter and the control setter need to find their values. A
-`BODY_STATIC` point has two: `point_instances` holds its kinematics and
-`wrench_instances` the load it feeds back (`0` for every other point).
+An assembled model: the runtime `system`, its initial state, its numeric parameters
+and its [`callable_store`](@ref), the parameter sync, and the instance index of every
+point, segment and body, which is all the state getter and the control setter need
+to find their values. A `BODY_STATIC` point has two: `point_instances` holds its
+kinematics and `wrench_instances` the load it feeds back (`0` for every other point).
 `aero_instances` holds each wing's aero instance and `twist_instances` each twist
 surface's, `0` where there is none. `aero_force_outputs` holds each point's
 [`AeroPointForce`](@ref) and `inflow_instances` its [`AeroInflowPoint`](@ref), whose
 `va_b` output is the apparent wind the aero is solved on; `0` for a point with
 neither.
 """
-struct KernelModel{S, P}
+struct KernelModel{S, C <: Tuple}
     system::S
     u0::Vector{SimFloat}
-    params::P
+    params::Vector{SimFloat}
+    callables::C
     param_sync::KernelParamSync
     point_instances::Vector{Int}
     wrench_instances::Vector{Int}
@@ -345,13 +353,15 @@ function assemble(sam; verbose = false)
     builder = SystemBuilder(; verbose)
     table = Dict{Symbol, KernelEntry}()
     bindings = Tuple{Int, KernelEntry, Dict{Symbol, Int}}[]
+    links = Tuple{Int, KernelEntry, NamedTuple}[]
 
-    body_instances = [add_body!(builder, table, bindings, sam, body_idx)
+    body_instances = [add_body!(builder, table, bindings, links, sam, body_idx)
                       for body_idx in eachindex(sys.bodies)]
     twist_instances = add_stations!(builder, table, bindings, sam)
     wrench_instances = zeros(Int, length(sys.points))
-    point_instances = [add_point!(builder, table, bindings, sam, i, point_roles[i],
-                                  body_instances, wrench_instances, twist_instances)
+    point_instances = [add_point!(builder, table, bindings, links, sam, i,
+                                  point_roles[i], body_instances, wrench_instances,
+                                  twist_instances)
                        for i in eachindex(sys.points)]
     segment_instances = [add_segment!(builder, table, bindings, sam, k,
                                       segment_roles[k])
@@ -365,21 +375,7 @@ function assemble(sam; verbose = false)
         wire_kinematic_body!(builder, sam, body_idx, body_instances[body_idx],
                              point_instances)
     end
-    for (i, role) in enumerate(point_roles)
-        reads_wing_frame(sys, i, role) || continue
-        wire_wing_frame!(builder, body_instances[role.body_idx], point_instances[i])
-        sys.points[i].body_frame_damping === nothing && continue
-        wire_damping_base!(builder, sam, role.body_idx, point_instances,
-                           point_instances[i])
-    end
-    for body_idx in eachindex(sys.bodies)
-        body_type(sam, body_idx) == DYNAMIC || continue
-        parent = parent_body(sam, body_idx)
-        parent == 0 ||
-            wire_wing_frame!(builder, body_instances[parent], body_instances[body_idx])
-        wire_damping_base!(builder, sam, body_idx, point_instances,
-                           body_instances[body_idx])
-    end
+    wire_links!(builder, links, (; bodies = body_instances, points = point_instances))
     for tube_idx in eachindex(sys.tubes)
         add_tube!(builder, table, bindings, sam, tube_idx, body_instances)
     end
@@ -394,13 +390,13 @@ function assemble(sam; verbose = false)
                       for wing_idx in eachindex(sys.wings)]
 
     system = build_system(builder)
-    params, sync = bind_params(system, sam, bindings, segment_roles,
-                               segment_instances)
+    params, callables, sync = bind_params(system, sam, bindings, segment_roles,
+                                          segment_instances)
     apply_constants!(params, system, segment_roles, segment_instances)
     u0 = zeros(SimFloat, system.n_states)
     initial_state!(u0, system, sam, point_roles, point_instances,
                    body_instances, twist_instances)
-    return KernelModel(system, u0, params, sync, point_instances,
+    return KernelModel(system, u0, params, callables, sync, point_instances,
                           wrench_instances, segment_instances, body_instances,
                           point_roles, segment_roles, aero_instances,
                           twist_instances, inflow_instances, aero_force_outputs)
@@ -764,59 +760,66 @@ function add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, t
 end
 
 """
-    wire_wing_frame!(builder, wing_instance, instance)
+    wire_links!(builder, links, instances)
 
-Wire a wing's frame, COM, COM velocity and spin into the `wing_frame`, `wing_com`,
-`wing_velocity` and `wing_spin` inputs of an instance that damps against the wing's
-[`small_earth_frame`](@ref).
+Wire every [`SourceRead`](@ref) of each `(instance, entry, sources)` in `links` from
+the output of the instance `instances[container][index]` that `sources` names its role
+by. Index `0` is the world origin, which is left unwired and so reads zero.
 """
-function wire_wing_frame!(builder, wing_instance, instance)
-    connect!(builder, wing_instance, :frame, instance, :wing_frame)
-    connect!(builder, wing_instance, :com, instance, :wing_com)
-    connect!(builder, wing_instance, :com_velocity, instance, :wing_velocity)
-    connect!(builder, wing_instance, :omega_w, instance, :wing_spin)
+function wire_links!(builder, links, instances)
+    for (instance, entry, sources) in links, read in entry.source_reads
+        container, index = sources[read.role]
+        index == 0 && continue
+        connect!(builder, instances[container][index], read.output, instance, read.input)
+    end
     return nothing
 end
 
 """
-    wire_damping_base!(builder, sam, body_idx, point_instances, instance)
+    damping_sources(sam, wing, body_idx)
 
-Wire the tether base point of body `body_idx`'s [`damping_base`](@ref) into the
-`base_pos` input of `instance`; the world origin and no base leave it unwired.
+The roles of the components a body or wing point damps against: the `wing` body, unless
+`0`, and the tether base point of body `body_idx` ([`damping_base`](@ref)) as `base`,
+where a transform moves it.
 """
-function wire_damping_base!(builder, sam, body_idx, point_instances, instance)
+function damping_sources(sam, wing, body_idx)
     base = damping_base(sam, body_idx)
-    isnothing(base) || base == 0 ||
-        connect!(builder, point_instances[base], :pos, instance, :base_pos)
-    return nothing
+    return (; (wing == 0 ? (;) : (; wing = :bodies => wing))...,
+            (isnothing(base) ? (;) : (; base = :points => base))...)
 end
 
 """
-    add_body!(builder, table, bindings, sam, body_idx) -> Int
+    add_body!(builder, table, bindings, links, sam, body_idx) -> Int
 
 Add the instance for body `body_idx`. Each of the three kinds is its own compiled
 type, because which one a body is, is topology: a `DYNAMIC` body integrates, a
 `STATIC` one is clamped, and a `KINEMATIC` one is fitted from reference points.
 """
-function add_body!(builder, table, bindings, sam, body_idx)
+function add_body!(builder, table, bindings, links, sam, body_idx)
     kind = body_type(sam, body_idx)
     kind == KINEMATIC && return add_kinematic_body!(builder, table, bindings, sam,
                                                     body_idx)
     kind in (DYNAMIC, STATIC) || error(
         "KernelBackend: body $(sam.definition.bodies[body_idx].name) has type $kind; " *
         "only DYNAMIC, STATIC and KINEMATIC are supported so far.")
-    parented = kind != STATIC && parent_body(sam, body_idx) != 0
-    based = !isnothing(damping_base(sam, body_idx))
-    key = kind == STATIC ? :static_body :
-        Symbol(parented ? :parented_rigid_body : :rigid_body, based ? "" : :_unbased)
-    make = kind == STATIC ?
-        (params -> StaticBody(sam, params, body_idx; name = key)) :
-        (params -> RigidBody(sam, params, body_idx; name = key, parented, based))
-    inputs = [parented ? PARENTED_BODY_INPUTS : BODY_INPUTS;
-              kind != STATIC && based ? [:base_pos] : Symbol[]]
-    entry = kernel!(builder, table, sam, key, body_idx, make, inputs, BODY_OUTPUTS)
+    if kind == STATIC
+        entry = kernel!(builder, table, sam, :static_body, body_idx,
+                        params -> StaticBody(sam, params, body_idx; name = :static_body),
+                        BODY_INPUTS, BODY_OUTPUTS)
+        instance = add_instance!(builder, entry.index)
+        push!(bindings, (instance, entry, Dict(:bodies => body_idx)))
+        return instance
+    end
+    sources = damping_sources(sam, parent_body(sam, body_idx), body_idx)
+    key = Symbol(haskey(sources, :wing) ? :parented_rigid_body : :rigid_body,
+                 haskey(sources, :base) ? "" : :_unbased)
+    entry = kernel!(builder, table, sam, key, body_idx,
+                    (params, inputs) -> RigidBody(sam, params, inputs, body_idx;
+                                                  name = key),
+                    BODY_INPUTS, BODY_OUTPUTS; sources)
     instance = add_instance!(builder, entry.index)
     push!(bindings, (instance, entry, Dict(:bodies => body_idx)))
+    push!(links, (instance, entry, sources))
     return instance
 end
 
@@ -864,14 +867,16 @@ function wire_kinematic_body!(builder, sam, body_idx, body_instance, point_insta
 end
 
 """
-    add_point!(builder, table, bindings, sam, i, role, bodies, wrenches, twists) -> Int
+    add_point!(builder, table, bindings, links, sam, i, role, bodies, wrenches, twists)
+        -> Int
 
 Add the instance for point `i` and record which container indices its parameters
 must be remapped to. A `:ride` point becomes two instances — the kinematics, whose
 index is returned so segments wire to it, and the wrench, recorded in `wrenches` and
 wired to its body here.
 """
-function add_point!(builder, table, bindings, sam, i, role, bodies, wrenches, twists)
+function add_point!(builder, table, bindings, links, sam, i, role, bodies, wrenches,
+                    twists)
     sys = sam.definition
     index_map = Dict(:points => i)
     role.kind === :ride && return add_ride_point!(builder, table, bindings, sam, i,
@@ -882,15 +887,14 @@ function add_point!(builder, table, bindings, sam, i, role, bodies, wrenches, tw
     role.kind === :hermite && return add_hermite_ride_point!(builder, table, bindings,
                                                              sam, i, role, bodies,
                                                              wrenches)
-    with_damping = sys.points[i].body_frame_damping !== nothing
+    sources = point_damping_sources(sam, i, role)
     entry = if role.kind === :wing_node
-        based = with_damping && !isnothing(damping_base(sam, role.body_idx))
-        key = !with_damping ? :wing_node_undamped :
-            based ? :wing_node : :wing_node_unbased
+        key = !haskey(sources, :wing) ? :wing_node_undamped :
+            haskey(sources, :base) ? :wing_node : :wing_node_unbased
         index_map[:bodies] = role.body_idx
         kernel!(builder, table, sam, key, i,
-                params -> WingNodePoint(sam, params, i; name = key, with_damping, based),
-                [WING_NODE_INPUTS; based ? [:base_pos] : Symbol[]], PARTICLE_OUTPUTS)
+                (params, inputs) -> WingNodePoint(sam, params, inputs, i; name = key),
+                PARTICLE_INPUTS, PARTICLE_OUTPUTS; sources)
     elseif role.kind === :particle
         kernel!(builder, table, sam, :particle, i,
                 params -> Particle(sam, params, i; name = :particle),
@@ -902,17 +906,13 @@ function add_point!(builder, table, bindings, sam, i, role, bodies, wrenches, tw
     elseif role.kind === :pulley
         index_map[:pulleys] = role.pulley_idx
         index_map[:segments] = role.segment_idx
-        damped = reads_wing_frame(sys, i, role)
-        based = damped && !isnothing(damping_base(sam, role.body_idx))
-        key = !damped ? :pulley_point : based ? :pulley_point_wing :
-            :pulley_point_wing_unbased
-        inputs = [PULLEY_POINT_INPUTS; damped ? WING_FRAME_INPUTS : Symbol[];
-                  based ? [:base_pos] : Symbol[]]
+        key = !haskey(sources, :wing) ? :pulley_point :
+            haskey(sources, :base) ? :pulley_point_wing : :pulley_point_wing_unbased
         kernel!(builder, table, sam, key, i,
-                params -> PulleyParticle(sam, params, i, role.pulley_idx,
-                                         role.segment_idx; name = key,
-                                         with_damping = damped, based),
-                inputs, PULLEY_POINT_OUTPUTS)
+                (params, inputs) -> PulleyParticle(sam, params, inputs, i,
+                                                   role.pulley_idx, role.segment_idx;
+                                                   name = key),
+                PULLEY_POINT_INPUTS, PULLEY_POINT_OUTPUTS; sources)
     elseif role.kind === :winch
         tethers = sys.winches[role.winch_idx].tethers
         index_map[:winches] = role.winch_idx
@@ -929,6 +929,7 @@ function add_point!(builder, table, bindings, sam, i, role, bodies, wrenches, tw
     end
     instance = add_instance!(builder, entry.index)
     push!(bindings, (instance, entry, index_map))
+    push!(links, (instance, entry, sources))
     return instance
 end
 
@@ -1277,7 +1278,8 @@ end
 
 Fill the parameter buffer with every kernel's build-time defaults, then record the
 live reader for each parameter that reads a value of the run `sam`, remapped to its
-own instance. Returns `(KernelParams, KernelParamSync)`.
+own instance. Returns the numeric buffer, the [`callable_store`](@ref) and the
+[`KernelParamSync`](@ref) writing both.
 """
 function bind_params(system, sam, bindings, segment_roles, segment_instances)
     numeric = zeros(SimFloat, system.n_params)
@@ -1308,7 +1310,7 @@ function bind_params(system, sam, bindings, segment_roles, segment_instances)
     of(class) = group_readers(slots[classes .=== class], readers[classes .=== class])
     sync = KernelParamSync(of(:live), of(:aero), of(:run),
                            group_callables(callable_targets, callable_readers))
-    return KernelParams(numeric, callables), sync
+    return numeric, callables, sync
 end
 
 """
@@ -1391,10 +1393,10 @@ function apply_constants!(params, system, segment_roles, segment_instances)
         instance = segment_instances[idx]
         if role.kind === :pulley
             slot = only(buffer_slots(system, instance, :params, :pulley_side))
-            params.numeric[slot] = role.pulley_side
+            params[slot] = role.pulley_side
         elseif role.kind === :tether
             slot = only(buffer_slots(system, instance, :params, :segment_count))
-            params.numeric[slot] = role.segment_count
+            params[slot] = role.segment_count
         end
     end
     return nothing

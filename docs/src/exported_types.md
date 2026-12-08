@@ -77,12 +77,16 @@ system_definition(::AbstractString, ::Any)
 PointModel
 StationModel
 SegmentSpring
+TetherModel
 PulleyModel
 WinchModel
 VSMEngine
 create_plate_interpolations
 TimoshenkoTubeModel
 ElasticTubeModel
+TubeFormulation
+ForceLaws
+StrainEnergy
 ```
 
 ## Inflated-tube rigidity
