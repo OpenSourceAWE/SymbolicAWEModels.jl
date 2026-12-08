@@ -116,6 +116,7 @@ components must respect the connector contract enforced by
 winch_component
 is_builtin_winch
 validate_winch_component
+register_winch_dynamics!
 ```
 
 ## Run values
@@ -262,8 +263,13 @@ same panels for comparison.
 
 ## Inflated-tube rigidity laws
 
-Rigidities for the Timoshenko tubes ([`TimoshenkoTubeModel`](@ref)) of a beam wing whose leading edge
-and struts are pressurised fabric tubes. [`tube_bending_law`](@ref) and
+Rigidities for the Timoshenko tubes ([`TimoshenkoTubeModel`](@ref)) of a beam wing whose
+leading edge and struts are pressurised fabric tubes. Each law is defined by its strain
+energy ([`TubeRigidityLaw`](@ref)): a tube of the [`ForceLaws`](@ref) formulation
+applies its moment, the energy's derivative, and one of the [`StrainEnergy`](@ref)
+formulation applies minus the gradient of its element's energy
+([Tube formulations](tube_formulations.md)). [`tube_bending_law`](@ref),
+[`tube_saturating_bending_law`](@ref) and
 [`tube_torsion_law`](@ref) come from the empirical Breukels correlations;
 [`comer_levy_bending_law`](@ref) is the analytical alternative that stays valid
 past collapse but needs the fabric membrane stiffness `E·t`, which
@@ -273,6 +279,7 @@ past collapse but needs the fabric membrane stiffness `E·t`, which
 tube_linear_rigidities
 tube_law_rigidities
 tube_bending_law
+tube_saturating_bending_law
 tube_torsion_law
 tube_mass
 breukels_tip_force

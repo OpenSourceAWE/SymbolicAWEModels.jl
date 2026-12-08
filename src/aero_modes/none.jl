@@ -17,7 +17,6 @@ has_aero(::AbstractAeroModel) = true
 has_aero(::AeroNone) = false
 
 is_builtin_aero(::AeroNone) = true
-aero_mode_tag(::Type{AeroNone}) = "none"
 
 """
     aero_component(::AeroNone, ::ParticleDynamics, sam, wing_idx; name)

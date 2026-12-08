@@ -4,30 +4,33 @@
 # Point dynamics equation generation
 
 """
-    flight_frame(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
-                 body_ω_b)
+    flight_sources(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
+                   body_ω_b) -> (wing, base)
 
-The [`small_earth_frame`](@ref) body `body_idx` of the run `sam` damps against: that of
-the wing it flies with ([`damping_base`](@ref)), on the monolith's point positions `pos`
-and body state.
+The outputs of the wing body `body_idx` of the run `sam` flies with and of its tether's
+base point ([`damping_base`](@ref)), from the monolith's point positions `pos` and body
+state, as the [`flight_frame`](@ref) it damps against reads them.
 """
-function flight_frame(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
-                      body_ω_b)
+function flight_sources(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
+                        body_ω_b)
     parent = parent_body(sam, body_idx)
     wing = parent == 0 ? body_idx : parent
-    base_w = damping_base_position(damping_base(sam, body_idx), point -> pos[:, point])
     R_b_to_w = collect(body_R_b_to_w[:, :, wing])
-    return small_earth_frame(base_w, body_com_w[:, wing], body_com_vel[:, wing],
-                             R_b_to_w[:, 2], R_b_to_w * collect(body_ω_b[:, wing]))
+    base_w = damping_base_position(damping_base(sam, body_idx), point -> pos[:, point])
+    return ((; frame = vec(R_b_to_w), com = body_com_w[:, wing],
+             com_velocity = body_com_vel[:, wing],
+             omega_w = R_b_to_w * collect(body_ω_b[:, wing])),
+            isnothing(base_w) ? nothing : (; pos = base_w))
 end
 
 """
     point_damping_accel(i, params, R_b_to_w, body_idx, frame, pos_w, vel_w)
 
 Per-mass damping acceleration for DYNAMIC point `i` at `pos_w`: a world-frame term
-against its world velocity `vel_w`, plus, for a point on the wing of body `body_idx`
-(`0` for none), the [`body_frame_damp_accel`](@ref) on that body's axes against the
-wing's [`small_earth_frame`](@ref) `frame`.
+against its world velocity `vel_w`, plus, for a point damped in the frame of the wing of
+body `body_idx` (`0` for none, [`damping_wings`](@ref)), the
+[`body_frame_damp_accel`](@ref) on that body's axes against the wing's
+[`small_earth_frame`](@ref) `frame`.
 """
 function point_damping_accel(i, params, R_b_to_w, body_idx, frame, pos_w, vel_w)
     accel = collect(params.points[i].world_frame_damping .* vel_w)
@@ -286,9 +289,10 @@ function point_eqs!(s, eqs, defaults, params, initial;
             # Free particle: integrated position/velocity (DYNAMIC point or an
             # unanchored surface node).
             pars = point_particle_params(params, i)
-            frame = body_idx == 0 ? nothing : flight_frame(s, body_idx, pos;
-                body_com_w, body_com_vel, body_R_b_to_w, body_ω_b)
-            damp_accel = point_damping_accel(i, params, R_b_to_w, body_idx, frame,
+            damp_body = damping_wing_body(s, i)
+            frame = damp_body == 0 ? nothing : flight_frame(flight_sources(s, damp_body,
+                pos; body_com_w, body_com_vel, body_R_b_to_w, body_ω_b)...)
+            damp_accel = point_damping_accel(i, params, R_b_to_w, damp_body, frame,
                 pos[:, i], vel[:, i])
             velocity, acceleration = confined_derivatives(
                 pos[:, i], vel[:, i], collect(acc[:, i]),

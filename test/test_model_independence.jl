@@ -95,6 +95,28 @@ using KiteUtils
         @test drum(sam_c) == (other_set.gear_ratio, other_set.drum_radius)
     end
 
+    @testset "a winch's dynamics are each model's own" begin
+        epsilon(sys) = sys.winches[:winch].model.dynamics.friction_epsilon
+        design_epsilon = epsilon(sys)
+        sam_a.definition.winches[:winch].model.dynamics.friction_epsilon = 1.5
+        @test epsilon(sam_a.definition) == 1.5
+        @test epsilon(sam_b.definition) == design_epsilon
+        @test epsilon(sys) == design_epsilon
+    end
+
+    @testset "replaying a log into one model leaves the shared ground wind alone" begin
+        wind_set = Settings("system.yaml")
+        wind_set.use_wind_vec = true
+        wind_set.wind_vec = [3.0, 1.0, 0.0]
+        replayed = SymbolicAWEModel(wind_set, sys; transforms)
+        bystander = SymbolicAWEModel(wind_set, sys; transforms)
+        logged = SysState(replayed; precision=Float64)
+        logged.v_wind_gnd .= [12.0, -4.0, 0.0]
+        update_from_sysstate!(replayed, logged)
+        @test wind_set.wind_vec == [3.0, 1.0, 0.0]
+        @test SysState(bystander; precision=Float64).v_wind_gnd == [3.0, 1.0, 0.0]
+    end
+
     @testset "a wing's mass follows each model's settings" begin
         wing_points = [Point(; name=:left, pos_ENU=[0.0, 1.0, 10.0], body=:wing),
                        Point(; name=:right, pos_ENU=[0.0, -1.0, 10.0], body=:wing)]
