@@ -1149,6 +1149,10 @@ model's, else those of a [`TimoshenkoTubeModel`](@ref) with every column unset.
 tube_columns(tube) =
     tube.model isa KiteGeometry.NoModel ? TimoshenkoTubeModel() : tube.model
 
+"""The [`TubeFormulation`](@ref) of tube `tube_idx` of `sam`."""
+tube_formulation(sam, tube_idx) =
+    tube_formulation(tube_columns(sam.definition.tubes[tube_idx]))
+
 """
     tube_column(sam, tube_idx, column, fallback)
 
@@ -1242,8 +1246,7 @@ function tube_rest(::ElasticTubeModel, R_a, R_b, anchor_a_w, anchor_b_w)
 end
 
 function tube_rest(::TimoshenkoTubeModel, R_a, R_b, x_a, x_b)
-    e1, e2, e3, len = timoshenko_element_frame(x_a, x_b, R_a)
-    element_frame = [e1 e2 e3]
+    element_frame, len = element_frame_matrix(x_a, x_b, R_a)
     return (; rest_length = len, R_a_rel0 = Matrix{SimFloat}(element_frame' * R_a),
             R_b_rel0 = Matrix{SimFloat}(element_frame' * R_b))
 end

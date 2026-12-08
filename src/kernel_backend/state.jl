@@ -365,7 +365,7 @@ function (getter::KernelStateGetter)(integrator, sam)
         copy_to_run!(sam, Val(:winches), winch, Val(:acc), observable, readout.acc)
         copy_to_run!(sam, Val(:winches), winch, Val(:friction), observable,
                      readout.friction)
-        copy_to_run!(sam, Val(:winches), winch, Val(:set_value), integrator.p.numeric,
+        copy_to_run!(sam, Val(:winches), winch, Val(:set_value), integrator.p,
                      readout.set_value)
         for (tether, slot) in readout.tether_lengths
             copy_to_run!(sam, Val(:tethers), tether, Val(:len), u, slot)
@@ -428,7 +428,7 @@ end
 
 function (setter::KernelControlSetter)(target, values)
     for (winch, slot) in setter.slots
-        target.p.numeric[slot] = values[winch]
+        target.p[slot] = values[winch]
     end
     return nothing
 end
