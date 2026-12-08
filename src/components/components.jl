@@ -1029,19 +1029,17 @@ function pulley_rope_mass(params, pulley_idx, segment_idx)
 end
 
 """
-    PulleyParticle(s, params, idx, pulley_idx, segment_idx; name, with_damping=false,
-                   based=true)
+    PulleyParticle(s, params, inputs, idx, pulley_idx, segment_idx; name)
 
 A [`Particle`](@ref) that also owns a pulley's rope split: `D(pulley_len) =
 pulley_vel` and `D(pulley_vel) = tension_in / rope_mass − damping · pulley_vel`,
 with `tension_in` the imbalance `spring[seg1] − spring[seg2]` its two segments
 deliver and `line_in` their mean, which the friction scales with. `pulley_len_out`
-exposes the split so those segments read it as their rest length. `with_damping`
-damps it against its wing's frame through [`wing_frame_damping`](@ref), as
+exposes the split so those segments read it as their rest length. It damps against
+the frame of the wing its `inputs` name through [`wing_frame_damping`](@ref), as
 [`WingNodePoint`](@ref) does.
 """
-function PulleyParticle(s, params, idx, pulley_idx, segment_idx; name,
-                        with_damping = false, based = true)
+function PulleyParticle(s, params, inputs, idx, pulley_idx, segment_idx; name)
     io = point_variables()
     extra = @variables begin
         tension_in(t), [input = true]
@@ -1051,8 +1049,7 @@ function PulleyParticle(s, params, idx, pulley_idx, segment_idx; name,
         pulley_len(t)
         pulley_vel(t)
     end
-    frame, frame_damping = with_damping ?
-        wing_frame_damping(params, idx, io.pos, io.vel; based) : ((), zeros(3))
+    frame_damping = wing_frame_damping(params, idx, inputs, io.pos, io.vel)
     pars = point_particle_params(params, idx)
     eqs = [
         dynamic_point_dynamics(s, io.pos, io.vel, io.force_in,
@@ -1065,7 +1062,7 @@ function PulleyParticle(s, params, idx, pulley_idx, segment_idx; name,
         extra[4] ~ pulley_len_rate(params.pulleys[pulley_idx], extra[6])
     ]
     vars = [io.pos, io.vel, io.force_in, io.mass_in, io.drag_in, io.total_drag,
-            io.wind_vec, io.net_force, extra..., frame...]
+            io.wind_vec, io.net_force, extra..., input_unknowns(inputs)...]
     return System(eqs, t, vars, param_unknowns(params); name)
 end
 
@@ -1353,7 +1350,7 @@ function body_integration(params, idx, com_w, com_vel, omega_p, alpha_p, com_acc
 end
 
 """
-    RigidBody(s, params, idx; name, parented=false, based=true)
+    RigidBody(s, params, inputs, idx; name)
 
 Free 6-DOF rigid body: integrates the 13-state principal pose (`com_w`, `com_vel`,
 `Q_p_to_w`, `ω_p`) under gravity, the wrench gathered at `force_in`/`moment_in`, the
@@ -1361,24 +1358,13 @@ external wrench (`ext_force_w`/`ext_force_b`/`ext_moment_b`) and its damping,
 through [`rigid_body_pose_expressions`](@ref). `fix_sphere` stays a parameter. A
 clamped body is [`StaticBody`](@ref) instead.
 
-It damps against the [`small_earth_frame`](@ref) about the `base_pos` input, which
-the assembly connects from the tether's base point and leaves at the world origin where
-the transform has none; `based = false`, for a body no transform moves, drops it.
-`parented` declares the `wing_frame`/`wing_com`/`wing_velocity`/`wing_spin` inputs a
-body with a parent wing needs, so it damps against that wing's frame rather than its
-own.
+It damps against the [`flight_frame`](@ref) of the body its `inputs` name `wing`, or
+of itself where they name none, about the tether base they name `base`.
 """
-function RigidBody(s, params, idx; name, parented = false, based = true)
+function RigidBody(s, params, inputs, idx; name)
     io = body_variables()
     state = @variables com_w(t)[1:3] com_vel(t)[1:3] Q(t)[1:4] omega_p(t)[1:3]
     torn = @variables alpha_p(t)[1:3] com_acc(t)[1:3]
-    parent = @variables begin
-        wing_frame(t)[1:9], [input = true]
-        wing_com(t)[1:3], [input = true]
-        wing_velocity(t)[1:3], [input = true]
-        wing_spin(t)[1:3], [input = true]
-    end
-    @variables base_pos(t)[1:3] [input = true]
     com_w, com_vel, Q, omega_p = state
     alpha_p, com_acc = torn
     body = params.bodies[idx]
@@ -1388,12 +1374,10 @@ function RigidBody(s, params, idx; name, parented = false, based = true)
     force_w = collect(io.force_in) .+ gravity .+ collect(body.ext_force_w) .+
         orientation * collect(body.ext_force_b)
     moment_w = collect(io.moment_in) .+ orientation * collect(body.ext_moment_b)
-    base_w = based ? collect(base_pos) : nothing
-    wing_frame = parented ? reshape(collect(parent[1]), 3, 3) : nothing
-    frame = parented ?
-        small_earth_frame(base_w, parent[2], parent[3], wing_frame[:, 2], parent[4]) :
-        small_earth_frame(base_w, com_w, com_vel, orientation[:, 2],
-                          orientation_p * collect(omega_p))
+    own = (; frame = vec(orientation), com = com_w, com_velocity = com_vel,
+           omega_w = orientation_p * collect(omega_p))
+    frame = flight_frame(something(inputs.wing, own), inputs.base)
+    wing_frame = isnothing(inputs.wing) ? nothing : wing_axes(inputs.wing)
     ex = rigid_body_pose_expressions(force_w, moment_w, body.inertia_principal,
         body.total_mass, body.R_b_to_p, body.apparent_mass,
         body.total_com_offset_b, com_w, com_vel, Q, omega_p;
@@ -1417,7 +1401,7 @@ function RigidBody(s, params, idx; name, parented = false, based = true)
         collect(io.omega_b) .~ ex.ω_b
         collect(io.alpha_b) .~ ex.α_b
     ]
-    vars = [io.all; parented ? parent : []; based ? [base_pos] : []; state; torn]
+    vars = [io.all; input_unknowns(inputs); state; torn]
     return System(eqs, t, vars, param_unknowns(params); name)
 end
 
@@ -2621,6 +2605,25 @@ function small_earth_frame(base_w, kite_pos, kite_vel, kite_span, kite_spin)
 end
 
 """
+    wing_axes(wing)
+
+The body-to-world rotation of the body whose outputs `wing` holds, from its
+column-major `frame`.
+"""
+wing_axes(wing) = reshape(collect(wing.frame), 3, 3)
+
+"""
+    flight_frame(wing, base)
+
+The [`small_earth_frame`](@ref) of the body whose outputs `wing` holds — `frame`, `com`,
+`com_velocity` and `omega_w`, as a body supplies them — about the `pos` of its tether's
+base point `base`, or `nothing` for a wing no transform moves.
+"""
+flight_frame(wing, base) =
+    small_earth_frame(isnothing(base) ? nothing : base.pos, wing.com, wing.com_velocity,
+                      wing_axes(wing)[:, 2], wing.omega_w)
+
+"""
     damping_base_position(base, position_of)
 
 The position [m] of the [`transform_base`](@ref) `base`, `position_of(base)` for a
@@ -2652,53 +2655,36 @@ body_frame_damp_accel(vel, body_damp, orientation, frame, pos) =
         (orientation' * (collect(vel) .- frame_velocity(frame, pos))))
 
 """
-    WingNodePoint(s, params, idx; name, with_damping=true, based=true)
+    WingNodePoint(s, params, inputs, idx; name)
 
 A free particle tied to a wing, a node of it or a point of its tether, bridle or KCU
 chain ([`damping_wings`](@ref)): the shared [`Particle`](@ref) motion plus the
-body-frame damping `point_eqs!` adds for a point that damps against its wing's
-[`small_earth_frame`](@ref) rather than the world, through
-[`wing_frame_damping`](@ref). Its aerodynamic force arrives at `force_in` from
-[`ParticleWingAero`](@ref), like any other load. `with_damping = false` drops the
-damping term whose coefficient the run leaves unset, so no zero-valued parameter is
-generated, matching the monolith.
+body-frame damping `point_eqs!` adds for a point that damps against its wing's frame
+rather than the world, through [`wing_frame_damping`](@ref). Its aerodynamic force
+arrives at `force_in` from [`ParticleWingAero`](@ref), like any other load.
 """
-function WingNodePoint(s, params, idx; name, with_damping = true, based = true)
+function WingNodePoint(s, params, inputs, idx; name)
     io = point_variables()
-    frame, frame_damping = wing_frame_damping(params, idx, io.pos, io.vel;
-                                              with_damping, based)
+    frame_damping = wing_frame_damping(params, idx, inputs, io.pos, io.vel)
     pars = point_particle_params(params, idx)
     eqs = [dynamic_point_dynamics(s, io.pos, io.vel, io.force_in,
                pars.extra_mass + io.mass_in, pars, io.net_force; frame_damping);
            point_wind_eqs(s, params, idx, io)]
     vars = [io.pos, io.vel, io.force_in, io.mass_in, io.drag_in, io.total_drag,
-            io.wind_vec, io.net_force, frame...]
+            io.wind_vec, io.net_force, input_unknowns(inputs)...]
     return System(eqs, t, vars, param_unknowns(params); name)
 end
 
 """
-    wing_frame_damping(params, idx, pos, vel; with_damping=true, based=true)
-        -> (variables, accel)
+    wing_frame_damping(params, idx, inputs, pos, vel) -> accel
 
-The `wing_frame`/`wing_com`/`wing_velocity`/`wing_spin` inputs the body of point `idx`'s
-wing supplies, with the `base_pos` of its tether where `based`, and the
-[`body_frame_damp_accel`](@ref) of the point at `pos` moving at `vel` against that wing's
-[`small_earth_frame`](@ref), zero and without `base_pos` when not `with_damping`.
-`based = false` is for a wing no transform moves.
+The [`body_frame_damp_accel`](@ref) of point `idx` at `pos` moving at `vel` against the
+[`flight_frame`](@ref) of the wing its `inputs` name `wing`, about the tether base they
+name `base`; zero where they name no wing.
 """
-function wing_frame_damping(params, idx, pos, vel; with_damping = true, based = true)
-    wing = @variables begin
-        wing_frame(t)[1:9], [input = true]
-        wing_com(t)[1:3], [input = true]
-        wing_velocity(t)[1:3], [input = true]
-        wing_spin(t)[1:3], [input = true]
-    end
-    with_damping || return wing, zeros(3)
-    @variables base_pos(t)[1:3] [input = true]
-    orientation = reshape(collect(wing[1]), 3, 3)
-    frame = small_earth_frame(based ? collect(base_pos) : nothing, wing[2], wing[3],
-                              orientation[:, 2], wing[4])
-    return (based ? [wing..., base_pos] : wing),
-        body_frame_damp_accel(vel, params.points[idx].body_frame_damping, orientation,
-                              frame, pos)
+function wing_frame_damping(params, idx, inputs, pos, vel)
+    isnothing(inputs.wing) && return zeros(3)
+    return body_frame_damp_accel(vel, params.points[idx].body_frame_damping,
+                                 wing_axes(inputs.wing),
+                                 flight_frame(inputs.wing, inputs.base), pos)
 end
