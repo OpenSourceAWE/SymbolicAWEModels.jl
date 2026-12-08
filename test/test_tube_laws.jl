@@ -14,7 +14,8 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: breukels_tip_force_coefficients, check_tube_geometry
+using SymbolicAWEModels: breukels_tip_force_coefficients, check_tube_geometry,
+    strain_energy, law_moment
 
 # (radius [m], pressure [bar]) with the kite_fem tip force at two deflections,
 # the collapse deflection, and the torsion factors c1 [N·m] and c2 [m].
@@ -129,28 +130,69 @@ end
     end
 end
 
-# The two-branch law (constant EI0, then a power-law approach to the collapse
-# moment) cannot follow the Breukels exponential saturation closely: it runs up
-# to 30% stiff just above the knee, where the real tube has already softened but
-# the law is still linear. The bound below pins that known gap, it is not a target.
-@testset "Bending law tracks the Breukels curve" begin
+@testset "Saturating bending law" begin
+    for case in TUBE_REFERENCE
+        radius, pressure = case.radius, case.pressure
+        EI0 = tube_linear_rigidities(radius, pressure)[3]
+        asymptote, _ = breukels_tip_force_coefficients(radius, pressure)
+        law = tube_saturating_bending_law(radius, pressure)
+
+        @test law.mode === :saturating
+        @test law.EI0 ≈ EI0 rtol=1e-12
+        @test law.moment_collapse ≈ asymptote rtol=1e-12
+
+        # The rigidity at zero curvature is EI0, and the moment saturates at M_c.
+        @test law(0.0) ≈ EI0 rtol=1e-12
+        @test law(1e-4) ≈ EI0 rtol=1e-3
+        curvatures = (0.1, 0.5, 2.0, 10.0) .* (asymptote / EI0)
+        moments = [law_moment(law, κ) for κ in curvatures]
+        @test issorted([law(κ) for κ in curvatures]; rev=true)
+        @test issorted(moments)
+        @test all(<(asymptote), moments)
+        @test moments[end] ≈ asymptote rtol=1e-3
+        @test law(-0.5) == law(0.5)
+        @test law_moment(law, -0.5) == -law_moment(law, 0.5)
+    end
+end
+
+@testset "Laws are their energy's derivative" begin
+    laws = (tube_bending_law(0.075, 0.25), tube_saturating_bending_law(0.075, 0.25),
+            tube_torsion_law(0.075, 0.25), comer_levy_bending_law(0.075, 25_000.0, 5.0e4))
+    for law in laws, curvature in (-1.5, -0.2, 0.01, 0.3, 4.0)
+        step = 1e-6
+        slope = (strain_energy(law, curvature + step) -
+                 strain_energy(law, curvature - step)) / (2 * step)
+        @test law_moment(law, curvature) ≈ slope rtol=1e-6
+        @test curvature * law(curvature) ≈ law_moment(law, curvature) rtol=1e-12
+    end
+    # A law differentiates inside, so a model's forward-mode Jacobian nests through it.
+    law = tube_saturating_bending_law(0.075, 0.25)
+    @test SymbolicAWEModels.ForwardDiff.derivative(law, 0.3) ≈
+        (law(0.3 + 1e-6) - law(0.3 - 1e-6)) / 2e-6 rtol=1e-5
+end
+
+# Breukels' tip-force curve is converted to curvature as in kite_fem, shear share
+# removed. The two-branch fit (constant EI0, then a power-law approach to the collapse
+# moment) runs up to 30% stiff just above its knee, where the real tube has already
+# softened; its bound pins that known gap, it is not a target. The saturating law has
+# the curve's own EI0 and saturation moment, so it differs only in how the shear share
+# bends the curve between.
+@testset "$name tracks the Breukels curve" for (name, make_law, fracs, bound) in (
+        ("Bending law", tube_bending_law, 0.35:0.025:0.975, 0.35),
+        ("Saturating bending law", tube_saturating_bending_law, 0.05:0.025:1.0, 0.025))
     for case in TUBE_REFERENCE
         radius, pressure = case.radius, case.pressure
         _, GA, _, _ = tube_linear_rigidities(radius, pressure)
-        law = tube_bending_law(radius, pressure)
-        errors = Tuple{Float64, Float64}[]
-        for frac in 0.35:0.025:0.975
+        law = make_law(radius, pressure)
+        worst = 0.0
+        for frac in fracs
             deflection = frac * case.collapse
             moment = breukels_tip_force(deflection, radius, pressure)
-            moment > law.moment_knee || continue
+            law.mode === :bending && moment <= law.moment_knee && continue
             curvature = 3 * (deflection - moment / (TUBE_SHEAR_COEFF * GA))
-            push!(errors, (frac, abs(curvature * law(curvature) - moment) / moment))
+            worst = max(worst, abs(law_moment(law, curvature) - moment) / moment)
         end
-        worst = maximum(last, errors)
-        println("  r=$radius m p=$pressure bar: worst fit error " *
-            "$(round(100 * worst; digits=1))% at $(100 * first(argmax(last, errors)))% " *
-            "of the collapse deflection")
-        @test worst < 0.35
+        @test worst < bound
     end
 end
 

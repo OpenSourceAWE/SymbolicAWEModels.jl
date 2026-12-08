@@ -368,7 +368,7 @@ function (getter::KernelStateGetter)(integrator, sam)
         columns.v_reelout[readout.winch] = u[readout.vel]
         columns.winch_acc[readout.winch] = observable[readout.acc]
         columns.winch_friction[readout.winch] = observable[readout.friction]
-        columns.set_torque[readout.winch] = integrator.p.numeric[readout.set_value]
+        columns.set_torque[readout.winch] = integrator.p[readout.set_value]
         for (tether, slot) in readout.tether_lengths
             columns.l_tether[tether] = u[slot]
         end
@@ -444,7 +444,7 @@ end
 
 function (setter::KernelControlSetter)(target, values)
     for (winch, slot) in setter.slots
-        target.p.numeric[slot] = values[winch]
+        target.p[slot] = values[winch]
     end
     return nothing
 end

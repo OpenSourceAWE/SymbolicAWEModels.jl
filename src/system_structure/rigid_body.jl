@@ -158,6 +158,17 @@ function timoshenko_element_frame(x_a, x_b, R_a)
 end
 
 """
+    element_frame_matrix(x_a, x_b, R_a) -> (frame, len)
+
+The [`timoshenko_element_frame`](@ref) as the matrix of its columns `e1`, `e2`, `e3`, and
+the chord length.
+"""
+function element_frame_matrix(x_a, x_b, R_a)
+    e1, e2, e3, len = timoshenko_element_frame(x_a, x_b, R_a)
+    return [e1[1] e2[1] e3[1]; e1[2] e2[2] e3[2]; e1[3] e2[3] e3[3]], len
+end
+
+"""
     has_body_flap(station) -> Bool
 
 `true` if the station reads its deflection off two ordered flap bodies.
