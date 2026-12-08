@@ -436,3 +436,17 @@ function build_plate_kite(data_root)
     place!(sys, transforms)
     return set, sys, transforms
 end
+
+"""
+    dense_jacobian(f, u, p, t)
+
+The Jacobian `f.jac` writes at `(u, p, t)`, filled into `f`'s Jacobian prototype, or a
+dense matrix where it has none, and returned dense.
+"""
+function dense_jacobian(f, u, p, t)
+    prototype = f.jac_prototype
+    filled = isnothing(prototype) ? zeros(length(u), length(u)) :
+             fill!(similar(prototype), 0)
+    f.jac(filled, u, p, t)
+    return Matrix(filled)
+end
