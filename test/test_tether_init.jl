@@ -753,7 +753,7 @@ winches:
         @test_throws ErrorException set_unstretched_length!(sam, :main_tether, -1.0)
     end
 
-    @testset "a tether without a winch builds on the kernel backend" begin
+    @testset "a tether without a winch steps on the kernel backend, sparse or dense" begin
         materials = KiteGeometry.MaterialTable()
         points = [Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                   Point(; name=:middle, pos_ENU=[0.0, 0.0, -5.0], extra_mass=0.5),
@@ -770,6 +770,11 @@ winches:
         next_step!(sam; dt=0.01, vsm_interval=0)
         @test run_value(sam, :segments, :s1, :rest_length) ≈ 5.0
         @test run_value(sam, :tethers, :line, :len) ≈ 10.0
+
+        dense = SymbolicAWEModel(set, sys; backend=KernelBackend())
+        init!(dense; prn=false, sparse=false)
+        next_step!(dense; dt=0.01, vsm_interval=0)
+        @test run_value(dense, :tethers, :line, :len) ≈ 10.0
     end
 
 end
