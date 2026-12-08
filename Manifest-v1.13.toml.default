@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "969054641c5fbf6cde92744fcf27b673e0beab2c"
+project_hash = "a000edefad7e129de1d07ecce6ea482d67562e7a"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -1677,8 +1677,9 @@ version = "0.6.12"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "6509b293f16c2a01db907877b7ae52599fa929c5"
-registries = "General"
+git-tree-sha1 = "059c7afb92130791387b00f54b377ef034db70ad"
+repo-rev = "agent/RamAirKites.jl-51"
+repo-url = "https://github.com/OpenSourceAWE/KiteGeometry.jl"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
 version = "0.8.0"
 
