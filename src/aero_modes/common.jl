@@ -2053,30 +2053,33 @@ initial distribution where it is all zero."""
 circulation_start(gamma) = all(iszero, gamma) ? nothing : copy(gamma)
 
 """
-    solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1)
+    solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1,
+                       separation=nothing)
 
 Solve the VSM `solver` of wing `wing_idx` of `sam` on `body_aero` from its
 [`circulation`](@ref) ([`safe_vsm_solve!`](@ref)) and keep the converged circulation
 there.
 """
-function solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1)
+function solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1,
+                            separation=nothing)
     gamma = circulation(sam, wing_idx)
-    safe_vsm_solve!(solver, body_aero, circulation_start(gamma); moment_frac)
+    safe_vsm_solve!(solver, body_aero, circulation_start(gamma); moment_frac, separation)
     gamma .= solver.sol.gamma_distribution
     return nothing
 end
 
 """
-    safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1)
+    safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1, separation=nothing)
 
 Solve under `throw_on_fail`, so a solve that missed the solver's tolerances or
 came back non-finite throws `VortexStepMethod.SolveFailure`. The solve starts from the
 circulation `gamma_init`, else, where it is `nothing`, from the solver's configured initial
-distribution.
+distribution. Each panel's lift is held at its entry of `separation`, or read from its
+static polar where that is `nothing`.
 """
-safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1) =
+safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1, separation=nothing) =
     VortexStepMethod.solve!(solver, body_aero, gamma_init;
-        moment_frac, log=false, throw_on_fail=true)
+        separation, moment_frac, log=false, throw_on_fail=true)
 
 """
     solve_and_freeze_circulation!(mode, sam, wing_idx)
@@ -2084,31 +2087,16 @@ safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1) =
 Solve wing `wing_idx` of `sam` and freeze the per-refined-panel induced velocity into
 `mode.v_ind` and the chord blend weights into `mode.chord_weight`, shared by the
 continuous VSM modes. Each panel solves at the separation its lag holds
-([`hold_separation!`](@ref)). The solve starts from the wing's [`circulation`](@ref) and
+([`panel_separation`](@ref)). The solve starts from the wing's [`circulation`](@ref) and
 throws on a failure before anything frozen is written ([`solve_circulation!`](@ref)).
 """
 function solve_and_freeze_circulation!(mode, sam, wing_idx)
     solver = mode.vsm_solver
     body_aero = mode.vsm_aero
-    hold_separation!(body_aero, panel_separation(sam, wing_idx))
-    solve_circulation!(sam, wing_idx, solver, body_aero)
+    solve_circulation!(sam, wing_idx, solver, body_aero;
+                       separation=panel_separation(sam, wing_idx))
     store_induced_velocity!(mode.v_ind, body_aero, solver.lr.gamma_new)
     store_chord_weights!(mode.chord_weight, body_aero)
-    return nothing
-end
-
-"""
-    hold_separation!(body_aero, separation)
-
-Hold each VSM panel of `body_aero` at its entry of `separation`, so its lift is
-`VortexStepMethod.separation_lift` there; `nothing` leaves every panel on its static
-polar.
-"""
-hold_separation!(body_aero, ::Nothing) = nothing
-function hold_separation!(body_aero, separation)
-    for (panel, value) in zip(body_aero.panels, separation)
-        panel.separation = value
-    end
     return nothing
 end
 

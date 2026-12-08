@@ -278,7 +278,7 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
             separation = panel_separation(sam, 1)
             if scope != NO_LAG
                 # Settled: each unit holds its panels' mean static separation.
-                VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero)
+                VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero; separation)
                 alphas = mode.vsm_solver.lr.alpha_dist
                 for unit in lag_units(mode, scope)
                     static = sum(VortexStepMethod.static_separation(

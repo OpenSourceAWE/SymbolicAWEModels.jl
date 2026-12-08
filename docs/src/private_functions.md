@@ -345,7 +345,6 @@ SymbolicAWEModels.separation_slots
 SymbolicAWEModels.separation_panel_eqs
 SymbolicAWEModels.panel_lift
 SymbolicAWEModels.set_continuous_polars!
-SymbolicAWEModels.hold_separation!
 SymbolicAWEModels.seed_lag_states!
 SymbolicAWEModels.settle_lags!
 SymbolicAWEModels.LagSlots

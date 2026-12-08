@@ -70,14 +70,16 @@ model_force_moment(sam, wing) =
 """
     vsm_reference_force_moment(sam, wing)
 
-Full nonlinear VSM `solve!` on the wing's current panel geometry; returns the
+Full nonlinear VSM `solve!` on the wing's current panel geometry, at the separation
+its lag holds where it has one; returns the
 total body-frame force and moment about the reference point (= body origin),
 each pre-scaled by `particle_force_scale` so it is directly comparable to the
 model output.
 """
 function vsm_reference_force_moment(sam, wing)
     mode = sam.aero[wing]
-    VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero)
+    VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero;
+        separation=panel_separation(sam, wing))
     scale = particle_force_scale(sam, wing)
     sol = mode.vsm_solver.sol
     return scale .* Vector(sol.force), scale .* Vector(sol.moment)

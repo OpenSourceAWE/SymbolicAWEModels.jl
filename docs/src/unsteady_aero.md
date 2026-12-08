@@ -121,16 +121,18 @@ already carrying the load and the per-node scatter has no meaning.
 
 Circulation does not appear the instant the angle of attack does. The vorticity a
 change in incidence sheds has to convect downstream before the bound circulation
-reaches its new steady value. Wagner's indicial function gives the fraction of the
-final circulatory lift reached after `s` semi-chords of travel:
+reaches its new steady value. Wagner's indicial function (Wagner 1925) gives the
+fraction of the final circulatory lift reached after `s` semi-chords of travel:
 
 ```
 φ(s) = 1 - A₁·exp(-b₁·s) - A₂·exp(-b₂·s)
 ```
 
 with R. T. Jones' fit `A₁ = 0.165`, `A₂ = 0.335`, `b₁ = 0.0455`, `b₂ = 0.3` as the
-defaults. Note `φ(0) = 1 - A₁ - A₂ = 0.5`: a step in incidence produces **half** its
-steady lift immediately, and the rest builds over the following chord lengths.
+defaults (Jones 1940). Jones prints `b₁ = 0.045` (his Eq. 30); `0.0455` is the value in
+Table 1 of Hansen, Gaunaa & Madsen (2004). Note `φ(0) = 1 - A₁ - A₂ = 0.5`: a step in incidence produces
+**half** its steady lift immediately; 90 % is reached after about 6.5 chords of travel,
+and the slow term decays over about 11.
 
 ### How it is implemented
 
@@ -156,7 +158,9 @@ time, with `s = ∫2·v/c·dt`:
 D(xᵢ) = (2·v/c)·(α - bᵢ·xᵢ)
 ```
 
-which is what `wagner_lag_eqs` emits.
+which is what `wagner_lag_eqs` emits. It is the state form of Eqs. 11–12 of
+Hansen, Gaunaa & Madsen (2004) without their term in the rate of change of speed, `c·U̇/(2U²)`, which they
+neglect only where the reduced frequency is well below `b₁`.
 
 The `xᵢ` are unknowns of the ODE, not columns of `SysState`, so a log does not carry
 them: a run resumed from a logged `SysState` starts its lag states from steady flow,
@@ -183,9 +187,9 @@ only its unsteady overall response lags.
 
 The lag is applied to the **polar lookup** — `cl`, `cd` and `cm` all read
 `alpha_eff` — while the geometric `alpha` still sets the lift and drag *directions*.
-Lagging the coefficients is the physical claim (circulation builds over time);
-rotating the force vectors by a lagged angle is not, and the two are separable here
-because `dir_lift`/`dir_drag` come from the geometry rather than from the polars.
+This is a modelling choice. Hansen, Gaunaa & Madsen (2004) turn the lift perpendicular to the lagged angle
+instead, which adds an induced drag `(α - α_E)·C_L` (their Sec. 2.2, Eq. 24); here the
+directions come from the geometry, so that term is absent.
 
 The four lag constants are **registered parameters**, read from the wing's aero mode,
 `unsteady_aero(sam.aero[wing_idx])`, like any other tunable scalar in the model. Only the
@@ -219,8 +223,8 @@ toward 0 removes the lag's initial bite while keeping its tail.
 Flow does not stall or reattach the instant the angle of attack crosses the stall
 angle. The separation point moves along the chord over a few chord lengths of travel,
 so a wing pitched quickly through stall keeps more lift than its static polar gives,
-and one pitched back keeps less. Øye's model writes this as one state per lagging
-unit, the *separation* `f` — 1 for attached flow, 0 for fully separated flow — that
+and one pitched back keeps less. Øye's model (Øye 1991) writes this as one state per
+lagging unit, the *separation* `f` — 1 for attached flow, 0 for fully separated flow — that
 relaxes toward its static value:
 
 ```
@@ -228,21 +232,35 @@ df/dt = (f_st(α) - f) / τ,      τ = T·c/V
 cl    = f·cl_att(α) + (1 - f)·cl_sep(α)
 ```
 
-`T` is `separation_chords` (default 4, Øye's value for wind-turbine aerofoils), `c`
-the chord and `V` the speed.
+`T` is `separation_chords`, `c` the chord and `V` the speed. `T` counts **chords**;
+the sources state the constant in semichords, `c/(2V)`, so their values are twice this
+`T`. The default 4 is the central value of open wind-turbine codes: QBlade's Øye model
+uses about 8 semichords (QBlade), as does Faber (2018), citing Hansen et al. (2006);
+OpenFAST's Øye option puts it "usually around 6" semichords (OpenFAST), and Faber
+(2018) gives 6 semichords for the boundary-layer lag of Hansen, Gaunaa & Madsen (2004) in HAWC2. That is
+`T` from 3 to 5. Øye's own paper was not available to check its value.
+
+This is a hybrid, as in OpenFAST and QBlade: Øye's single separation state with the
+polar split of Hansen, Gaunaa & Madsen (2004). Øye's own model read the separated lift from an empirical
+parabola rather than Kirchhoff's relation (Faber 2018, p. 7), and Hansen, Gaunaa & Madsen (2004) chain two
+lags (pressure, then boundary layer) where this has one.
 
 ### The split of a polar
 
 VortexStepMethod splits each panel's lift polar when it builds or rewrites it, after
-Hansen, Gaunaa & Madsen (Risø-R-1354):
+Hansen, Gaunaa & Madsen (2004), Eqs. 14–19:
 
 - `attached_cl` is linear through the zero-lift angle, at the steepest slope
-  `max cl/(α - α0)` of the polar, so it is never below it;
-- `separated_cl` is the Kirchhoff value `cl_att·(1 + 3√f)/(4(1 + √f))` the polar
-  implies, lowered where needed so it never falls as the angle moves away from zero
-  lift;
+  `max cl/(α - α0)` of the polar (their Eq. 16), so it is never below it. They take the
+  maximum over the attached-flow range only; VortexStepMethod takes it over every angle
+  the polar is sampled at;
+- `separated_cl` follows from Kirchhoff's flat-plate relation
+  `cl = cl_att·((1 + √f)/2)²` (their Eq. 14, citing Thwaites 1960) as
+  `cl_att·(1 + 3√f)/(4(1 + √f))` (their Eq. 18 with Eq. 15). VortexStepMethod then
+  lowers it where needed so it never falls as the angle moves away from zero lift; that
+  step is its own, not theirs;
 - `static_separation` is the `f` at which `separation_lift` gives the polar back,
-  `(cl - cl_sep)/(cl_att - cl_sep)` clamped to `[0, 1]`.
+  `(cl - cl_sep)/(cl_att - cl_sep)` clamped to `[0, 1]` (their Eq. 17).
 
 `separation_lift(static_separation(α), attached_cl(α), separated_cl(α))` is the
 static polar to rounding, so a wing whose separation is everywhere at its static value
@@ -250,9 +268,9 @@ flies its static polars. At any *held* `f` the lift never falls as `α` grows, w
 what makes the circulation solve unique once `f` is held — see
 [Stall branches](@ref). Drag and moment keep their static polars.
 
-A panel holding a separation (`panel.separation`, `NaN` by default) reads its lift
-from the split in `calculate_cl`; one that holds none reads its static polar, so
-nothing changes for a wing without the lag.
+A VSM solve handed a separation per panel reads each panel's lift from the split at
+that `f`, for that solve only; one handed none reads the static polars, so nothing
+changes for a wing without the lag.
 
 ### How it is implemented
 
@@ -264,8 +282,8 @@ lift at the unit's `f` through `panel_lift`. With the Wagner lag on too, `α` is
 the lagged `alpha_eff`, so the separation follows the circulation's lag rather than
 the geometry.
 
-The VSM refresh holds every panel at its unit's `f` before it solves
-(`hold_separation!`), so the frozen induced velocity is the one of the wing the ODE
+The VSM refresh hands every panel's unit `f` to the solve, which holds the panel's lift
+there for that solve only, so the frozen induced velocity is the one of the wing the ODE
 flies. `panel_separation(sam, wing_idx)` returns each refined panel's separation, 1
 attached and 0 separated: that is how a run reports which panels are stalled.
 
@@ -285,9 +303,13 @@ branch is chosen by `f`.
 
 `init!` makes this explicit: after its first VSM solve it settles each unit from
 `separation_start` to the `f` at which it is steady (`settle_lags!`, through
-`VortexStepMethod.settle_separation!`, which a bare VSM wing can call too), so
-`separation_start = 1` starts the wing on its attached branch and
-`separation_start = 0` on its separated one.
+`VortexStepMethod.settle_separation!`), so `separation_start = 1` starts the wing on
+its attached branch and `separation_start = 0` on its separated one.
+
+A wing without the separation lag can choose its branch too, by the `stall_branch` of
+its VSM solver settings: `SEED` (the default) keeps the static solve, `ATTACHED` and
+`STALLED` settle every panel from attached or separated flow at each refresh. A wing
+with the lag hands its own `f` to every solve, so the setting does not reach it.
 
 ![Static hysteresis and settled branches; lagged sweeps](assets/separation_hysteresis.png)
 
@@ -365,7 +387,7 @@ lag, which is what a `SECTION_LAG` unit of one panel does in a model.
 would:
 
 - oscillating-pitch tests of a canopy section or a scaled kite near stall, at reduced
-  frequencies around 0.05 – 0.2, where the lift loop's width and phase give `T`
+  frequencies `k = ωc/(2V)` around 0.05 – 0.2, where the lift loop's width and phase give `T`
   directly;
 - flight data with a known gust or a step steering input near stall: the time from the
   input to the loss of lift, and whether the kite recovers, is the gust case above;
@@ -382,3 +404,16 @@ problem. The live polar re-centring its knots on the last angle of attack is suc
 state. Holding `f` makes the circulation solve unique for given polars, so it removes
 the branch choice from the refresh, but it does not remove a polar that changes with
 the last solution. It was not reproduced here, since that needs the SK100 model.
+
+## References
+
+- Faber, M. (2018). *A comparison of dynamic stall models and their effect on instabilities of wind turbine blades*. MSc thesis, TU Delft / DTU. <https://repository.tudelft.nl/file/File_a8ae1e52-2302-421f-87b5-26d64391846e>
+- Hansen, M. H., Gaunaa, M. & Madsen, H. Aa. (2004). *A Beddoes-Leishman type dynamic stall model in state-space and indicial formulations*. Risø-R-1354(EN), Risø National Laboratory. <https://backend.orbit.dtu.dk/ws/portalfiles/portal/7711084/ris_r_1354.pdf>
+- Hansen, M. O. L., Sørensen, J. N., Voutsinas, S., Sørensen, N. & Madsen, H. Aa. (2006). State of the art in wind turbine aerodynamics and aeroelasticity. *Progress in Aerospace Sciences* 42(4), 285–330. <https://doi.org/10.1016/j.paerosci.2006.10.002> (cited through Faber 2018; not read)
+- Jones, R. T. (1940). *The unsteady lift of a wing of finite aspect ratio*. NACA Report 681. <https://ntrs.nasa.gov/api/citations/19930091758/downloads/19930091758.pdf>
+- OpenFAST. *AeroDyn unsteady aerodynamics theory*. <https://openfast.readthedocs.io/en/main/source/user/aerodyn/theory_ua.html>
+- Øye, S. (1991). Dynamic stall simulated as time lag of separation. *Proc. 4th IEA Symposium on the Aerodynamics of Wind Turbines*, Rome, ETSU-N-118. (not available online; not read)
+- QBlade. *Øye dynamic stall model*. <https://docs.qblade.org/src/theory/aerodynamics/dynamic_stall/OYE_stall.html>
+- Theodorsen, T. (1935). *General theory of aerodynamic instability and the mechanism of flutter*. NACA Report 496. <https://ntrs.nasa.gov/api/citations/19930090935/downloads/19930090935.pdf>
+- Thwaites, B. (ed.) (1960). *Incompressible Aerodynamics*. Clarendon Press. (cited through Hansen, Gaunaa & Madsen 2004; not read)
+- Wagner, H. (1925). Über die Entstehung des dynamischen Auftriebes von Tragflügeln. *ZAMM* 5(1), 17–35. <https://doi.org/10.1002/zamm.19250050103> (not read; the function is used as Jones 1940 fits it)
