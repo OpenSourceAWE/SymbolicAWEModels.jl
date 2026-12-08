@@ -29,7 +29,8 @@
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`; SymbolicAWEModels' own structure types are gone.
-- Requires KiteGeometry 0.7.2.
+- Requires KiteGeometry 0.8.
+- BREAKING: A system built in Julia needs no materials table: a segment, tube or canopy carries its own material and `system_definition` collects them. KiteGeometry's `MaterialTable` is gone, and `line_segment` and `expand_tether!` take no table.
 - The compiled-model cache no longer hashes `set.physical_model`, so a model cached before rebuilds once.
 - A cache file is named by the model's key, `model_v<version>_jl<julia>_<name>_<key>.bin`, and holds no value of the run that wrote it; existing cache files are not read and rebuild once.
 - BREAKING: `aero_mode_tag` and `aero_hash_id` are gone: a custom aero mode needs neither, as every field of a mode enters the model's key.
