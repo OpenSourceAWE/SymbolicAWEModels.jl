@@ -6,7 +6,7 @@
 
 - `run_value(sam, collection, id, name)` reads a value of a run, such as `run_value(sam, :points, :kite, :pos_w)`.
 - `set_run_value!` writes a run value: a `SysState` column, or a parameter of the run's integrator.
-- SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads.
+- SymbolicAWEModels registers its models of each KiteGeometry block, so an authoring YAML and a structure document carry the columns only it reads. A point's `body_frame_damping` and `world_frame_damping` columns are per unit mass, in `1/s`; a document giving them in `N*s/m` is refused.
 - A tube's `model` column picks `timoshenko` (the default) or `elastic`.
 - Several models can be built on one definition and one settings object: each holds rows, row models, winch dynamics and transforms of its own, and a winch with no `gear_ratio` or `drum_radius` takes its model's settings'.
 - `register_winch_dynamics!(T)` lets a structure document hold custom winch dynamics of type `T`; writing an unregistered one errors.
