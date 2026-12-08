@@ -167,6 +167,8 @@ SymbolicAWEModels.wing_frame_variables
 SymbolicAWEModels.KinematicBody
 SymbolicAWEModels.body_frame_damp_accel
 SymbolicAWEModels.small_earth_frame
+SymbolicAWEModels.wing_axes
+SymbolicAWEModels.flight_frame
 SymbolicAWEModels.frame_velocity
 SymbolicAWEModels.damping_base_position
 SymbolicAWEModels.WingNodePoint
@@ -236,9 +238,10 @@ SymbolicAWEModels.add_segment!
 SymbolicAWEModels.add_body!
 SymbolicAWEModels.add_kinematic_body!
 SymbolicAWEModels.wire_kinematic_body!
-SymbolicAWEModels.reads_wing_frame
-SymbolicAWEModels.wire_wing_frame!
-SymbolicAWEModels.wire_damping_base!
+SymbolicAWEModels.SOURCE_OUTPUTS
+SymbolicAWEModels.wire_links!
+SymbolicAWEModels.damping_sources
+SymbolicAWEModels.point_damping_sources
 SymbolicAWEModels.add_ride_point!
 SymbolicAWEModels.add_hermite_ride_point!
 SymbolicAWEModels.add_wing_aero!
