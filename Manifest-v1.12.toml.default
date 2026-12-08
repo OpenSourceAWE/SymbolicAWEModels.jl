@@ -2,7 +2,7 @@
 
 julia_version = "1.12.7"
 manifest_format = "2.0"
-project_hash = "112449a4e38e9a392e1ac887d5f19b9d8d6fc319"
+project_hash = "f6c5f5a19bd9194f7c3103e18fe50063ee15a41e"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -1502,11 +1502,9 @@ version = "0.6.12"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "1d1a4a5775c692669d63496aabd938123979956f"
-repo-rev = "main"
-repo-url = "https://github.com/OpenSourceAWE/KiteGeometry.jl"
+git-tree-sha1 = "6509b293f16c2a01db907877b7ae52599fa929c5"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
-version = "0.7.2"
+version = "0.8.0"
 
 [[deps.KiteUtils]]
 deps = ["Arrow", "CSV", "DocStringExtensions", "LinearAlgebra", "OrderedCollections", "Parameters", "Parsers", "Pkg", "PrecompileTools", "RecursiveArrayTools", "ReferenceFrameRotations", "Rotations", "StaticArrays", "StructArrays", "StructTypes", "YAML"]

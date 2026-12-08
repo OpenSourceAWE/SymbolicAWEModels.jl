@@ -53,9 +53,6 @@ YAML = "ddb6d928-2868-570f-bddf-ab3f9cf99eb6"
 GeometryBasics = "5c1252a2-5f33-56bf-86c9-59e7332b4326"
 MakieControlPlots = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
 
-[sources]
-KiteGeometry = {url = "https://github.com/OpenSourceAWE/KiteGeometry.jl", rev = "main"}
-
 [extensions]
 SymbolicAWEModelsMakieExt = ["GeometryBasics", "MakieControlPlots"]
 
@@ -68,7 +65,7 @@ Dates = "1"
 DocStringExtensions = "0.9.4"
 ForwardDiff = "1, 2"
 GeometryBasics = "0.5.10"
-KiteGeometry = "0.7.2"
+KiteGeometry = "0.8"
 KiteUtils = "0.14.2"
 LaTeXStrings = "1.4.0"
 LinearAlgebra = "1"
