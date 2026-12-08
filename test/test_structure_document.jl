@@ -38,10 +38,10 @@ end
     bodies_and_tubes(set) -> SystemDefinition
 
 A clamped root body, a free tip body and a hub whose own mass sits off its origin,
-linked by one Timoshenko tube and one elastic tube, with a segment between two
-body-anchored points.
+linked by one Timoshenko tube and one elastic tube of `formulation`, with a segment
+between two body-anchored points.
 """
-function bodies_and_tubes(set)
+function bodies_and_tubes(set; formulation=ForceLaws)
     # The hub's own mass sits 0.01 m along its x axis from its frame's origin at 2 m.
     hub_com_offset_b = [0.01, 0.0, 0.0]
     bodies = Body[
@@ -67,14 +67,13 @@ function bodies_and_tubes(set)
     tubes = Tube[
         Tube(; name=:beam, bodies=(:root, :tip), diameter=0.12, pressure=3.0e4,
              material=:breukels2011,
-             model=TimoshenkoTubeModel(; EA=1.0e4, GA=1500.0, GJ=50.0, EIy=100.0,
-                                       EIz=100.0, shear_coeff=0.8333, damping=0.05)),
+             model=TimoshenkoTubeModel{formulation}(; EA=1.0e4, GA=1500.0, GJ=50.0,
+                 EIy=100.0, EIz=100.0, shear_coeff=0.8333, damping=0.05)),
         Tube(; name=:spring, bodies=(:tip, :hub), diameter=0.1, pressure=3.0e4,
              material=:breukels2011,
-             model=ElasticTubeModel(; stiffness_axial=1.2e5, stiffness_shear=4.0e4,
-                                    stiffness_torsion=900.0, stiffness_bending=1500.0,
-                                    damping=0.002, anchor_a=[0.1, 0.0, 0.0],
-                                    anchor_b=[-0.1, 0.0, 0.0]))]
+             model=ElasticTubeModel{formulation}(; stiffness_axial=1.2e5,
+                 stiffness_shear=4.0e4, stiffness_torsion=900.0, stiffness_bending=1500.0,
+                 damping=0.002, anchor_a=[0.1, 0.0, 0.0], anchor_b=[-0.1, 0.0, 0.0]))]
     return system_definition("structure_document_bodies", set; points, segments,
         materials, bodies, tubes)
 end
@@ -174,7 +173,7 @@ function every_model_column(set, vsm_set)
     tubes = bodies_and_tubes(set)
     tubes.tubes[:beam].model.anchor_a = [0.05, 0.0, 0.0]
     tubes.tubes[:beam].model.anchor_b = [-0.05, 0.0, 0.0]
-    return [kite, tether, tubes]
+    return [kite, tether, tubes, bodies_and_tubes(set; formulation=StrainEnergy)]
 end
 
 """Winch dynamics no package ships."""

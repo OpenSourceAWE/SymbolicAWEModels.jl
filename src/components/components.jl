@@ -472,6 +472,33 @@ function mid_span_twist(twist, station_idxs)
 end
 
 """
+    TubeFormulation
+
+How a tube's forces follow from its rigidities: [`ForceLaws`](@ref) or
+[`StrainEnergy`](@ref), the type parameter of [`TimoshenkoTubeModel`](@ref) and
+[`ElasticTubeModel`](@ref).
+"""
+abstract type TubeFormulation end
+
+"""
+    ForceLaws <: TubeFormulation
+
+Tube forces and moments from force laws: each rigidity times its deformation, in
+small rotations. The default, and the formulation of the row models `timoshenko` and
+`elastic`.
+"""
+struct ForceLaws <: TubeFormulation end
+
+"""
+    StrainEnergy <: TubeFormulation
+
+Tube forces and moments as minus the gradient of the tube's strain energy, at finite
+rotations, as in awegroup/Billow. The formulation of the row models
+`timoshenko_energy` and `elastic_energy`.
+"""
+struct StrainEnergy <: TubeFormulation end
+
+"""
     timoshenko_local_wrench(rigidities, L0, kshear, δ, θ_a, θ_b)
 
 Consistent Timoshenko end wrench `(F_a, M_a, F_b, M_b)` in element-frame
@@ -502,88 +529,240 @@ function timoshenko_local_wrench(rigidities, L0, kshear, δ, θ_a, θ_b)
 end
 
 """
+    rotation_vector(D) -> Vector
+
+Rotation vector `vee((D − Dᵀ)/2)` of a near-identity rotation matrix `D`.
+"""
+rotation_vector(D) = [0.5 * (D[3, 2] - D[2, 3]), 0.5 * (D[1, 3] - D[3, 1]),
+                      0.5 * (D[2, 1] - D[1, 2])]
+
+"""
+    rotation_vector_jacobian(D) -> Matrix
+
+Change of [`rotation_vector`](@ref)`(D)` per spin `ψ` of `D` (`δD = ψ×·D`):
+`½·(tr D·I − D)`.
+"""
+rotation_vector_jacobian(D) =
+    0.5 .* ((D[1, 1] + D[2, 2] + D[3, 3]) .* Matrix(I, 3, 3) .- D)
+
+"""
+    cross_matrix(v) -> Matrix
+
+The matrix `v×` with `cross_matrix(v) * w == v × w`.
+"""
+cross_matrix(v) = [0 -v[3] v[2]; v[3] 0 -v[1]; -v[2] v[1] 0]
+
+"""
+    node_misalignment(frame, R, R_rel0) -> Matrix
+
+Rotation of a node of world rotation `R` away from its rest orientation `R_rel0` in an
+element `frame` (columns `e1`, `e2`, `e3`): `frameᵀ·R·R_rel0ᵀ`, the identity at rest.
+"""
+node_misalignment(frame, R, R_rel0) = (frame' * R) * R_rel0'
+
+"""
+    timoshenko_node_rotations(tube, frame, R_a, R_b) -> (theta_a, theta_b)
+
+Each node's [`rotation_vector`](@ref) relative to the element `frame` of a Timoshenko
+tube whose run quantities are `tube`, for body rotations `R_a`, `R_b`.
+"""
+timoshenko_node_rotations(tube, frame, R_a, R_b) =
+    (rotation_vector(node_misalignment(frame, R_a, collect(tube.R_a_rel0))),
+     rotation_vector(node_misalignment(frame, R_b, collect(tube.R_b_rel0))))
+
+"""
+    timoshenko_strain_map(L0) -> Matrix
+
+Linear map from a Timoshenko element's deformation `(len − L0, θ_a, θ_b)` to its strains
+`(ε, κx, κy, κz, γy, γz)`: axial strain, twist rate and the two curvatures
+`(θ_b − θ_a)/L0`, and the two mean chord-relative rotations `(θ_a + θ_b)/2`.
+"""
+timoshenko_strain_map(L0) = [
+    1/L0 0 0 0 0 0 0
+    0 -1/L0 0 0 1/L0 0 0
+    0 0 -1/L0 0 0 1/L0 0
+    0 0 0 -1/L0 0 0 1/L0
+    0 0 0.5 0 0 0.5 0
+    0 0 0 0.5 0 0 0.5]
+
+"""
+    mean_rotation_rigidity(L0, shear_coeff, EI, GA) -> Real
+
+Rigidity per length of a Timoshenko element's mean chord-relative rotation: the bending
+`12·EI/L0²` and the shear `k·GA` in series. With it the element energy is the exact
+two-node Timoshenko stiffness.
+"""
+mean_rotation_rigidity(L0, shear_coeff, EI, GA) =
+    1 / (L0^2 / (12 * EI) + 1 / (shear_coeff * GA))
+
+"""
+    small_strain_rigidity(rigidity) -> Real
+
+A mode's rigidity at zero strain: the constant itself, or a callable rigidity at zero.
+"""
+small_strain_rigidity(rigidity::Real) = rigidity
+small_strain_rigidity(rigidity) = rigidity(0.0)
+
+"""
+    timoshenko_strain_energy(tube, deformation) -> Real
+
+Strain energy [J] of a Timoshenko tube whose run quantities are `tube` at
+`deformation = (len − L0, θ_a, θ_b)`: `L0` times the [`strain_energy`](@ref) of each
+strain of [`timoshenko_strain_map`](@ref), the mean rotations at their
+[`mean_rotation_rigidity`](@ref). The element's restoring wrench is minus its gradient.
+"""
+function timoshenko_strain_energy(tube, deformation)
+    L0 = tube.rest_length
+    strains = timoshenko_strain_map(L0) * deformation
+    GA = small_strain_rigidity(tube.GA)
+    shear_y = mean_rotation_rigidity(L0, tube.shear_coeff,
+                                     small_strain_rigidity(tube.EIy), GA)
+    shear_z = mean_rotation_rigidity(L0, tube.shear_coeff,
+                                     small_strain_rigidity(tube.EIz), GA)
+    rigidities = (tube.EA, tube.GJ, tube.EIy, tube.EIz, shear_y, shear_z)
+    return L0 * sum(strain_energy.(rigidities, strains))
+end
+
+"""
+    timoshenko_kinematic_map(frame, len, y_a, D_a, D_b) -> Matrix
+
+Jacobian (7×12) of a Timoshenko element's deformation `(len, θ_a, θ_b)` with respect to
+its anchors' motion `(v_a, ω_a, v_b, ω_b)` (world). The element `frame` follows the chord
+and body A's y-axis `y_a`; `D_a`, `D_b` are the nodes' [`node_misalignment`](@ref)s.
+"""
+function timoshenko_kinematic_map(frame, len, y_a, D_a, D_b)
+    e1 = frame[:, 1]
+    e2 = frame[:, 2]
+    e3 = frame[:, 3]
+    y_axial = y_a ⋅ e1
+    y_transverse = sqrt(1 - y_axial^2)
+    # Frame spin, element axes: chord_spin·(v_a − v_b) + roll_spin·ω_a.
+    chord_spin = [(y_axial / y_transverse) .* e3'; e3'; -e2'] ./ len
+    roll_spin = [(y_a × e3)' ./ y_transverse; zeros(2, 3)]
+    blank = zeros(3, 3)
+    node_a = rotation_vector_jacobian(D_a) *
+             [-chord_spin (frame' .- roll_spin) chord_spin blank]
+    node_b = rotation_vector_jacobian(D_b) *
+             [-chord_spin -roll_spin chord_spin frame']
+    return [-e1' zeros(1, 3) e1' zeros(1, 3); node_a; node_b]
+end
+
+"""
+    timoshenko_generalized_forces(rigidities, L0, deformation) -> Vector
+
+Gradient of the Timoshenko element energy with respect to `deformation = (len − L0,
+θ_a, θ_b)` for the six `rigidities` of the strains of [`timoshenko_strain_map`](@ref),
+held at their current values. Linear in `deformation`, so β times the deformation rates
+gives the Rayleigh damping forces.
+"""
+function timoshenko_generalized_forces(rigidities, L0, deformation)
+    strain_map = timoshenko_strain_map(L0)
+    return L0 .* (strain_map' * (rigidities .* (strain_map * deformation)))
+end
+
+"""
+    timoshenko_nodal_wrench(formulation, tube_idx, params, frame, len, R_a, R_b, theta_a,
+                            theta_b, node_velocity) -> Vector
+
+Restoring wrench `(force_a, moment_a, force_b, moment_b)` (world, at the anchors) of
+Timoshenko tube `tube_idx` of the run `params` reads, in its [`TubeFormulation`](@ref).
+[`ForceLaws`](@ref): the [`timoshenko_local_wrench`](@ref) at the rigidities of the
+current strains, plus Rayleigh damping at the deformation rates. [`StrainEnergy`](@ref):
+minus the gradient of [`timoshenko_strain_energy`](@ref), plus Rayleigh damping β times
+its generalized forces at the deformation rates. `node_velocity` stacks the anchors'
+`(v_a, ω_a, v_b, ω_b)`.
+"""
+function timoshenko_nodal_wrench(::ForceLaws, tube_idx, params, frame, len, R_a, R_b,
+                                 theta_a, theta_b, node_velocity)
+    tube = params.tubes[tube_idx]
+    L0 = tube.rest_length
+    δ = len - L0
+    ε, κx, κy, κz, γy, γz = timoshenko_strain_map(L0) * [δ; theta_a; theta_b]
+    rigidities = (timoshenko_rigidity(tube_idx, params, :EA, ε),
+                  timoshenko_rigidity(tube_idx, params, :GA, γy),
+                  timoshenko_rigidity(tube_idx, params, :GA, γz),
+                  timoshenko_rigidity(tube_idx, params, :GJ, κx),
+                  timoshenko_rigidity(tube_idx, params, :EIy, κy),
+                  timoshenko_rigidity(tube_idx, params, :EIz, κz))
+    velocity_a, spin_a = node_velocity[1:3], node_velocity[4:6]
+    velocity_b, spin_b = node_velocity[7:9], node_velocity[10:12]
+    Δv = velocity_b .- velocity_a
+    axis = frame[:, 1]
+    # Element-frame spin: roll follows node A, tilt is the chord's own rotation
+    # rate. Subtracting it leaves deformation rate only, so rigid motion is mute.
+    frame_spin = (axis ⋅ spin_a) .* axis .+ (axis × Δv) ./ len
+    beta = tube.damping
+    stiff = timoshenko_local_wrench(rigidities, L0, tube.shear_coeff, δ, theta_a, theta_b)
+    damp = timoshenko_local_wrench(rigidities, L0, tube.shear_coeff, beta * (Δv ⋅ axis),
+        beta .* (frame' * (spin_a .- frame_spin)),
+        beta .* (frame' * (spin_b .- frame_spin)))
+    return reduce(vcat, [frame * (stiff[i] .+ damp[i]) for i in 1:4])
+end
+
+function timoshenko_nodal_wrench(::StrainEnergy, tube_idx, params, frame, len, R_a, R_b,
+                                 theta_a, theta_b, node_velocity)
+    tube = params.tubes[tube_idx]
+    L0 = tube.rest_length
+    kinematic_map = timoshenko_kinematic_map(frame, len, R_a[:, 2],
+        node_misalignment(frame, R_a, collect(tube.R_a_rel0)),
+        node_misalignment(frame, R_b, collect(tube.R_b_rel0)))
+    deformation = [len - L0; theta_a; theta_b]
+    ε, κx, κy, κz = timoshenko_strain_map(L0) * deformation
+    GA = timoshenko_rigidity(tube_idx, params, :GA, 0.0)
+    shear_coeff = tube.shear_coeff
+    rigidities = [timoshenko_rigidity(tube_idx, params, :EA, ε),
+        timoshenko_rigidity(tube_idx, params, :GJ, κx),
+        timoshenko_rigidity(tube_idx, params, :EIy, κy),
+        timoshenko_rigidity(tube_idx, params, :EIz, κz),
+        mean_rotation_rigidity(L0, shear_coeff,
+                               timoshenko_rigidity(tube_idx, params, :EIy, 0.0), GA),
+        mean_rotation_rigidity(L0, shear_coeff,
+                               timoshenko_rigidity(tube_idx, params, :EIz, 0.0), GA)]
+    rates = kinematic_map * node_velocity
+    generalized = timoshenko_generalized_forces(rigidities, L0,
+        deformation .+ tube.damping .* rates)
+    return -(kinematic_map' * generalized)
+end
+
+"""
     timoshenko_element_wrench(tube_idx, params; frame, theta_a, theta_b, force_a, force_b,
         moment_a, moment_b, pos_a, R_a, com_a, com_vel_a, omega_a_w,
         pos_b, R_b, com_b, com_vel_b, omega_b_w)
 
-Corotational Timoshenko element wrench of tube `tube_idx` of the run `params` reads.
-Given the two nodes' world poses (`pos`, `R_b_to_w`, `com`, `com_vel`, world spin
-`omega_w`) and the tube's rest geometry/rigidities, it builds the
-element frame and per-node deformations, evaluates the consistent Timoshenko stiffness
-(axial, torsion, two bending planes with shear reduction `Φ`) and damping, and returns
-`(tear_eqs, force_on_a, moment_on_a, force_on_b, moment_on_b)` — the restoring wrench on
-each node (world frame, transported to each COM). `frame`/`theta_a`/`theta_b`/`force_a`/
-`force_b`/`moment_a`/`moment_b` are caller-supplied **torn** variables, array slices or
-standalone ones as the caller binds them, so the reused frame/force subtrees are not
-re-embedded; `tear_eqs` binds them.
+Corotational Timoshenko element wrench ([`timoshenko_nodal_wrench`](@ref)) of tube
+`tube_idx` in its [`TubeFormulation`](@ref), from the two nodes' world poses (`pos`,
+`R_b_to_w`, `com`, `com_vel`, world spin `omega_w`). Returns
+`(tear_eqs, force_on_a, moment_on_a, force_on_b, moment_on_b)`, the wrench on each node
+transported to its COM. `frame`/`theta_a`/`theta_b`/`force_a`/`force_b`/`moment_a`/
+`moment_b` are caller-supplied **torn** variables, array slices or standalone ones, so
+the reused frame/force subtrees are not re-embedded; `tear_eqs` binds them.
 """
 function timoshenko_element_wrench(tube_idx, params;
         frame, theta_a, theta_b, force_a, force_b, moment_a, moment_b,
         pos_a, R_a, com_a, com_vel_a, omega_a_w,
         pos_b, R_b, com_b, com_vel_b, omega_b_w)
     tp = params.tubes[tube_idx]
-    anchor_a = collect(tp.anchor_a_b)
-    anchor_b = collect(tp.anchor_b_b)
     Ra = collect(R_a)
     Rb = collect(R_b)
-    x_a = collect(pos_a) .+ Ra * anchor_a
-    x_b = collect(pos_b) .+ Rb * anchor_b
-    e1, e2, e3, len = timoshenko_element_frame(x_a, x_b, Ra)
-    frame_expr = [e1[1] e2[1] e3[1];
-                  e1[2] e2[2] e3[2];
-                  e1[3] e2[3] e3[3]]
-    element_frame = collect(frame)
-    L0 = tp.rest_length
-    R_a_rel0 = collect(tp.R_a_rel0)
-    R_b_rel0 = collect(tp.R_b_rel0)
-    Da = (element_frame' * Ra) * R_a_rel0'
-    Db = (element_frame' * Rb) * R_b_rel0'
-    θ_a_expr = [0.5 * (Da[3, 2] - Da[2, 3]),
-                0.5 * (Da[1, 3] - Da[3, 1]),
-                0.5 * (Da[2, 1] - Da[1, 2])]
-    θ_b_expr = [0.5 * (Db[3, 2] - Db[2, 3]),
-                0.5 * (Db[1, 3] - Db[3, 1]),
-                0.5 * (Db[2, 1] - Db[1, 2])]
-    θ_a = collect(theta_a)
-    θ_b = collect(theta_b)
-    δ = len - L0
-    kshear = tp.shear_coeff
-    ε = δ / L0
-    κt = (θ_b[1] - θ_a[1]) / L0
-    κy = (θ_b[2] - θ_a[2]) / L0
-    κz = (θ_b[3] - θ_a[3]) / L0
-    γy = 0.5 * (θ_a[2] + θ_b[2])
-    γz = 0.5 * (θ_a[3] + θ_b[3])
-    rigidities = (timoshenko_rigidity(tube_idx, params, :EA, ε),
-                  timoshenko_rigidity(tube_idx, params, :GA, γy),
-                  timoshenko_rigidity(tube_idx, params, :GA, γz),
-                  timoshenko_rigidity(tube_idx, params, :GJ, κt),
-                  timoshenko_rigidity(tube_idx, params, :EIy, κy),
-                  timoshenko_rigidity(tube_idx, params, :EIz, κz))
-    stiff = timoshenko_local_wrench(rigidities, L0, kshear, δ, θ_a, θ_b)
+    x_a = collect(pos_a) .+ Ra * collect(tp.anchor_a_b)
+    x_b = collect(pos_b) .+ Rb * collect(tp.anchor_b_b)
+    frame_expr, len = element_frame_matrix(x_a, x_b, Ra)
+    θ_a_expr, θ_b_expr = timoshenko_node_rotations(tp, collect(frame), Ra, Rb)
     ω_a_w = collect(omega_a_w)
     ω_b_w = collect(omega_b_w)
     vel_a = collect(com_vel_a) .+ (ω_a_w × (x_a .- collect(com_a)))
     vel_b = collect(com_vel_b) .+ (ω_b_w × (x_b .- collect(com_b)))
-    Δv = vel_b .- vel_a
-    axis = element_frame[:, 1]
-    stretch_vel = Δv ⋅ axis
-    # Element-frame spin: roll follows node A, tilt is the chord's own rotation
-    # rate. Subtracting it leaves deformation rate only, so rigid motion is mute.
-    frame_spin = (axis ⋅ ω_a_w) .* axis .+ (axis × Δv) ./ len
-    beta = tp.damping
-    rate_a = element_frame' * (ω_a_w .- frame_spin)
-    rate_b = element_frame' * (ω_b_w .- frame_spin)
-    damp = timoshenko_local_wrench(rigidities, L0, kshear, beta * stretch_vel,
-                                   beta .* rate_a, beta .* rate_b)
+    wrench = timoshenko_nodal_wrench(tube_formulation(params.sam, tube_idx), tube_idx,
+        params, collect(frame), len, Ra, Rb, collect(theta_a), collect(theta_b),
+        [vel_a; ω_a_w; vel_b; ω_b_w])
     tear_eqs = [
         vec(collect(frame)) ~ vec(frame_expr)
         collect(theta_a) ~ θ_a_expr
         collect(theta_b) ~ θ_b_expr
-        collect(force_a) ~ element_frame * (stiff[1] .+ damp[1])
-        collect(force_b) ~ element_frame * (stiff[3] .+ damp[3])
-        collect(moment_a) ~ element_frame * (stiff[2] .+ damp[2])
-        collect(moment_b) ~ element_frame * (stiff[4] .+ damp[4])
+        collect(force_a) ~ wrench[1:3]
+        collect(moment_a) ~ wrench[4:6]
+        collect(force_b) ~ wrench[7:9]
+        collect(moment_b) ~ wrench[10:12]
     ]
     force_on_a = collect(force_a)
     force_on_b = collect(force_b)
@@ -593,16 +772,109 @@ function timoshenko_element_wrench(tube_idx, params;
 end
 
 """
+    elastic_tube_deformation(tube, x_a, R_a, x_b, R_b) -> (offset, rotation)
+
+Deformation of an elastic tube whose run quantities are `tube` and whose anchors sit at
+`x_a`, `x_b` on bodies of rotation `R_a`, `R_b`: the anchor offset from its rest value in
+body A's frame, and the [`rotation_vector`](@ref) of the relative rotation from its rest
+value.
+"""
+elastic_tube_deformation(tube, x_a, R_a, x_b, R_b) =
+    (R_a' * (x_b .- x_a) .- collect(tube.rest_offset_a),
+     rotation_vector(collect(tube.R_rel0)' * (R_a' * R_b)))
+
+"""
+    elastic_tube_strain_energy(tube, deformation) -> Real
+
+Strain energy [J] of an elastic tube whose run quantities are `tube`, with constant
+stiffnesses, at
+`deformation = (offset, rotation)` ([`elastic_tube_deformation`](@ref)): the
+[`strain_energy`](@ref) of each of its six springs. The tube's restoring wrench is minus
+its gradient.
+"""
+function elastic_tube_strain_energy(tube, deformation)
+    stiffnesses = (tube.stiffness_axial, tube.stiffness_shear, tube.stiffness_shear,
+                   tube.stiffness_torsion, tube.stiffness_bending,
+                   tube.stiffness_bending)
+    return sum(strain_energy.(stiffnesses, deformation))
+end
+
+"""
+    elastic_tube_kinematic_map(R_a, R_rel0, R_b, chord) -> Matrix
+
+Jacobian (6×12) of an elastic tube's deformation (anchor offset in body A's
+frame, rotation vector) with respect to its anchors' motion `(v_a, ω_a, v_b, ω_b)`
+(world), for the anchor-to-anchor `chord` and the rest relative rotation `R_rel0`.
+"""
+function elastic_tube_kinematic_map(R_a, R_rel0, R_b, chord)
+    to_rest = R_rel0' * R_a'
+    spin = rotation_vector_jacobian(to_rest * R_b) * to_rest
+    blank = zeros(3, 3)
+    return [-R_a' (R_a' * cross_matrix(chord)) R_a' blank
+            blank -spin blank spin]
+end
+
+"""
+    elastic_tube_generalized_forces(tube_idx, params, deformation, rates) -> Vector
+
+Restoring force or moment of each of the six springs of elastic tube `tube_idx` of the
+run `params` reads, axial, two shear, torsion and two bending, at `deformation`, plus
+its Rayleigh damping at the deformation `rates`.
+"""
+function elastic_tube_generalized_forces(tube_idx, params, deformation, rates)
+    beta = params.tubes[tube_idx].damping
+    return [tube_stiffness_term(tube_idx, params, kind, deformation[i]) +
+            tube_rayleigh_term(tube_idx, params, kind, deformation[i], rates[i], beta)
+            for (i, kind) in enumerate((1, 2, 2, 3, 4, 4))]
+end
+
+"""
+    elastic_tube_wrench_on_b(formulation, tube_idx, params, x_a, R_a, x_b, R_b,
+                             anchor_velocity) -> Vector
+
+Restoring `(force, torque)` (world) on body B of elastic tube `tube_idx` of the run
+`params` reads, whose anchors sit at `x_a`, `x_b` on bodies of rotation `R_a`, `R_b`, in
+its [`TubeFormulation`](@ref). [`ForceLaws`](@ref): each spring's
+[`elastic_tube_generalized_forces`](@ref) along body A's axes for the offset and the
+rest-rotated axes `R_a·R_rel0` for the rotation, in small rotations.
+[`StrainEnergy`](@ref): minus the gradient of [`elastic_tube_strain_energy`](@ref), plus
+Rayleigh damping. `anchor_velocity` stacks the anchors' `(v_a, ω_a, v_b, ω_b)`.
+"""
+function elastic_tube_wrench_on_b(::ForceLaws, tube_idx, params, x_a, R_a, x_b, R_b,
+                                  anchor_velocity)
+    tube = params.tubes[tube_idx]
+    offset, rotation = elastic_tube_deformation(tube, x_a, R_a, x_b, R_b)
+    velocity_a, spin_a = anchor_velocity[1:3], anchor_velocity[4:6]
+    velocity_b, spin_b = anchor_velocity[7:9], anchor_velocity[10:12]
+    rest_axes = R_a * collect(tube.R_rel0)
+    # Corotational rate of the offset: subtracting body A's spin keeps a rigid rotation
+    # of the pair from registering as a relative anchor velocity.
+    offset_rate = R_a' * ((velocity_b .- velocity_a) .- (spin_a × (x_b .- x_a)))
+    generalized = elastic_tube_generalized_forces(tube_idx, params, [offset; rotation],
+        [offset_rate; rest_axes' * (spin_b .- spin_a)])
+    return -[R_a * generalized[1:3]; rest_axes * generalized[4:6]]
+end
+
+function elastic_tube_wrench_on_b(::StrainEnergy, tube_idx, params, x_a, R_a, x_b, R_b,
+                                  anchor_velocity)
+    tube = params.tubes[tube_idx]
+    kinematic_map = elastic_tube_kinematic_map(R_a, collect(tube.R_rel0), R_b, x_b .- x_a)
+    generalized = elastic_tube_generalized_forces(tube_idx, params,
+        vcat(elastic_tube_deformation(tube, x_a, R_a, x_b, R_b)...),
+        kinematic_map * anchor_velocity)
+    return -(kinematic_map[:, 7:12]' * generalized)
+end
+
+"""
     elastic_tube_wrench(tube_idx, params; force_w, torque_w, pos_a, R_a, com_a,
         com_vel_a, omega_a_w, pos_b, R_b, com_b, com_vel_b, omega_b_w)
 
 Lumped 6-DOF restoring wrench of elastic tube `tube_idx` ([`ElasticTubeModel`](@ref)) of
-the run `params` reads. From the relative pose of the two anchors (in body A's frame) it
-builds the per-DOF restoring force/torque (axial, shear, torsion, bending stiffness +
-damping) and returns
-`(tear_eqs, force_on_a, moment_on_a, force_on_b, moment_on_b)` — the equal-and-opposite
-wrench transported to each COM. `force_w`/`torque_w` are the caller's **torn** world-frame
-wrench variables, array slices or standalone ones as the caller binds them.
+the run `params` reads, in its [`TubeFormulation`](@ref)
+([`elastic_tube_wrench_on_b`](@ref)). Returns
+`(tear_eqs, force_on_a, moment_on_a, force_on_b, moment_on_b)`, the equal-and-opposite
+wrench transported to each COM. `force_w`/`torque_w` are the caller's **torn** world
+wrench on body B, array slices or standalone ones as the caller binds them.
 """
 function elastic_tube_wrench(tube_idx, params; force_w, torque_w,
         pos_a, R_a, com_a, com_vel_a, omega_a_w,
@@ -610,49 +882,26 @@ function elastic_tube_wrench(tube_idx, params; force_w, torque_w,
     tp = params.tubes[tube_idx]
     Ra = collect(R_a)
     Rb = collect(R_b)
-    anchor_a = collect(tp.anchor_a_b)
-    anchor_b = collect(tp.anchor_b_b)
     ca = collect(com_a)
     cb = collect(com_b)
-    pos_anchor_a = collect(pos_a) .+ Ra * anchor_a
-    pos_anchor_b = collect(pos_b) .+ Rb * anchor_b
-    rest_offset = collect(tp.rest_offset_a)
-    R_rel0 = collect(tp.R_rel0)
-    Δr_a = Ra' * (pos_anchor_b .- pos_anchor_a) .- rest_offset
-    R_rel = R_rel0' * (Ra' * Rb)
-    Δθ_a = [0.5 * (R_rel[3, 2] - R_rel[2, 3]),
-            0.5 * (R_rel[1, 3] - R_rel[3, 1]),
-            0.5 * (R_rel[2, 1] - R_rel[1, 2])]
+    pos_anchor_a = collect(pos_a) .+ Ra * collect(tp.anchor_a_b)
+    pos_anchor_b = collect(pos_b) .+ Rb * collect(tp.anchor_b_b)
+    chord = pos_anchor_b .- pos_anchor_a
     ω_a_w = collect(omega_a_w)
     ω_b_w = collect(omega_b_w)
     vel_anchor_a = collect(com_vel_a) .+ (ω_a_w × (pos_anchor_a .- ca))
     vel_anchor_b = collect(com_vel_b) .+ (ω_b_w × (pos_anchor_b .- cb))
-    # Corotational rate of Δr_a: subtracting body A's spin keeps a rigid rotation
-    # of the pair from registering as a relative anchor velocity.
-    Δv_a = Ra' * ((vel_anchor_b .- vel_anchor_a) .-
-                  (ω_a_w × (pos_anchor_b .- pos_anchor_a)))
-    Δω_a = Ra' * (ω_b_w .- ω_a_w)
-    beta = tp.damping
-    elastic(kind, Δ, rate) =
-        -tube_stiffness_term(tube_idx, params, kind, Δ) -
-        tube_rayleigh_term(tube_idx, params, kind, Δ, rate, beta)
-    force_a = [elastic(1, Δr_a[1], Δv_a[1]),
-               elastic(2, Δr_a[2], Δv_a[2]),
-               elastic(2, Δr_a[3], Δv_a[3])]
-    torque_a = [elastic(3, Δθ_a[1], Δω_a[1]),
-                elastic(4, Δθ_a[2], Δω_a[2]),
-                elastic(4, Δθ_a[3], Δω_a[3])]
-    tear_eqs = [collect(force_w) ~ Ra * force_a; collect(torque_w) ~ Ra * torque_a]
+    wrench_b = elastic_tube_wrench_on_b(tube_formulation(params.sam, tube_idx), tube_idx,
+        params, pos_anchor_a, Ra, pos_anchor_b, Rb,
+        [vel_anchor_a; ω_a_w; vel_anchor_b; ω_b_w])
+    tear_eqs = [collect(force_w) ~ wrench_b[1:3]; collect(torque_w) ~ wrench_b[4:6]]
     force_on_b = collect(force_w)
     torque_on_b = collect(torque_w)
-    arm_a = pos_anchor_a .- ca
-    arm_b = pos_anchor_b .- cb
     force_on_a = .-force_on_b
     # The massless element spans the anchor offset, so body A also carries the
     # transport couple of the transmitted force; without it the pair is a net torque.
-    moment_on_a = arm_a × force_on_a .- torque_on_b .-
-                  (pos_anchor_b .- pos_anchor_a) × force_on_b
-    moment_on_b = arm_b × force_on_b .+ torque_on_b
+    moment_on_a = (pos_anchor_a .- ca) × force_on_a .- torque_on_b .- chord × force_on_b
+    moment_on_b = (pos_anchor_b .- cb) × force_on_b .+ torque_on_b
     return (; tear_eqs, force_on_a, moment_on_a, force_on_b, moment_on_b)
 end
 
@@ -679,17 +928,9 @@ function beam_hermite_ride_expressions(tube_idx, params, point_idx;
     Rb = collect(R_b)
     x_a = collect(pos_a) .+ Ra * collect(tp.anchor_a_b)
     x_b = collect(pos_b) .+ Rb * collect(tp.anchor_b_b)
-    e1, e2, e3, beam_len = timoshenko_element_frame(x_a, x_b, Ra)
-    frame_expr = [e1[1] e2[1] e3[1];
-                  e1[2] e2[2] e3[2];
-                  e1[3] e2[3] e3[3]]
+    frame_expr, beam_len = element_frame_matrix(x_a, x_b, Ra)
     element_frame = frame === nothing ? frame_expr : collect(frame)
-    Da = (element_frame' * Ra) * collect(tp.R_a_rel0)'
-    Db = (element_frame' * Rb) * collect(tp.R_b_rel0)'
-    θ_a_expr = [0.5 * (Da[3, 2] - Da[2, 3]), 0.5 * (Da[1, 3] - Da[3, 1]),
-                0.5 * (Da[2, 1] - Da[1, 2])]
-    θ_b_expr = [0.5 * (Db[3, 2] - Db[2, 3]), 0.5 * (Db[1, 3] - Db[3, 1]),
-                0.5 * (Db[2, 1] - Db[1, 2])]
+    θ_a_expr, θ_b_expr = timoshenko_node_rotations(tp, element_frame, Ra, Rb)
     θ_a = theta_a === nothing ? θ_a_expr : collect(theta_a)
     θ_b = theta_b === nothing ? θ_b_expr : collect(theta_b)
     sfrac = params.points[point_idx].beam_frac
