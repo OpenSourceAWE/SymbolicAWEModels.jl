@@ -2,7 +2,7 @@
 
 julia_version = "1.12.7"
 manifest_format = "2.0"
-project_hash = "112449a4e38e9a392e1ac887d5f19b9d8d6fc319"
+project_hash = "7ce2f48463ebc0c1e4cc4c55e05f505fb7d279f1"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -3365,7 +3365,7 @@ version = "1.29.0"
 
 [[deps.VortexStepMethod]]
 deps = ["Arrow", "Colors", "DefaultApplication", "DelimitedFiles", "DifferentiationInterface", "FiniteDiff", "ForwardDiff", "Interpolations", "LaTeXStrings", "LinearAlgebra", "Logging", "Measures", "NPZ", "NonlinearSolve", "Parameters", "Pkg", "PreallocationTools", "PrecompileTools", "Printf", "RecursiveArrayTools", "SciMLBase", "Serialization", "StaticArrays", "Statistics", "StructMapping", "Timers", "Xfoil", "YAML"]
-git-tree-sha1 = "9fb8a6ce6048b77dab21edc52e1b2a759905e42c"
+git-tree-sha1 = "0ca7675da5814d70c837c8da35e6199c122f8905"
 repo-rev = "agent/SymbolicAWEModels.jl-511"
 repo-url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl"
 uuid = "ed3cd733-9f0f-46a9-93e0-89b8d4998dd9"
