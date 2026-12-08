@@ -97,7 +97,8 @@ export AbstractAeroModel, AeroNone, AeroDirect, AeroLinearized, AeroPlate,
 export check_live_polar
 export aero_component
 export UnsteadyAero, LagScope, NO_LAG, WING_LAG, SECTION_LAG, unsteady_aero,
-       apply_apparent_mass!, panel_separation
+       apply_apparent_mass!, panel_separation, SectionLagModel, section_lag_model,
+       section_lift_loop
 export WindMode, ProfileWind, PerPointWind, per_point_wind
 
 # --- High-Level Simulation Functions (Workers) ---
@@ -228,6 +229,7 @@ include("aero_modes/continuous.jl")
 include("aero_modes/pressure.jl")
 include("aero_modes/live_polar.jl")
 include("aero_modes/plate.jl")
+include("aero_modes/section_loops.jl")
 # Winch models; loaded after generate_system for the MTK/flat-params it uses.
 include("winch_models/common.jl")
 include("winch_models/torque.jl")

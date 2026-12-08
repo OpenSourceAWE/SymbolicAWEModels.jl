@@ -21,3 +21,8 @@ path = ["docs/.gitignore", "docs/src/assets/*.png", "docs/src/assets/*.svg",
         "CITATION.cff", ".zenodo.json"]
 SPDX-FileCopyrightText = "2025 Bart van de Lint, Jelle Poland, Uwe Fechner"
 SPDX-License-Identifier = "LGPL-3.0-only"
+
+[[annotations]]
+path = ["test/data/glasgow_naca0012/*.csv"]
+SPDX-FileCopyrightText = "2017 R. B. Green and A. Giuni, University of Glasgow, dynamic stall database, doi:10.5525/gla.researchdata.464"
+SPDX-License-Identifier = "CC-BY-4.0"
