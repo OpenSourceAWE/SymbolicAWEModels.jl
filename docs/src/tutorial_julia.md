@@ -346,7 +346,7 @@ sys.winches[:winch]       # Access winch by name
 |------|------------|-------|---------|
 | `Point` | `Point(; name, pos_ENU, fixed, body, tube, extra_mass, model)` | [`PointModel`](@ref) | Mass node |
 | `Segment` | `KiteGeometry.line_segment(name, (p_i, p_j), set, materials; ...)` | [`SegmentSpring`](@ref) | Spring-damper |
-| `Tether` | `Tether(; name, segments, start_point, end_point, ...)` | — | Winch-controlled segments |
+| `Tether` | `Tether(; name, segments, start_point, end_point, ..., model)` | [`TetherModel`](@ref) | Winch-controlled segments |
 | `Winch` | `Winch(; name, tethers, winch_point, gear_ratio, drum_radius, model)` | [`WinchModel`](@ref) | Torque-controlled motor |
 | `Pulley` | `Pulley(; name, segments, model)` | [`PulleyModel`](@ref) | Equal-tension constraint |
 | `SpanwiseStation` | `SpanwiseStation(; name, wing, points, model)` | [`StationModel`](@ref) | Wing twist section |

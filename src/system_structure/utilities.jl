@@ -525,6 +525,24 @@ set_body_frame_damping(components::AbstractVector, damping::Union{Real, Abstract
     assign_damping!(components, :body_frame_damping, damping, idxs)
 
 """
+    damp_tether_points!(sys::SystemDefinition) -> sys
+
+Give every inner point of each tether of `sys` whose [`TetherModel`](@ref) sets a
+`body_frame_damping`, and that sets none of its own, the tether's.
+"""
+function damp_tether_points!(sys::SystemDefinition)
+    for tether in sys.tethers
+        tether.model isa TetherModel || continue
+        damping = tether.body_frame_damping
+        isnothing(damping) && continue
+        inner = KiteGeometry.tether_ordered_point_idxs(tether, sys.segments)[2:(end - 1)]
+        undamped = filter(i -> isnothing(sys.points[i].body_frame_damping), inner)
+        set_body_frame_damping(sys, damping, undamped)
+    end
+    return sys
+end
+
+"""
     set_angular_damping(bodies::AbstractVector, damping[, idxs])
 
 Set the angular damping coefficient of rigid bodies: the spin relative to the

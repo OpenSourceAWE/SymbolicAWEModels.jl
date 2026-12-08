@@ -471,7 +471,7 @@ end
     run_topology(sys, n_corners)
 
 The lookups of the structure of definition `sys` a run reads its items by: each point's
-segments and wing, each segment's tether and pulley with its side of it, each wing's
+segments, wing and [`damping_wings`](@ref), each segment's tether and pulley with its side of it, each wing's
 stations and body, each body's wing, and the slots of each group of `SysState`
 positions, `n_corners` of them for the wings' aero log points.
 """
@@ -481,8 +481,10 @@ function run_topology(sys, n_corners)
         body_wings[wing.body] = wing_idx
     end
     slots = position_slots(sys, n_corners)
-    return (; point_segments = point_segments(sys),
-            point_wings = point_wings(sys, body_wings),
+    on_point = point_segments(sys)
+    wings = point_wings(sys, body_wings)
+    return (; point_segments = on_point, point_wings = wings,
+            damping_wings = damping_wings(sys, wings, body_wings, on_point),
             segment_tethers = segment_tethers(sys),
             segment_pulleys = segment_pulleys(sys),
             wing_stations = [station_indices(sys, wing_idx)
@@ -523,6 +525,87 @@ function point_wings(sys, body_wings)
     return wings
 end
 
+"""
+    damping_wings(sys, wings, body_wings, on_point) -> Vector{Union{Nothing, Int}}
+
+For each point of `sys`, the wing whose [`small_earth_frame`](@ref) its body-frame damping
+acts against, `nothing` for none: its own wing of `wings`, else, for a free point of no
+wing that sets `body_frame_damping`, the wing its tether, bridle or KCU chain hangs from.
+Such a point belongs to a wing when the free points of no wing it is joined to by the
+segments `on_point`, without crossing a world-fixed point, touch points of that wing and
+of no other; a point riding a body counts for the body's wing, `body_wings`, or the wing
+its `wing` column names. A damped free point of no wing errors.
+"""
+function damping_wings(sys, wings, body_wings, on_point)
+    damping = copy(wings)
+    fixed = falses(length(sys.points))
+    for winch in sys.winches
+        fixed[winch.winch_point] = true
+    end
+    for (i, point) in enumerate(sys.points)
+        body = point.body
+        point.fixed && (fixed[i] = true)
+        isnothing(body) || (sys.bodies[body].fixed && (fixed[i] = true))
+    end
+    loose = [isnothing(wings[i]) && !fixed[i] && point_type(point) == DYNAMIC
+             for (i, point) in enumerate(sys.points)]
+    neighbours = [[only(setdiff(sys.segments[k].points, i)) for k in on_point[i]]
+                  for i in eachindex(sys.points)]
+    seen = falses(length(sys.points))
+    for start in findall(loose)
+        seen[start] && continue
+        chain, touched = loose_chain!(seen, neighbours, loose, start), Set{Int}()
+        for i in chain, next in neighbours[i]
+            (loose[next] || fixed[next]) && continue
+            wing = rides_wing(sys, wings, body_wings, next)
+            isnothing(wing) || push!(touched, wing)
+        end
+        length(touched) == 1 || continue
+        for i in chain
+            isnothing(sys.points[i].body_frame_damping) || (damping[i] = only(touched))
+        end
+    end
+    for (i, point) in enumerate(sys.points)
+        loose[i] && isnothing(damping[i]) && !iszero(per_axis(point.body_frame_damping)) &&
+            error("Point $(point.name) sets body_frame_damping but belongs to no wing, " *
+                  "so it has no frame to damp in.")
+    end
+    return damping
+end
+
+"""The wing point `i` of `sys` is part of: its own of `wings`, else the wing whose body it
+rides (`body_wings`), else the wing its body's `wing` column names; `nothing` for none."""
+function rides_wing(sys, wings, body_wings, i)
+    isnothing(wings[i]) || return wings[i]
+    body = sys.points[i].body
+    isnothing(body) && return nothing
+    body_wings[body] == 0 || return body_wings[body]
+    parent = sys.bodies[body].wing
+    isnothing(parent) && return nothing
+    return parent isa Integer ? Int(parent) : KiteGeometry.row_index(sys.wings, parent)
+end
+
+"""
+    loose_chain!(seen, neighbours, loose, start) -> Vector{Int}
+
+The `loose` points joined to `start` through `loose` points by their segment
+`neighbours`, marking each `seen`.
+"""
+function loose_chain!(seen, neighbours, loose, start)
+    chain, queue = Int[], [start]
+    seen[start] = true
+    while !isempty(queue)
+        i = pop!(queue)
+        push!(chain, i)
+        for next in neighbours[i]
+            (loose[next] && !seen[next]) || continue
+            seen[next] = true
+            push!(queue, next)
+        end
+    end
+    return chain
+end
+
 """The pulley each segment of `sys` runs over and its side of it, `(0, 0)` for none."""
 function segment_pulleys(sys)
     over = fill((0, 0), length(sys.segments))
@@ -546,6 +629,16 @@ point_wing(sam, i) = sam.topology.point_wings[i]
 
 """The wing whose body is body `body_idx` of `sam`, 0 for none."""
 body_wing(sam, body_idx) = sam.topology.body_wings[body_idx]
+
+"""The wing whose frame point `i` of `sam` is damped in ([`damping_wings`](@ref)),
+`nothing` for none."""
+damping_wing(sam, i) = sam.topology.damping_wings[i]
+
+"""The body of the wing whose frame point `i` of `sam` is damped in, 0 for none."""
+function damping_wing_body(sam, i)
+    wing_idx = damping_wing(sam, i)
+    return isnothing(wing_idx) ? 0 : wing_body(sam, wing_idx)
+end
 
 """The body of wing `wing_idx` of `sam`."""
 wing_body(sam, wing_idx) = getfield(sam, :topology).wing_bodies[wing_idx]
