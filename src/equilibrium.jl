@@ -64,8 +64,8 @@ The inertia of station `idx`'s twist about its hinge [kg m²], as the model's
 [`station_dynamics`](@ref) has it at the current state.
 """
 function twist_inertia(sam::SymbolicAWEModel, model, idx)
-    (; f, u, p, t) = sam.integrator
-    inputs = refresh_outputs!(f.f, u, p, t).input
+    (; u, p, t) = sam.integrator
+    inputs = refresh_outputs!(sam.prob.get_all_state.rhs, u, p, t).input
     node_mass = inputs[only(buffer_slots(model.system, model.twist_instances[idx],
                                          :inputs, :node_mass_in))]
     body_mass = run_value(sam, :spanwise_stations, idx, :body_mass)
