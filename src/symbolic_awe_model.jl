@@ -247,6 +247,9 @@ $(TYPEDFIELDS)
     "Access to the integrator's parameters by the path each is read from"
     parameter_access::Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess} =
         Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess}()
+    "The parameters `set_run_value!` wrote, by path, which a `reinit!` keeps"
+    run_parameters::Dict{Tuple{Symbol, Int, Symbol}, Any} =
+        Dict{Tuple{Symbol, Int, Symbol}, Any}()
     "Relative start time of the current time interval"
     t_0::SimFloat = 0.0
     "Number of next_step! calls"

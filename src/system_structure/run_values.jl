@@ -381,7 +381,18 @@ function set_spec_value!(::Parameter, sam, ::Val{C}, i, ::Val{Q}, value) where {
     access = parameter_access(sam, (C, i, Q))
     isnothing(access) && error("$C $i: $Q is not a parameter of this model")
     write_parameter!(access, integrator, value)
+    getfield(sam, :run_parameters)[(C, i, Q)] = copy(value)
     return value
+end
+
+"""Write the parameters `set_run_value!` gave the run `sam` to `target`, a problem or
+an integrator of it."""
+function restore_run_parameters!(sam, target)
+    for (path, value) in getfield(sam, :run_parameters)
+        access = parameter_access(sam, path)
+        isnothing(access) || write_parameter!(access, target, value)
+    end
+    return nothing
 end
 
 """

@@ -589,6 +589,7 @@ function init!(sam::SymbolicAWEModel;
     analytic_jacobian = something(analytic_jacobian,
                                   default_analytic_jacobian(sam.backend))
     prn && @info "Initializing $(sam.definition.metadata.name) model..."
+    empty!(getfield(sam, :run_parameters))
     isnothing(sam.set) && error("init!: $(sam.definition.metadata.name) has no settings")
     if isnothing(remake)
         remake = has_custom_component(sam)
@@ -730,6 +731,7 @@ function reinit!(
         sam.integrator = nothing
         # A trailing reinit! would re-solve the DAE init and discard this synced state.
         sync_run_params!(prob.param_sync, prob.prob, sam)
+        restore_run_parameters!(sam, prob.prob)
         sync_initial!(prob.initial_sync, prob.prob, sam)
         seed_set_values!(prob.prob)
         prn && @info "JIT-compiling the RHS and building the integrator (first " *
