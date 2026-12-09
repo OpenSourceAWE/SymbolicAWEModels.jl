@@ -40,12 +40,12 @@ function create_vsm_wing(set::Settings, vsm_set::VortexStepMethod.VSMSettings;
 end
 
 """
-    mesh_unit_inertia(obj_path) -> (com, unit_inertia)
+    unit_inertia_from_obj(obj_path) -> (com, unit_inertia)
 
 The centre [m] and the per-unit-mass inertia [m²] about it of the triangulated `.obj`
 surface at `obj_path`, its mass spread evenly over its area, in the mesh's own frame.
 """
-function mesh_unit_inertia(obj_path)
+function unit_inertia_from_obj(obj_path)
     vertices, faces = VortexStepMethod.ObjAdapter.read_faces(obj_path)
     triangles = [mesh_triangle(vertices, face, obj_path) for face in faces]
     areas = [norm(cross(b - a, c - a)) / 2 for (a, b, c) in triangles]

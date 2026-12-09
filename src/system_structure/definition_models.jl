@@ -368,7 +368,7 @@ function KiteGeometry.wing_spec(model::WingModel, set::Settings)
     obj_path = joinpath(get_data_path(), set.model)
     (spec.particle || !isfile(obj_path) ||
      !isnothing(spec.com) && !isnothing(spec.unit_inertia)) && return spec
-    com, unit_inertia = mesh_unit_inertia(obj_path)
+    com, unit_inertia = unit_inertia_from_obj(obj_path)
     return KiteGeometry.WingSpec(spec.particle, spec.origin, spec.frame,
                                  something(spec.com, com),
                                  something(spec.unit_inertia, unit_inertia))

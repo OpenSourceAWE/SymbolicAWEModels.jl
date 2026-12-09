@@ -76,7 +76,7 @@ export PointModel, StationModel, SegmentSpring, TetherModel, PulleyModel, WinchM
 export TimoshenkoTubeModel, ElasticTubeModel, TubeFormulation, ForceLaws, StrainEnergy
 export segment_role
 export VSMEngine, AbstractVSMAero
-export create_plate_interpolations
+export create_plate_interpolations, unit_inertia_from_obj
 
 # Inflated-tube rigidity laws
 export TubeRigidityLaw, TUBE_SHEAR_COEFF, TUBE_POISSON_RATIO

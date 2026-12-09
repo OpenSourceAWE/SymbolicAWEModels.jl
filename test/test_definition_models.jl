@@ -63,11 +63,13 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
         mesh_set = Settings("system.yaml")
         mesh_set.model = "plate.obj"
         rigid = SymbolicAWEModels.WingModel(; dynamics_type="RIGID_DYNAMICS")
+        com, unit_inertia = unit_inertia_from_obj(joinpath(mesh_dir, "plate.obj"))
+        @test com ≈ [1.0, 0.5, 3.0]
+        @test unit_inertia ≈ [1/12 0 0; 0 4/12 0; 0 0 5/12] atol=1e-12
         set_data_path(mesh_dir)
         try
             spec = wing_spec(rigid, mesh_set)
-            @test spec.com ≈ [1.0, 0.5, 3.0]
-            @test spec.unit_inertia ≈ [1/12 0 0; 0 4/12 0; 0 0 5/12] atol=1e-12
+            @test spec.com == com && spec.unit_inertia == unit_inertia
             given = SymbolicAWEModels.WingModel(; dynamics_type="RIGID_DYNAMICS",
                                                 com=[0.2, 0.0, 2.0])
             @test wing_spec(given, mesh_set).com == [0.2, 0.0, 2.0]
