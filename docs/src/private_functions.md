@@ -157,6 +157,7 @@ SymbolicAWEModels.sync_aero_density!
 SymbolicAWEModels.load_serialized_model!
 SymbolicAWEModels.in_memory
 SymbolicAWEModels.default_autodiff
+SymbolicAWEModels.KERNEL_JACOBIAN_CHUNK
 SymbolicAWEModels.default_analytic_jacobian
 SymbolicAWEModels.default_sparse
 SymbolicAWEModels.default_linsolve
