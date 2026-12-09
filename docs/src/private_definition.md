@@ -24,6 +24,10 @@ SymbolicAWEModels.wing_station_idxs
 SymbolicAWEModels.unit_inertia_tensor
 SymbolicAWEModels.matrix_rows
 KiteGeometry.wing_spec(::SymbolicAWEModels.WingModel)
+KiteGeometry.wing_spec(::SymbolicAWEModels.WingModel, ::SymbolicAWEModels.Settings)
+SymbolicAWEModels.mesh_unit_inertia
+SymbolicAWEModels.mesh_triangle
+SymbolicAWEModels.triangle_second_moment
 SymbolicAWEModels.BodyModel
 SymbolicAWEModels.register_definition_models
 ```
