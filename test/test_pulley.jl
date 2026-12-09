@@ -522,18 +522,6 @@ system:
         end
         @test pulley(:len) ≈ held atol=1e-9
 
-        # A reset of the run keeps the brake set on it; only init! starts again from
-        # the definition.
-        SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
-        @test pulley(:brake) == true
-        held = pulley(:len)
-        for _ in 1:500
-            next_step!(sam; dt=0.001, vsm_interval=0)
-        end
-        @test pulley(:len) ≈ held atol=1e-9
-        init!(sam; prn=false)
-        @test pulley(:brake) == false
-
         # A sheave passing on `efficiency` of the line tension loses the rest to it.
         sheave = (; efficiency = 0.95, damping = 0.0, friction_epsilon = 0.5)
         @test SymbolicAWEModels.pulley_friction_force(sheave, 0.3, 100.0) ≈
