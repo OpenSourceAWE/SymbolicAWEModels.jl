@@ -174,10 +174,12 @@ function continuous_wing_model()
 end
 
 """The argument types a solver's function wrapper `f` is compiled for."""
-wrapped_signatures(f) = [wrapper.parameters[2] for wrapper in fieldtype(typeof(f), 1).parameters]
+wrapped_signatures(f) =
+    [wrapper.parameters[2] for wrapper in fieldtype(typeof(f), 1).parameters]
 
 """The forward-mode choice inside the solver's `autodiff`, sparse or not."""
-solver_forward_mode(autodiff) = hasproperty(autodiff, :dense_ad) ? autodiff.dense_ad : autodiff
+solver_forward_mode(autodiff) =
+    hasproperty(autodiff, :dense_ad) ? autodiff.dense_ad : autodiff
 
 """The composed Jacobian `sam`'s problem holds, out of its function wrapper."""
 composed_jacobian(sam) = SciMLBase.unwrapped_f(sam.prob.prob.f.jac)
