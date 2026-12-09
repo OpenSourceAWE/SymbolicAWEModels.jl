@@ -30,7 +30,7 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, wing_points, unsteady_aero,
-    panel_apparent_mass, panel_chord_width, wagner_enabled, structure_hash,
+    panel_apparent_mass, panel_chord_width, wagner_enabled, model_key,
     update_run_state!, aero_scatter_entries, apparent_mass_carriers,
     wagner_reference_frame, air_density
 using KiteUtils
@@ -197,16 +197,16 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         # structure, because it is what adds or removes the two states.
         set, slow, _, vsm_set, aero = build_unsteady_case(root, "wag_tune"; wagner=true,
                                            rates=(0.02, 0.15))
+        key(sam) = model_key(sam; sparse=false, analytic_jacobian=false)
         slow_sam = SymbolicAWEModel(set, slow; vsm_set, aero)
-        slow_hash = structure_hash(slow_sam)
+        slow_key = key(slow_sam)
         unsteady_aero(slow_sam.aero[1]).wagner_rates = [0.0455, 0.3]
         unsteady_aero(slow_sam.aero[1]).wagner_gains = [0.2, 0.4]
-        @test structure_hash(slow_sam) == slow_hash
+        @test key(slow_sam) == slow_key
 
         off_set, off, _, vsm_set, off_aero = build_unsteady_case(root, "wag_tune";
                                                                  wagner=false)
-        @test structure_hash(SymbolicAWEModel(off_set, off; vsm_set,
-                                              aero=off_aero)) != slow_hash
+        @test key(SymbolicAWEModel(off_set, off; vsm_set, aero=off_aero)) != slow_key
     end
 
     @testset "Wagner: two states for the whole wing" begin

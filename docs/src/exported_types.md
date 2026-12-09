@@ -34,7 +34,6 @@ AeroPressure
 UnsteadyAero
 aero_component
 is_builtin_aero
-aero_hash_id
 ```
 
 ## Winch models
@@ -76,12 +75,16 @@ system_definition(::AbstractString, ::Any)
 PointModel
 StationModel
 SegmentSpring
+TetherModel
 PulleyModel
 WinchModel
 VSMEngine
 create_plate_interpolations
 TimoshenkoTubeModel
 ElasticTubeModel
+TubeFormulation
+ForceLaws
+StrainEnergy
 ```
 
 ## Inflated-tube rigidity

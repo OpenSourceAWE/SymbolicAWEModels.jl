@@ -294,7 +294,7 @@ exactly like the `dynamics` of a winch's [`WinchModel`](@ref). The built-in subt
 own methods. A mode supports a wing dynamics by defining the matching method,
 dispatched on [`RigidDynamics`](@ref) and/or [`ParticleDynamics`](@ref) — rigid,
 particle, or both. To plug in your own aerodynamics, subtype `AbstractAeroModel`
-and add a component builder (per dynamics you support) and a cache tag, then give
+and add a component builder (per dynamics you support), then give
 the mode to the model under the wing's name:
 
 ```julia
@@ -304,7 +304,6 @@ function SymbolicAWEModels.aero_component(::MyAero, ::SymbolicAWEModels.RigidDyn
                                           sam, wing_idx; name, params)
     # ... build and return a System with the connectors below ...
 end
-SymbolicAWEModels.aero_mode_tag(::Type{MyAero}) = "myaero"
 
 sam = SymbolicAWEModel(set, sys; aero = Dict(:kite => MyAero()))
 ```
@@ -329,7 +328,7 @@ the mode:
   custom mode draws with full Makie access (default: draws nothing).
 - **Traits**: [`couples_to_sections`](@ref) (needs per-section stations;
   default `false`) and the cache controls
-  [`is_builtin_aero`](@ref) / [`aero_hash_id`](@ref) (see below).
+  [`is_builtin_aero`](@ref) and `SymbolicAWEModels.run_fields` (see below).
 
 Subtyping [`AbstractVSMAero`](@ref) (a [`VSMEngine`](@ref) in an `engine` field,
 exposed via [`vsm_engine`](@ref), built by a model from an [`AeroSpec`](@ref) on the
@@ -359,9 +358,10 @@ and logged as wing state — no extra method needed.
 
 A custom model returns `false` from [`is_builtin_aero`](@ref) by default, so its
 equations bypass the compiled-model cache and `init!` rebuilds (via
-`has_custom_component`). Structural fields that change the _generated equations_
-must be reported by [`aero_hash_id`](@ref); runtime-mutable fields must not
-(they are read live, see below).
+`has_custom_component`). Every field of a mode enters the compiled model's key
+([`model_key`](@ref)) by value; a field whose numbers the run syncs in (read live, see
+below) is named by a `SymbolicAWEModels.run_fields` method for the mode's type, so it
+counts by type and size only.
 
 ### Live-updating fields
 
@@ -393,8 +393,7 @@ sam.aero[1].CL = 0.8
 A numeric field becomes a scalar/array param; a **callable** field (an
 interpolation or polar) becomes a callable param applied as `CL(α)` — see
 [`ContinuousPolar`](@ref). A field that changes the equation _structure_ is a
-compile-time change (`init!(sam; remake=true)`) and belongs in
-[`aero_hash_id`](@ref).
+compile-time change, which `init!` sees in the model's key and compiles.
 
 !!! note "Zero-allocation RHS" The built-in modes generate an allocation-free
 ODE RHS (asserted by `test_bench.jl`). A custom component is not tested

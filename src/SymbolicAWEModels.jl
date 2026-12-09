@@ -71,16 +71,17 @@ export ModelBackend, MonolithBackend, KernelBackend,
 # System Structure Components
 export system_definition
 export run_value, set_run_value!
-export PointModel, StationModel, SegmentSpring, PulleyModel, WinchModel, WingModel,
-       BodyModel
-export TimoshenkoTubeModel, ElasticTubeModel
+export PointModel, StationModel, SegmentSpring, TetherModel, PulleyModel, WinchModel,
+       WingModel, BodyModel
+export TimoshenkoTubeModel, ElasticTubeModel, TubeFormulation, ForceLaws, StrainEnergy
 export segment_role
 export VSMEngine, AbstractVSMAero
 export create_plate_interpolations
 
 # Inflated-tube rigidity laws
 export TubeRigidityLaw, TUBE_SHEAR_COEFF, TUBE_POISSON_RATIO
-export tube_torsion_law, tube_linear_rigidities, tube_law_rigidities, tube_bending_law
+export tube_torsion_law, tube_linear_rigidities, tube_law_rigidities, tube_bending_law,
+       tube_saturating_bending_law
 export tube_mass
 export breukels_tip_force, breukels_collapse_deflection, breukels_membrane_stiffness
 export comer_levy_bending_law, comer_levy_bending_stiffness,
@@ -103,7 +104,7 @@ export WindMode, ProfileWind, PerPointWind, per_point_wind
 export sim!, sim_reposition!
 
 # --- Low-Level Simulation Functions ---
-export find_steady_state!
+export find_steady_state!, find_equilibrium!
 export linearize!
 export set_world_frame_damping
 export set_body_frame_damping
@@ -122,7 +123,7 @@ export tether_length
 
 # --- Winch component API ---
 export AbstractWinchModel, TorqueWinch, CascadedLengthWinch
-export winch_component, is_builtin_winch, validate_winch_component
+export winch_component, is_builtin_winch, validate_winch_component, register_winch_dynamics!
 
 # --- Helper Functions ---
 export init_module
@@ -241,7 +242,9 @@ include("kernel_backend/assembly.jl")
 include("kernel_backend/state.jl")
 include("kernel_backend/jacobian.jl")
 include("kernel_backend/backend.jl")
+include("model_key.jl")
 include("simulate.jl")
+include("equilibrium.jl")
 
 """
     copy_examples()

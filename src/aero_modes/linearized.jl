@@ -16,7 +16,6 @@ end
 AeroLinearized() = AeroSpec{AeroLinearized}()
 
 is_builtin_aero(::AeroLinearized) = true
-aero_mode_tag(::Type{<:AeroLinearized}) = "lin"
 
 """
     aero_component(mode::AeroLinearized, ::RigidDynamics, sam, wing_idx; name, params)

@@ -227,12 +227,14 @@ function test_init!(
 end
 
 """
-    load_2plate_particle_sys(system_name) -> (sys, set, vsm_set)
+    load_2plate_sys(system_name; geometry="particle_structural_geometry.yaml")
+        -> (sys, set, vsm_set, transforms)
 
-The 2plate kite's particle `SystemDefinition`, its settings and its VSM settings, loaded
-from a scratch copy of `data/2plate_kite`; the global data path is left as it was.
+The 2plate kite's `SystemDefinition` of the structural `geometry` file, its settings,
+its VSM settings and its transforms, loaded from a scratch copy of `data/2plate_kite`;
+the global data path is left as it was.
 """
-function load_2plate_particle_sys(system_name)
+function load_2plate_sys(system_name; geometry = "particle_structural_geometry.yaml")
     data_path = joinpath(mktempdir(), "2plate_kite")
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path)
     data_path_before = get_data_path()
@@ -243,11 +245,10 @@ function load_2plate_particle_sys(system_name)
     for wing in vsm_set.wings
         wing.geometry_file = SymbolicAWEModels.optional_project_file("aero_geometry")
     end
-    sys, _ = load_authoring(
-        joinpath(data_path, "particle_structural_geometry.yaml");
-        name=system_name, set)
+    sys, transforms = load_authoring(joinpath(data_path, geometry);
+                                     name=system_name, set)
     set_data_path(data_path_before)
-    return sys, set, vsm_set
+    return sys, set, vsm_set, transforms
 end
 
 """
@@ -444,4 +445,18 @@ function build_plate_kite(data_root; name="plate_aero_test", azimuth=0.0, tilt=n
         rot_point=[wing_idxs[1] => 1.0], points=wing_idxs))
     place!(sys, transforms)
     return set, sys, transforms
+end
+
+"""
+    dense_jacobian(f, u, p, t)
+
+The Jacobian `f.jac` writes at `(u, p, t)`, filled into `f`'s Jacobian prototype, or a
+dense matrix where it has none, and returned dense.
+"""
+function dense_jacobian(f, u, p, t)
+    prototype = f.jac_prototype
+    filled = isnothing(prototype) ? zeros(length(u), length(u)) :
+             fill!(similar(prototype), 0)
+    f.jac(filled, u, p, t)
+    return Matrix(filled)
 end

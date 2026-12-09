@@ -14,6 +14,10 @@
 # 5. It stays finite on a `ContinuousAero` wing, whose `aero_panel` kernel is the
 #    widest one the composition differentiates
 # 6. A plan that is not finite errors instead of reaching the solver
+# 7. The solver gets the right-hand side behind a function wrapper, and a Jacobian
+#    that matches forward mode
+# 8. Two models with different polars hand the solver the same problem, function and
+#    parameter types, so its compiled code serves both
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -24,7 +28,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KernelBackend, ForwardDiff, VortexStepMethod,
+using SymbolicAWEModels: KernelBackend, ForwardDiff, SciMLBase, VortexStepMethod,
     check_jacobian_finite
 using KiteUtils
 using LinearAlgebra
@@ -51,8 +55,8 @@ points:
   data:
     - [attach_left, [-2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
     - [attach_right, [2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
-    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 5.0, 0.0, 0.2, 0.9]
-    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 5.0, 0.0, 0.3, 0.9]
+    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 0.0, 0.0, 0.2, 0.9]
+    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 0.0, 0.0, 0.3, 0.9]
 
 segments:
   headers: [name, point_i, point_j, l0, diameter_mm, youngs_modulus, damping_per_stiffness, density, compression_frac]
@@ -168,14 +172,18 @@ function continuous_wing_model()
     return sam
 end
 
-"""The composed Jacobian and a global forward-mode one, at the model's state."""
-function jacobian_pair(sam)
-    jacobian = sam.prob.prob.f.jac
-    rhs = jacobian.rhs
+"""The composed Jacobian `sam`'s problem holds, out of its function wrapper."""
+composed_jacobian(sam) = SciMLBase.unwrapped_f(sam.prob.prob.f.jac)
+
+"""
+The Jacobian `f` holds, the composed problem's by default, and a global forward-mode
+one, at the state.
+"""
+function jacobian_pair(sam, f = sam.prob.prob.f)
+    rhs = composed_jacobian(sam).rhs
     integrator = sam.integrator
     u, p, t = copy(integrator.u), integrator.p, integrator.t
-    composed = zeros(length(u), length(u))
-    jacobian(composed, u, p, t)
+    composed = dense_jacobian(f, u, p, t)
     reference = ForwardDiff.jacobian((du, x) -> rhs(du, x, p, t), similar(u), copy(u))
     return composed, reference, rhs
 end
@@ -183,6 +191,7 @@ end
 @testset "Analytical Jacobian" begin
     data_path_before = get_data_path()
     sam = jacobian_test_model(; analytic_jacobian=true)
+    wing = continuous_wing_model()
 
     @testset "Matches global forward mode" begin
         composed, reference, _ = jacobian_pair(sam)
@@ -205,7 +214,7 @@ end
         moved = copy(integrator.u)
         moved .+= 0.05 .* (1:length(moved))
         again = zeros(length(moved), length(moved))
-        sam.prob.prob.f.jac(again, moved, integrator.p, integrator.t)
+        composed_jacobian(sam)(again, moved, integrator.p, integrator.t)
         @test again != composed
         reference = ForwardDiff.jacobian(
             (du, x) -> rhs(du, x, integrator.p, integrator.t), similar(moved), moved)
@@ -213,7 +222,6 @@ end
     end
 
     @testset "Stays finite through a ContinuousAero wing's panels" begin
-        wing = continuous_wing_model()
         @test wing.integrator.t > 0.0
         composed, reference, _ = jacobian_pair(wing)
         @test all(isfinite, composed)
@@ -228,8 +236,21 @@ end
         @test plain.integrator.t > 0.0
     end
 
+    @testset "Reaches the solver behind a wrapper, with its Jacobian" begin
+        handed = sam.integrator.f
+        @test handed.f isa SciMLBase.FunctionWrappersWrappers.FunctionWrappersWrapper
+        composed, reference, _ = jacobian_pair(sam, handed)
+        @test maximum(abs, composed .- reference) < 1e-8 * maximum(abs, reference)
+    end
+
+    @testset "Hands the solver one problem type for every model" begin
+        @test typeof(wing.prob.prob) == typeof(sam.prob.prob)
+        @test typeof(wing.integrator.p) == typeof(sam.integrator.p)
+        @test typeof(wing.integrator.f) == typeof(sam.integrator.f)
+    end
+
     @testset "Errors on a plan that is not finite" begin
-        jacobian = sam.prob.prob.f.jac
+        jacobian = composed_jacobian(sam)
         integrator = sam.integrator
         @test isnothing(check_jacobian_finite(jacobian, integrator.u, integrator.p))
         broken = fill(NaN, length(integrator.u))

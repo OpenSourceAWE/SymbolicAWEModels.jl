@@ -78,7 +78,6 @@ SymbolicAWEModels.output_reach
 SymbolicAWEModels.expand_reach!
 SymbolicAWEModels.collect_reach!
 SymbolicAWEModels.global_mass_matrix
-SymbolicAWEModels.KernelParams
 SymbolicAWEModels.CallableSlot
 SymbolicAWEModels.write_callable!
 SymbolicAWEModels.CallableGroup
@@ -124,6 +123,7 @@ SymbolicAWEModels.record_build_index!
 SymbolicAWEModels.KernelJacobian
 SymbolicAWEModels.build_jacobian
 SymbolicAWEModels.check_jacobian_finite
+SymbolicAWEModels.wrap_jacobian
 SymbolicAWEModels.KernelDuals
 SymbolicAWEModels.packed_slice
 SymbolicAWEModels.fill_blocks!
@@ -149,6 +149,7 @@ SymbolicAWEModels.point_variables
 SymbolicAWEModels.point_wind_eqs
 SymbolicAWEModels.Particle
 SymbolicAWEModels.Anchor
+SymbolicAWEModels.rope_mass
 SymbolicAWEModels.pulley_rope_mass
 SymbolicAWEModels.PulleyParticle
 SymbolicAWEModels.WinchAnchor
@@ -167,6 +168,8 @@ SymbolicAWEModels.wing_frame_variables
 SymbolicAWEModels.KinematicBody
 SymbolicAWEModels.body_frame_damp_accel
 SymbolicAWEModels.small_earth_frame
+SymbolicAWEModels.wing_axes
+SymbolicAWEModels.flight_frame
 SymbolicAWEModels.frame_velocity
 SymbolicAWEModels.damping_base_position
 SymbolicAWEModels.WingNodePoint
@@ -222,7 +225,6 @@ SymbolicAWEModels.ElasticTubeComponent
 SymbolicAWEModels.TimoshenkoTubeComponent
 SymbolicAWEModels.PointRole
 SymbolicAWEModels.classify_points
-SymbolicAWEModels.point_wing_body
 SymbolicAWEModels.pulley_point_index
 SymbolicAWEModels.SegmentRole
 SymbolicAWEModels.classify_segments
@@ -237,9 +239,10 @@ SymbolicAWEModels.add_segment!
 SymbolicAWEModels.add_body!
 SymbolicAWEModels.add_kinematic_body!
 SymbolicAWEModels.wire_kinematic_body!
-SymbolicAWEModels.reads_wing_frame
-SymbolicAWEModels.wire_wing_frame!
-SymbolicAWEModels.wire_damping_base!
+SymbolicAWEModels.SOURCE_OUTPUTS
+SymbolicAWEModels.wire_links!
+SymbolicAWEModels.damping_sources
+SymbolicAWEModels.point_damping_sources
 SymbolicAWEModels.add_ride_point!
 SymbolicAWEModels.add_hermite_ride_point!
 SymbolicAWEModels.add_wing_aero!
