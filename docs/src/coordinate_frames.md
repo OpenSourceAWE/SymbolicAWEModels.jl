@@ -16,10 +16,14 @@ and dynamics:
 
 The transformation chain is:
 
-```
-             R_b_to_w, wing.pos_w
-Body frame ─────────────────────▶ World frame
-(wing-attached)                   (simulation)
+```mermaid
+flowchart LR
+    body["Body frame (b, KA)<br/>wing-attached"]
+    principal["Principal frame (p)<br/>diagonal inertia"]
+    world["World frame (w, ENU)<br/>simulation"]
+    body -->|"R_b_to_p, constant"| principal
+    principal -->|"R_p_to_w, from the state Q_p_to_w of a rigid body"| world
+    body -->|"R_b_to_w, pos_w"| world
 ```
 
 `R_b_to_w` evolves during simulation — from the quaternion state

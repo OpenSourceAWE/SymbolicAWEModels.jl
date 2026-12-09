@@ -15,15 +15,17 @@ of a system — defined in Julia code or a YAML file — and compiles it into
 an efficient ODE problem using
 [ModelingToolkit.jl](https://github.com/SciML/ModelingToolkit.jl).
 
-```text
- Define Components         Assemble             Compile            Simulate
-┌──────────────────┐    ┌──────────────┐     ┌─────────────────┐     ┌────────────┐
-│ Point, Segment,  │──▶│ System       │───▶│ SymbolicAWE     │───▶│ init!()    │
-│ Wing, Winch, ... │    │ Definition   │     │ Model           │     │ next_step! │
-│                  │    │              │     │ (symbolic eqs → │     │ sim!()     │
-│ Julia or YAML    │    │ (resolves    │     │  ODEProblem)    │     │            │
-│                  │    │  references) │     │                 │     │            │
-└──────────────────┘    └──────────────┘     └─────────────────┘     └────────────┘
+```mermaid
+flowchart LR
+    rows["Point, Segment, Wing, Winch, ...<br/>in Julia or YAML"]
+    definition["SystemDefinition and its transforms<br/>(KiteGeometry)"]
+    model["SymbolicAWEModel: one run,<br/>an aero mode per wing"]
+    compiled["ODEProblem, compiled<br/>or loaded from disk"]
+    run["next_step!, sim!"]
+    rows -->|"assemble"| definition
+    definition -->|"SymbolicAWEModel(set, sys)"| model
+    model -->|"init!"| compiled
+    compiled -->|"simulate"| run
 ```
 
 The first compilation is slow as ModelingToolkit generates and

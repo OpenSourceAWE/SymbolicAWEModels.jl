@@ -13,18 +13,8 @@ SymbolicAWEModels.jl is a **compiler** for mechanical systems, built for
 of a system — defined in Julia code or a YAML file — and compiles it into
 an efficient ODE problem using [ModelingToolkit.jl](https://github.com/SciML/ModelingToolkit.jl).
 
-The compilation pipeline works as follows:
-
-```
- Define Components         Assemble             Compile            Simulate
-┌──────────────────┐   ┌──────────────┐    ┌─────────────────┐    ┌────────────┐
-│ Point, Segment,  │──▶│ System       │───▶│ SymbolicAWE     │───▶│ init!()    │
-│ Wing, Winch, ... │   │ Definition   │    │ Model           │    │ next_step! │
-│                  │   │              │    │ (symbolic eqs → │    │ sim!()     │
-│ Julia or YAML    │   │ (resolves    │    │  ODEProblem)    │    │            │
-│                  │   │  references) │    │                 │    │            │
-└──────────────────┘   └──────────────┘    └─────────────────┘    └────────────┘
-```
+The [Architecture](pipeline.md) page draws how a description becomes a run, what a
+model holds and what one time step does.
 
 The first compilation is slow (minutes) as ModelingToolkit generates and simplifies the
 symbolic equations. The result is cached to a binary file, making subsequent runs fast
