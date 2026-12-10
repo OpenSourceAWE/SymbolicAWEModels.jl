@@ -33,7 +33,15 @@ SymbolicAWEModels.build_vsm_solver
 ```@docs
 SymbolicAWEModels.reinit!
 SymbolicAWEModels.reposition!
-SymbolicAWEModels.get_set_hash
+SymbolicAWEModels.model_key
+SymbolicAWEModels.BAKED_SETTINGS
+SymbolicAWEModels.run_fields
+SymbolicAWEModels.scratch_fields
+SymbolicAWEModels.key_walk!
+SymbolicAWEModels.key_write!
+SymbolicAWEModels.TYPE_TEXT
+SymbolicAWEModels.callables_fit
+SymbolicAWEModels.callable_types
 ```
 
 ## Physics and geometry helpers
@@ -87,7 +95,24 @@ SymbolicAWEModels.segment_spring_params
 SymbolicAWEModels.rigid_body_pose_expressions
 SymbolicAWEModels.tube_rayleigh_term
 SymbolicAWEModels.timoshenko_local_wrench
+SymbolicAWEModels.rotation_vector
+SymbolicAWEModels.rotation_vector_jacobian
+SymbolicAWEModels.cross_matrix
+SymbolicAWEModels.node_misalignment
+SymbolicAWEModels.timoshenko_node_rotations
+SymbolicAWEModels.timoshenko_strain_map
+SymbolicAWEModels.mean_rotation_rigidity
+SymbolicAWEModels.small_strain_rigidity
+SymbolicAWEModels.timoshenko_strain_energy
+SymbolicAWEModels.timoshenko_kinematic_map
+SymbolicAWEModels.timoshenko_generalized_forces
+SymbolicAWEModels.timoshenko_nodal_wrench
 SymbolicAWEModels.timoshenko_element_wrench
+SymbolicAWEModels.elastic_tube_deformation
+SymbolicAWEModels.elastic_tube_strain_energy
+SymbolicAWEModels.elastic_tube_kinematic_map
+SymbolicAWEModels.elastic_tube_generalized_forces
+SymbolicAWEModels.elastic_tube_wrench_on_b
 SymbolicAWEModels.elastic_tube_wrench
 SymbolicAWEModels.beam_hermite_ride_expressions
 SymbolicAWEModels.ground_wind_vec
@@ -131,7 +156,6 @@ SymbolicAWEModels.write_wing_scalars!
 SymbolicAWEModels.sync_aero_density!
 SymbolicAWEModels.load_serialized_model!
 SymbolicAWEModels.in_memory
-SymbolicAWEModels.backend_tag
 SymbolicAWEModels.default_autodiff
 SymbolicAWEModels.default_analytic_jacobian
 SymbolicAWEModels.default_sparse
@@ -190,7 +214,9 @@ Serialization.serialize(::Serialization.AbstractSerializer, ::SymbolicAWEModels.
 SymbolicAWEModels.segment_world_length
 SymbolicAWEModels.tube_initial_frames
 SymbolicAWEModels.rigidity_fields
+SymbolicAWEModels.tube_formulation
 SymbolicAWEModels.timoshenko_element_frame
+SymbolicAWEModels.element_frame_matrix
 SymbolicAWEModels.compute_station_geometry!
 SymbolicAWEModels.setup_particle_point_mapping!
 SymbolicAWEModels.identify_wing_segments
@@ -228,7 +254,7 @@ SymbolicAWEModels.validate_station_modes
 SymbolicAWEModels.body_ride_eqs
 SymbolicAWEModels.beam_hermite_ride_eqs
 SymbolicAWEModels.point_damping_accel
-SymbolicAWEModels.flight_frame
+SymbolicAWEModels.flight_sources
 SymbolicAWEModels.assign_damping!
 SymbolicAWEModels.segment_rest_length_eqs
 ```
@@ -248,7 +274,6 @@ SymbolicAWEModels.AeroSpec
 SymbolicAWEModels.setup_model_aero!
 SymbolicAWEModels.couples_to_sections
 SymbolicAWEModels.has_vsm_wing
-SymbolicAWEModels.aero_mode_tag
 SymbolicAWEModels.calc_side_slip
 SymbolicAWEModels.validate_aero_component
 SymbolicAWEModels.validate_aero_structure
@@ -430,6 +455,12 @@ SymbolicAWEModels.param_descend
 SymbolicAWEModels.ParamView
 SymbolicAWEModels.PathView
 SymbolicAWEModels.param_unknowns
+SymbolicAWEModels.SourceRead
+SymbolicAWEModels.InputRegistry
+SymbolicAWEModels.InputView
+SymbolicAWEModels.SourceView
+SymbolicAWEModels.input_like
+SymbolicAWEModels.input_unknowns
 SymbolicAWEModels.ReaderGroup
 SymbolicAWEModels.group_readers
 SymbolicAWEModels.sync_readers!
@@ -471,7 +502,9 @@ SymbolicAWEModels.comer_levy_point
 SymbolicAWEModels.comer_levy_sample_curve
 SymbolicAWEModels.fit_bending_law
 SymbolicAWEModels.SOFTENING_EXPONENT_RANGE
-SymbolicAWEModels.bending_softening
+SymbolicAWEModels.softening_law
+SymbolicAWEModels.strain_energy
+SymbolicAWEModels.law_moment
 SymbolicAWEModels.fit_softening_exponent
 ```
 

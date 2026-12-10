@@ -8,17 +8,16 @@
 
 Assemble the run `sam` into a [`KernelModel`](@ref) and wrap its right-hand side as an
 `ODEProblem`, dropping the integrator of any earlier problem. The problem's parameter
-object is our own flat buffer plus the callable store, so `sync_params!` writes the
-run's values straight into it. `sparse`
+object is our own flat numeric buffer and the right-hand side holds the callable store,
+so `sync_params!` writes the run's values straight into both and the parameter's type is
+the same for every model. `sparse`
 hands the solver [`state_sparsity`](@ref) as the Jacobian prototype; without it the
 Jacobian is dense, as the monolith's is. `analytic_jacobian` hands it a
 [`KernelJacobian`](@ref) rather than leaving it to differentiate the right-hand side
 numerically, unless [`build_jacobian`](@ref) declines to plan one; the plan is
 evaluated once at the synchronised initial state and has to be finite there
-([`check_jacobian_finite`](@ref)). `FullSpecialize` because the right-hand side is
-one concrete type, so `SciMLBase`'s function wrappers would only add indirection and
-allocate; it goes on the `ODEFunction` as well as the problem, a bare `ODEFunction`
-being `AutoSpecialize`.
+([`check_jacobian_finite`](@ref)). The right-hand side and the Jacobian go into the
+problem behind function wrappers, so the problem's type is the same for every model.
 """
 function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = true,
                      prn = true)
@@ -28,7 +27,7 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
                 "$(length(model.system.instances)) instances in $time seconds.")
         print_kernel_times(model.system)
     end
-    rhs = KernelRHS(model.system)
+    rhs = KernelRHS(model.system, model.callables)
     step = SimFloat(1 / sam.set.sample_freq)
     prototype = sparse ? SimFloat.(model.system.sparsity) : nothing
     jacobian = nothing
@@ -36,12 +35,16 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
         time = @elapsed jacobian = build_jacobian(rhs; prn)
         prn && println("\tPlanned the analytical Jacobian in $time seconds.")
     end
-    problem = ODEProblem{true, SciMLBase.FullSpecialize}(
-        ODEFunction{true, SciMLBase.FullSpecialize}(
-            rhs; mass_matrix = model.system.mass_matrix,
-            jac_prototype = prototype, jac = jacobian),
-        model.u0, (0.0, step), model.params)
+    arguments = (model.u0, model.u0, model.params, zero(step))
+    problem = ODEProblem(
+        ODEFunction{true, SciMLBase.FunctionWrapperSpecialize}(
+            SciMLBase.wrapfun_iip(rhs, arguments);
+            mass_matrix = model.system.mass_matrix, jac_prototype = prototype,
+            jac = wrap_jacobian(jacobian, prototype, arguments)),
+        model.u0, (zero(step), step), model.params)
     sync_run_params!(model.param_sync, problem, sam)
+    sam.callables = callable_types((reader for group in model.param_sync.callable_groups
+                                    for reader in group.readers), sam)
     isnothing(jacobian) || check_jacobian_finite(jacobian, problem.u0, problem.p)
     sam.prob = ProbWithAttributes(; prob = problem,
         param_sync = model.param_sync, initial_sync = KernelInitialSync(model),
@@ -49,6 +52,21 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
         get_set_values = nothing, get_aero_input = nothing,
         get_all_state = KernelStateGetter(model, rhs, sam))
     return true
+end
+
+"""
+    wrap_jacobian(jacobian, prototype, (du, u, p, t))
+
+`jacobian` behind a function wrapper taking `prototype`'s matrix type, or a dense
+matrix where `prototype` is `nothing`, with the right-hand side's `u`, `p` and `t`.
+`nothing` where `jacobian` is.
+"""
+wrap_jacobian(::Nothing, prototype, arguments) = nothing
+function wrap_jacobian(jacobian, prototype, (du, u, p, t))
+    matrix = isnothing(prototype) ? Matrix{eltype(u)} : typeof(prototype)
+    return SciMLBase.FunctionWrappersWrappers.FunctionWrappersWrapper(
+        SciMLBase.Void(jacobian), (Tuple{matrix, typeof(u), typeof(p), typeof(t)},),
+        (Nothing,))
 end
 
 """
@@ -86,14 +104,14 @@ no registry reader syncs keeps the value the run had when the bin was built, as 
 the monolith.
 """
 function init_backend!(::KernelBackend, sam, solver;
-        adaptive = true, prn = true, remake_vsm = false,
-        reset_integrator = true, vsm_min_wind = 0.5, lin_vsm = true,
-        sparse = false, analytic_jacobian = true, remake = false, reload = false)
-    model_name = get_model_name(sam; sparse, analytic_jacobian)
+        adaptive = true, prn = true, reset_integrator = true, vsm_min_wind = 0.5,
+        lin_vsm = true, sparse = false, analytic_jacobian = true, remake = false,
+        reload = false)
+    key = model_key(sam; sparse, analytic_jacobian)
+    model_name = get_model_name(sam, key)
     model_path = joinpath(KiteUtils.get_data_path(), model_name)
     prn && @info "Model bin name: $model_name"
-    loaded = load_serialized_model!(sam, model_path; remake, reload, prn)
-    remake_vsm && remake_wing_aero!(sam)
+    loaded = load_serialized_model!(sam, model_path, key; remake, reload, prn)
     init_wind!(sam)
     if loaded && !isnothing(sam.prob)
         prn && @info "Reusing the assembled model, so no kernel is compiled here."

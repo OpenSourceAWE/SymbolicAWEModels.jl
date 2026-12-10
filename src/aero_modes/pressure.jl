@@ -108,22 +108,6 @@ AeroPressure(engine::VSMEngine; frame_tol_frac=2.0, live_polars=false) =
         live_polars, nothing)
 
 is_builtin_aero(::AeroPressure) = true
-aero_mode_tag(::Type{<:AeroPressure}) = "press"
-
-"""
-    aero_hash_id(mode::AeroPressure)
-
-The surface-node→point map is baked into the generated scatter equations, so it is
-structural and enters the model-cache hash (distinguishing it from any stale
-frozen-force build that used the default empty id). The panel→flap-station
-map is likewise baked into the δ wiring.
-"""
-aero_hash_id(mode::AeroPressure) = (mode.station_point, mode.blend_point,
-    [round(weight; digits=8) for (_, _, weight) in mode.panel_blend], mode.panel_station,
-    mode.live_polars,
-    mode.section_left_strut, round.(mode.section_left_weight; digits=8),
-    round.(mode.section_le_offset; digits=8),
-    round.(mode.section_te_offset; digits=8))
 
 # ==================== equation builder ==================== #
 
@@ -230,7 +214,7 @@ Map each refined VSM panel of wing `wing_idx` of `sam` to the flap `KINEMATIC` s
 the wing whose spanwise station (its hinge point, or the midpoint of its two flap bodies) is
 nearest the panel's — the nearest-station philosophy of
 [`build_station_point_map!`](@ref). Stored in `mode.panel_station` (station index, `0`
-= no flap); structural, so it enters [`aero_hash_id`](@ref). All-zeros (no coupling)
+= no flap). All-zeros (no coupling)
 when the wing has no flap surface. Generic modes are a no-op.
 """
 build_panel_station_map!(::AbstractAeroModel, sam, wing_idx) = nothing

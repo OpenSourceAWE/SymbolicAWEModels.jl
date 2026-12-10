@@ -604,21 +604,27 @@ end
             name="wing_out_of_range", set)
     end
 
-    # A steering pulley point naming the wing: undamped, its velocity is 2e-3 off;
-    # the adaptive step scatters it by 1e-5 across platforms.
+    # The velocity a step's damping takes off the steering pulley point. Damped in the
+    # world frame instead, it is 82% off; the velocity itself scatters by 1e-5 across
+    # platforms, which this difference cancels.
     @testset "free point naming a wing is damped in its frame" begin
         tight = Settings("system.yaml")
         tight.abs_tol = tight.rel_tol = 1e-9
-        sys, transforms = load_authoring(
-            joinpath(data_path, "particle_structural_geometry.yaml");
-            name="point_named_wing", set=tight)
-        sam = SymbolicAWEModel(tight, sys; transforms, vsm_set)
-        @test run_value(sam, :points, :steering_left, :owning_wing) ==
-              KiteGeometry.row_index(sys.wings, :main_wing)
-        init!(sam; prn=false)
-        next_step!(sam; dt=1e-3, vsm_interval=0)
-        @test run_value(sam, :points, :steering_left, :vel_w) ≈
-              [0.04640912518639492, 0.017580741555751653, 0.04692554049876804] rtol=1e-4
+        function velocity_after_step(body_frame_damping)
+            sys, transforms = load_authoring(
+                joinpath(data_path, "particle_structural_geometry.yaml");
+                name="point_named_wing", set=tight)
+            point = findfirst(p -> p.name == :steering_left, sys.points)
+            set_body_frame_damping(sys, body_frame_damping, [point])
+            sam = SymbolicAWEModel(tight, sys; transforms, vsm_set)
+            @test run_value(sam, :points, :steering_left, :owning_wing) ==
+                  KiteGeometry.row_index(sys.wings, :main_wing)
+            init!(sam; prn=false)
+            next_step!(sam; dt=1e-3, vsm_interval=0)
+            return run_value(sam, :points, :steering_left, :vel_w)
+        end
+        @test velocity_after_step(10.0) - velocity_after_step(0.0) ≈
+              [-2.83e-5, -4.67e-5, -1.211e-4] rtol=0.1
     end
 
     rm(tmpdir; recursive=true)

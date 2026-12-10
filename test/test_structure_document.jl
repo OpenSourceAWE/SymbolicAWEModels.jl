@@ -38,10 +38,10 @@ end
     bodies_and_tubes(set) -> SystemDefinition
 
 A clamped root body, a free tip body and a hub whose own mass sits off its origin,
-linked by one Timoshenko tube and one elastic tube, with a segment between two
-body-anchored points.
+linked by one Timoshenko tube and one elastic tube of `formulation`, with a segment
+between two body-anchored points.
 """
-function bodies_and_tubes(set)
+function bodies_and_tubes(set; formulation=ForceLaws)
     # The hub's own mass sits 0.01 m along its x axis from its frame's origin at 2 m.
     hub_com_offset_b = [0.01, 0.0, 0.0]
     bodies = Body[
@@ -67,14 +67,13 @@ function bodies_and_tubes(set)
     tubes = Tube[
         Tube(; name=:beam, bodies=(:root, :tip), diameter=0.12, pressure=3.0e4,
              material=:breukels2011,
-             model=TimoshenkoTubeModel(; EA=1.0e4, GA=1500.0, GJ=50.0, EIy=100.0,
-                                       EIz=100.0, shear_coeff=0.8333, damping=0.05)),
+             model=TimoshenkoTubeModel{formulation}(; EA=1.0e4, GA=1500.0, GJ=50.0,
+                 EIy=100.0, EIz=100.0, shear_coeff=0.8333, damping=0.05)),
         Tube(; name=:spring, bodies=(:tip, :hub), diameter=0.1, pressure=3.0e4,
              material=:breukels2011,
-             model=ElasticTubeModel(; stiffness_axial=1.2e5, stiffness_shear=4.0e4,
-                                    stiffness_torsion=900.0, stiffness_bending=1500.0,
-                                    damping=0.002, anchor_a=[0.1, 0.0, 0.0],
-                                    anchor_b=[-0.1, 0.0, 0.0]))]
+             model=ElasticTubeModel{formulation}(; stiffness_axial=1.2e5,
+                 stiffness_shear=4.0e4, stiffness_torsion=900.0, stiffness_bending=1500.0,
+                 damping=0.002, anchor_a=[0.1, 0.0, 0.0], anchor_b=[-0.1, 0.0, 0.0]))]
     return system_definition("structure_document_bodies", set; points, segments,
         materials, bodies, tubes)
 end
@@ -174,8 +173,14 @@ function every_model_column(set, vsm_set)
     tubes = bodies_and_tubes(set)
     tubes.tubes[:beam].model.anchor_a = [0.05, 0.0, 0.0]
     tubes.tubes[:beam].model.anchor_b = [-0.05, 0.0, 0.0]
-    return [kite, tether, tubes]
+    return [kite, tether, tubes, bodies_and_tubes(set; formulation=StrainEnergy)]
 end
+
+"""Winch dynamics no package ships."""
+mutable struct DocumentTestWinch <: AbstractWinchModel
+    gain::Float64
+end
+DocumentTestWinch(; gain) = DocumentTestWinch(gain)
 
 """The model types SymbolicAWEModels registers for the rows of each block."""
 const SAM_MODELS = (points=(PointModel,), segments=(SegmentSpring,),
@@ -309,6 +314,19 @@ end
               (2 * set.gear_ratio, 2 * set.drum_radius)
     end
 
+    @testset "custom winch dynamics are refused when written until registered" begin
+        model = WinchModel(; dynamics=DocumentTestWinch(2.5))
+        sys = pretensioned_tether(set; winches=[Winch(; name=:reel, tethers=[:line],
+                                                      winch_point=:ground, model)])
+        refusal = @test_throws ArgumentError structure_document(sys)
+        @test occursin("register_winch_dynamics!", sprint(showerror, refusal.value))
+        register_winch_dynamics!(DocumentTestWinch)
+        reread = only(SystemDefinition(structure_document(sys)).winches)
+        delete!(SymbolicAWEModels.WINCH_DYNAMICS, "DocumentTestWinch")
+        @test reread.model.dynamics isa DocumentTestWinch
+        @test reread.model.gain == 2.5
+    end
+
     @testset "a station names the wing whose twist it carries" begin
         document = structure_document(first(two_plate_kite(set, vsm_set)))
         @test all(==("main_wing"), values(cells(document, "spanwise_stations", "wing")))
@@ -434,14 +452,27 @@ end
         end
     end
 
-    @testset "a wing's unit_inertia holds what a document writes, not a Matrix" begin
-        @test_throws MethodError WingModel(; unit_inertia=Matrix(1.0I, 3, 3))
+    @testset "a wing's unit_inertia given as a matrix is written as its rows" begin
+        inertia = [1.0 0.1 0.0; 0.1 2.0 0.0; 0.0 0.0 3.0]
+        model = WingModel(; unit_inertia=inertia)
+        @test model.unit_inertia == [[1.0, 0.1, 0.0], [0.1, 2.0, 0.0], [0.0, 0.0, 3.0]]
+        @test SymbolicAWEModels.unit_inertia_tensor(model.unit_inertia) == inertia
     end
 
     @testset "a document whose connectivity_sha does not describe it is refused" begin
         document = structure_document(bodies_and_tubes(set))
         document["metadata"]["connectivity_sha"] = repeat("0", 64)
         @test_throws "does not describe" SystemDefinition(document)
+    end
+
+    @testset "a point's damping is per unit mass, and a document in N*s/m is refused" begin
+        document = structure_document(first(two_plate_kite(set, vsm_set)))
+        points = document["points"]
+        columns = [findfirst(==(name), points["headers"])
+                   for name in ("body_frame_damping", "world_frame_damping")]
+        @test all(==("1/s"), points["units"][columns])
+        points["units"][columns] .= "N*s/m"
+        @test_throws "must be in 1/s" SystemDefinition(document)
     end
 
     @testset "a document of another major version is refused" begin

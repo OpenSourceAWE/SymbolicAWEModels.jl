@@ -196,7 +196,7 @@ function sim_reposition!(
         t = step * dt
         
         # Hold the kite in place by countering the tether forces with winch torques
-        set_values[step, :] = -sam.set.drum_radius .* winch_force(sam)
+        set_values[step, :] = calc_steady_torque(sam)
         
         # --- Repositioning Logic ---
         if step > 1 && (step - 1) % reposition_interval_steps == 0
@@ -265,8 +265,8 @@ function update_sys_state!(sys_state, y::AbstractVector, sam::SymbolicAWEModel, 
     for (i, sym) in enumerate(outputs)
         if isequal(sym, sys.heading[1])
             sys_state.heading = y[i]
-        elseif isequal(sym, sys.turn_rate[3, 1])
-            sys_state.turn_rates[1,3] = y[i]
+        elseif isequal(sym, sys.body_ω_b[3, 1])
+            sys_state.turn_rates[3] = y[i]
         elseif isequal(sym, sys.tether_len[1])
             sys_state.l_tether[1] = y[i]
         elseif isequal(sym, sys.tether_len[2])

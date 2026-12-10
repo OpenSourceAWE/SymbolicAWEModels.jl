@@ -68,8 +68,8 @@ The inertia of station `idx`'s twist about its hinge [kg m²], as the model's
 [`station_dynamics`](@ref) has it at the current state.
 """
 function twist_inertia(sam::SymbolicAWEModel, model, idx)
-    (; f, u, p, t) = sam.integrator
-    inputs = refresh_outputs!(f.f, u, p, t).input
+    (; u, p, t) = sam.integrator
+    inputs = refresh_outputs!(sam.prob.get_all_state.rhs, u, p, t).input
     node_mass = inputs[only(buffer_slots(model.system, model.twist_instances[idx],
                                          :inputs, :node_mass_in))]
     body_mass = run_value(sam, :spanwise_stations, idx, :body_mass)
@@ -421,8 +421,9 @@ function aero_load(problem::EquilibriumProblem, moving)
     (; aero) = problem.layout
     load = zeros(length(problem.inertia))
     any(>(0), aero) || return load
-    (; f, p, t) = problem.sam.integrator
-    output = refresh_outputs!(f.f, moving, p, t).output
+    (; sam) = problem
+    (; p, t) = sam.integrator
+    output = refresh_outputs!(sam.prob.get_all_state.rhs, moving, p, t).output
     for (coordinate, slot) in enumerate(aero)
         slot > 0 && (load[coordinate] = output[slot])
     end

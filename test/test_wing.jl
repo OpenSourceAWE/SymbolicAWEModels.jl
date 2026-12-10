@@ -327,6 +327,16 @@ end
                     "$(round(tangential; digits=6))")
             end
 
+            @testset "find_steady_state! settles and releases its holds" begin
+                reset_state!(sam, set)
+                set_run_value!(sam, :winches, :main_winch, :brake, false)
+                find_steady_state!(sam; t=n_steps * dt, dt)
+                @test run_value(sam, :winches, :main_winch, :brake) == false
+                @test expected_dynamics_type == SymbolicAWEModels.PARTICLE_DYNAMICS ||
+                    run_value(sam, :wings, :main_wing, :fix_sphere) == false
+                @test all(isfinite, run_value(sam, :points, :kcu, :pos_w))
+            end
+
             # ========================================================
             # Test 7: fix_static → DYNAMIC points frozen
             # ========================================================
