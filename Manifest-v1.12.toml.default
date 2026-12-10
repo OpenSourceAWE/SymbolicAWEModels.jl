@@ -1502,11 +1502,11 @@ version = "0.6.12"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "059c7afb92130791387b00f54b377ef034db70ad"
-repo-rev = "agent/RamAirKites.jl-51"
+git-tree-sha1 = "27493d72778e3b0939299cea96c4e735b31174ad"
+repo-rev = "e18a6403c2daa1ec6d12dc608687d3e19ac538a5"
 repo-url = "https://github.com/OpenSourceAWE/KiteGeometry.jl"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
-version = "0.8.0"
+version = "0.8.1"
 
 [[deps.KiteUtils]]
 deps = ["Arrow", "CSV", "DocStringExtensions", "LinearAlgebra", "OrderedCollections", "Parameters", "Parsers", "Pkg", "PrecompileTools", "RecursiveArrayTools", "ReferenceFrameRotations", "Rotations", "StaticArrays", "StructArrays", "StructTypes", "YAML"]
