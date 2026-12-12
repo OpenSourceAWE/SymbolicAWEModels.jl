@@ -26,7 +26,7 @@ function wing_eqs!(
     wing_pos, wing_vel, wing_acc,
     com_w, com_vel, com_acc, Q_p_to_w, ω_p, α_p,
     Q_b_to_w, moment_p, Q_p_vel,
-    fix_wing, pos, vel, acc
+    pos, vel, acc
 )
     get_ref_position(pos, refs) = KiteGeometry.ref_position(matrix_columns(pos), refs)
 

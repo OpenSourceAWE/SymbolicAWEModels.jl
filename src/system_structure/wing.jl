@@ -4,28 +4,24 @@
 # ==================== CONSTRUCTORS ==================== #
 
 """
-    create_vsm_wing(set::Settings, vsm_set::VortexStepMethod.VSMSettings;
-                    prn=true, sort_sections=true)
+    create_vsm_wing(set::Settings, vsm_set::VortexStepMethod.VSMSettings)
 
 Create the aero-only `VortexStepMethod.Wing` from the settings: by `ObjWing` from the
 `.obj` file `set.model` in the data path if there is one, at panel resolution with its
 airfoils from the mesh and its `geometry.yaml` cached under `<model_dir>/obj_geometry`;
 otherwise from each wing's `geometry_file`, or the project file's `aero_geometry:`.
 """
-function create_vsm_wing(set::Settings, vsm_set::VortexStepMethod.VSMSettings;
-                         prn=true, sort_sections=true)
+function create_vsm_wing(set::Settings, vsm_set::VortexStepMethod.VSMSettings)
     model_dir = get_data_path()
     obj_path = joinpath(model_dir, set.model)
 
     if isfile(obj_path)
-        prn && @info "Generating wing aero geometry from .obj file"
         n_panels = isempty(vsm_set.wings) ? 56 : vsm_set.wings[1].n_panels
         return VortexStepMethod.ObjWing(obj_path;
             n_panels, crease_frac=set.crease_frac,
-            output_dir=joinpath(model_dir, "obj_geometry"), verbose=prn)
+            output_dir=joinpath(model_dir, "obj_geometry"), verbose=false)
     end
 
-    prn && @info "Using provided VSMSettings for wing creation"
     aero_geometry = optional_project_file("aero_geometry")
     for wing_settings in vsm_set.wings
         geometry_file = wing_settings.geometry_file
@@ -36,7 +32,7 @@ function create_vsm_wing(set::Settings, vsm_set::VortexStepMethod.VSMSettings;
         end
         wing_settings.geometry_file = geometry_file
     end
-    return VortexStepMethod.Wing(vsm_set; sort_sections)
+    return VortexStepMethod.Wing(vsm_set; sort_sections=false)
 end
 
 """
@@ -99,7 +95,7 @@ function build_vsm_engine(set::Settings, vsm_set::VortexStepMethod.VSMSettings,
                           dynamics_type::WingType; n_stations=0,
                           aero_scale_chord=0.0, aero_z_offset=0.0,
                           unsteady=UnsteadyAero())
-    vsm_wing = create_vsm_wing(set, vsm_set; prn=false, sort_sections=false)
+    vsm_wing = create_vsm_wing(set, vsm_set)
     vsm_aero = VortexStepMethod.BodyAerodynamics([vsm_wing])
     vsm_solver = build_vsm_solver(vsm_aero, vsm_set, dynamics_type, n_stations)
 

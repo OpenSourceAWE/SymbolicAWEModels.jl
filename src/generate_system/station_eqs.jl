@@ -19,20 +19,17 @@ dynamics and its point count. Errors loudly on an inconsistent combination:
   membership marker.
 """
 function validate_station_modes(sam)
-    for (idx, station) in enumerate(sam.definition.spanwise_stations)
+    for station in sam.definition.spanwise_stations
         if station_type(station) == KINEMATIC
-            # KINEMATIC surfaces are derived (no twist DOF, no owning-body couple);
-            # a flap variant needs its owning wing and an ordered [main, flap] pair.
             has_body_flap(station) || isnothing(station.flap_bodies) || error(
                 "Station $(station.name): flap needs exactly 2 flap " *
                 "bodies [main, flap], got $(length(station.flap_bodies)).")
+            has_point_flap(station) || isnothing(station.flap_points) || error(
+                "Station $(station.name): flap needs exactly 3 flap " *
+                "points [fore, hinge, aft], got $(length(station.flap_points)).")
             continue
         end
-        owners = [wing_idx for wing_idx in eachindex(sam.definition.wings)
-                  if idx in wing_station_idxs(sam, wing_idx)]
-        length(owners) == 1 || error(
-            "Station $(station.name) is in $(length(owners)) wings; must be in exactly 1.")
-        wing = sam.definition.wings[only(owners)]
+        wing = sam.definition.wings[station.wing]
         dynamics_type = wing_dynamics_type(wing)
         rigid = dynamics_type == RIGID_DYNAMICS
         npoints = length(station.points)
@@ -60,7 +57,7 @@ end
 
 """
     station_eqs!(sam, eqs, defaults, params, initial;
-               R_b_to_w, fix_wing, twist_angle, twist_ω, station_aero_moment,
+               R_b_to_w, twist_angle, twist_ω, station_aero_moment,
                point_force, point_mass, station_y_airf, station_chord, station_le_pos)
 
 Generate equations for the twist dynamics of the deformable wing stations of the run
@@ -70,7 +67,6 @@ shared [`twist_bridle_couple`](@ref).
 # Arguments
 - `eqs`, `defaults`: Accumulating vectors for the MTK system.
 - `R_b_to_w`: Symbolic rotation matrix (body to world), by body.
-- `fix_wing`: Symbolic boolean for fixing wing dynamics.
 - `twist_angle`, `twist_ω`: Symbolic twist state variables.
 - `station_aero_moment`: Symbolic aerodynamic moment on stations.
 - `point_force`: Symbolic point force variable.
@@ -81,7 +77,7 @@ shared [`twist_bridle_couple`](@ref).
 - Tuple `(eqs, defaults)` with updated equation vectors.
 """
 function station_eqs!(sam, eqs, defaults, params, initial;
-                    R_b_to_w, fix_wing, twist_angle, twist_ω, station_aero_moment,
+                    R_b_to_w, twist_angle, twist_ω, station_aero_moment,
                     point_force, point_mass, station_y_airf, station_chord,
                     station_le_pos)
     stations = sam.definition.spanwise_stations
@@ -126,11 +122,7 @@ function station_eqs!(sam, eqs, defaults, params, initial;
             continue
         end
 
-        owners = [wing_idx for wing_idx in eachindex(sam.definition.wings)
-                  if station_idx in wing_station_idxs(sam, wing_idx)]
-        length(owners) == 1 || error("Kite station $station_idx is in " *
-            "$(length(owners)) wings; must be in exactly 1.")
-        wing_idx = only(owners)
+        wing_idx = station.wing
 
         # An AeroNone owner drives no aero moment; aero_eqs! never sets it.
         no_aero = !has_aero(sam.aero[wing_idx])
@@ -220,10 +212,8 @@ function station_eqs!(sam, eqs, defaults, params, initial;
         if station_type(station) == DYNAMIC
             eqs = [
                 eqs
-                D(free_twist_angle[station_idx]) ~
-                    ifelse(fix_wing == true, 0, twist_ω[station_idx])
-                D(twist_ω[station_idx]) ~
-                    ifelse(fix_wing == true, 0, twist.twist_vel_rate)
+                D(free_twist_angle[station_idx]) ~ twist_ω[station_idx]
+                D(twist_ω[station_idx]) ~ twist.twist_vel_rate
             ]
             defaults = [
                 defaults
