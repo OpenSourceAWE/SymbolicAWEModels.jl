@@ -2048,9 +2048,11 @@ end
 n_vsm_panels(mode::AbstractVSMAero) = length(mode.vsm_aero.panels)
 n_vsm_panels(::AbstractAeroModel) = 0
 
-"""The start of a solve from circulation `gamma`: a copy of it, `nothing` for the solver's
-initial distribution where it is all zero."""
-circulation_start(gamma) = all(iszero, gamma) ? nothing : copy(gamma)
+"""The start of a solve of `solver` from circulation `gamma`: a copy of it, or `nothing`
+for the solver's initial distribution where `gamma` is all zero or `solver` does not
+warm-start (`use_gamma_prev`)."""
+circulation_start(solver, gamma) =
+    !solver.use_gamma_prev || all(iszero, gamma) ? nothing : copy(gamma)
 
 """
     solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1,
@@ -2063,7 +2065,8 @@ there.
 function solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1,
                             separation=nothing)
     gamma = circulation(sam, wing_idx)
-    safe_vsm_solve!(solver, body_aero, circulation_start(gamma); moment_frac, separation)
+    safe_vsm_solve!(solver, body_aero, circulation_start(solver, gamma); moment_frac,
+                    separation)
     gamma .= solver.sol.gamma_distribution
     return nothing
 end
@@ -2369,7 +2372,7 @@ function rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
     shadow_ref = Ref{Any}(nothing)
     gamma = circulation(sam, wing_idx)
     mode.aero_x .= vsm_aero_coeffs(mode, y0, va_mag, moment_frac, shadow_ref;
-                                   gamma_init=circulation_start(gamma))
+                                   gamma_init=circulation_start(mode.vsm_solver, gamma))
     gamma .= mode.vsm_solver.sol.gamma_distribution
     return (; va_mag, moment_frac, shadow_ref, y0)
 end

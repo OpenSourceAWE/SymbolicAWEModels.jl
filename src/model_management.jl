@@ -488,7 +488,7 @@ start from the design geometry again, [`place!`](@ref) the structure first.
   Defaults to [`default_autodiff`](@ref) of the backend. Ignored when `solver` is
   passed explicitly.
 - `linsolve`: factorization the default solver uses. Defaults to
-  [`default_linsolve`](@ref) of the backend. Ignored when `solver` is passed
+  [`default_linsolve`](@ref) of the backend and `sparse`. Ignored when `solver` is passed
   explicitly.
 - `prn`: print progress messages.
 - `remake`: force a full rebuild, ignoring any cached compiled model. `nothing`
@@ -531,7 +531,7 @@ function init!(sam::SymbolicAWEModel;
     reset_integrator::Bool=true,
     vsm_min_wind=0.5,
     sparse::Union{Bool, Nothing}=nothing,
-    linsolve=default_linsolve(sam.backend),
+    linsolve=default_linsolve(sam.backend, something(sparse, default_sparse(sam.backend))),
     analytic_jacobian::Union{Bool, Nothing}=nothing
 )
     sparse = something(sparse, default_sparse(sam.backend))
@@ -657,7 +657,9 @@ end
 Reset the ODE integrator from new initial conditions without rebuilding the
 symbolic model. See [`init!`](@ref) for `adaptive`, `reset_integrator`,
 `lin_vsm`, and `vsm_min_wind`. `prn` toggles the per-phase timing logs
-(integrator build / first-call JIT, initial aero solve).
+(integrator build / first-call JIT, initial aero solve). A fresh reset takes every
+parameter from `sam.definition`, so a value meant to outlast it is written there, not
+with [`set_run_value!`](@ref).
 """
 function reinit!(
     sam::SymbolicAWEModel,

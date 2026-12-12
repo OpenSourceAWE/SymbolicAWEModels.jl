@@ -320,7 +320,9 @@ end
 
 Write `value` to `quantity` of item `id` of `collection` of the run `sam`: into the
 columns of its `SysState`, or into its integrator's parameter. Refuses a quantity that
-follows from others, and a parameter before `init!` or one compilation pruned.
+follows from others, and a parameter before `init!` or one compilation pruned. A
+parameter written here holds until the next `init!` or fresh [`reinit!`](@ref), which
+take it from `sam.definition`: write a value meant to outlast a reset there.
 """
 function set_run_value!(sam, collection::Symbol, id, quantity::Symbol, value)
     set_run_value!(sam, Val(collection), item_index(sam, collection, id), Val(quantity),
