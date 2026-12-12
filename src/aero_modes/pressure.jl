@@ -15,9 +15,9 @@ by the airfoil **surface traction** pattern (`PARTICLE_DYNAMICS` only). VSM owns
 totals; the traction pattern owns only placement and direction.
 
 Like [`ContinuousAero`](@ref) this is a **continuous** mode: the full VSM `solve!` runs
-every `vsm_interval`, freezing the circulation-derived induced velocity `v_ind` and the
+every `vsm_interval`, freezing its loads ([`FROZEN_LOAD_FIELDS`](@ref)) and the
 per-node surface traction pattern, while the per-panel total force is re-derived
-symbolically every RHS step from `v_ind` and the live apparent wind (shared
+symbolically every RHS step from them and the live apparent wind (shared
 [`build_panel_force_eqs`](@ref)). The frozen traction sets only the distribution
 *shape*: each wing node's force is its frozen traction plus an equal share of
 `(live panel force − frozen pattern net)`, so per panel the point forces sum to the
@@ -127,7 +127,7 @@ over the frozen surface traction pattern. Each wing node's force is `Σ over map
 (panel, node) of traction[node] + share[node]·(panel_force[panel] −
 traction_net[panel])`, its share from [`node_residual_shares`](@ref), so per panel the
 point forces sum to the live `panel_force` exactly. Apparent wind and density are per
-refined section ([`reconstruct_inflow_sym`](@ref)); `v_ind`, `traction`,
+refined section ([`reconstruct_inflow_sym`](@ref)); the frozen loads, `traction`,
 `traction_net` and the `cl/cd/cm` polars are flat params refreshed every
 `vsm_interval`.
 """
@@ -541,9 +541,8 @@ end
 """
     init_pressure_buffers!(mode::AeroPressure)
 
-Size the frozen state buffers (`v_ind`, `chord_weight`, `traction`,
-`traction_net`) to the current
-mesh and set the `cl/cd/cm` polar callables. Run after
+Size the frozen state buffers (the frozen loads, `chord_weight`, `traction`,
+`traction_net`) to the current mesh and set the `cl/cd/cm` polar callables. Run after
 [`build_station_point_map!`](@ref) (needs the per-panel node counts).
 """
 function init_pressure_buffers!(mode::AeroPressure)

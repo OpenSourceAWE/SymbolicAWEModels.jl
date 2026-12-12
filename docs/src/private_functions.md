@@ -322,6 +322,7 @@ SymbolicAWEModels.panel_span_width
 SymbolicAWEModels.chord_blend_weights!
 SymbolicAWEModels.store_chord_weights!
 SymbolicAWEModels.corner_chord_weights
+SymbolicAWEModels.FROZEN_LOAD_FIELDS
 SymbolicAWEModels.size_frozen_panel_buffers!
 SymbolicAWEModels.build_section_interp
 SymbolicAWEModels.section_interp_caches

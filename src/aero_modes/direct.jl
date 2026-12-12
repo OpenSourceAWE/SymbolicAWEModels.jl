@@ -133,8 +133,7 @@ function apply_direct_forces!(mode, sam, wing_idx, x0)
     end
     height = run_value(sam, Val(:bodies), body_idx, Val(:pos_w))[3]
     q_inf = 0.5 * air_density(sam.am, height) * dot(va_b, va_b)
-    area = mode.vsm_aero.projected_area
-    c_ref = mode.vsm_aero.c_ref
+    qA = q_inf * mode.ref_area
 
     CL, CD, CS = x0[1], x0[2], x0[3]
     span = SVector(0.0, 1.0, 0.0)
@@ -144,8 +143,7 @@ function apply_direct_forces!(mode, sam, wing_idx, x0)
     drag_frac = run_value(sam, Val(:bodies), body_idx, Val(:drag_frac))
 
     set_run_value!(sam, :wings, wing_idx, :aero_force_b,
-                   q_inf * area * (CL .* lift_dir .+ CD * drag_frac .* drag_dir .+
-                                   CS .* side_dir))
-    set_run_value!(sam, :wings, wing_idx, :aero_moment_b, q_inf * area * c_ref .* x0[4:6])
+                   qA * (CL .* lift_dir .+ CD * drag_frac .* drag_dir .+ CS .* side_dir))
+    set_run_value!(sam, :wings, wing_idx, :aero_moment_b, qA * mode.ref_chord .* x0[4:6])
     return nothing
 end

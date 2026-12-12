@@ -280,6 +280,23 @@ aero_poses = [
                 end
             end
 
+            # The compiled equations scale the coefficients by the area and chord the wing was
+            # set up with, whatever VSM makes of them as its sections twist.
+            case.reference == :vsm && case.dynamics == RIGID_DYNAMICS &&
+            @testset "coefficients of a twisted wing scale as the untwisted wing's" begin
+                fresh = SymbolicAWEModel(set, sys; transforms, vsm_set,
+                    aero=Dict(wing.name => case.make() for wing in sys.wings))
+                mode = fresh.aero[wing]
+                (; projected_area, c_ref) = mode.vsm_aero
+                va_mag = 15.0
+                twists = range(-0.2, 0.2, length(mode.aero_y) - 5)
+                coeffs = SymbolicAWEModels.vsm_aero_coeffs(mode,
+                    [0.1; zeros(4); twists], va_mag, 0.25, Ref{Any}(nothing))
+                moment = 0.5 * mode.vsm_solver.density * va_mag^2 * projected_area *
+                    c_ref .* coeffs[4:6]
+                @test moment ≈ mode.vsm_solver.sol.moment
+            end
+
             @testset "pose sweep" begin
                 max_relF = 0.0; max_dir = 0.0
                 max_relM = 0.0; max_mom_use = 0.0

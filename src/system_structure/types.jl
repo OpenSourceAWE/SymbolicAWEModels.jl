@@ -154,6 +154,8 @@ the linearization state, and the structural↔panel mapping.
 - `aero_scale_chord`: force scale compensating chord-length error (PARTICLE).
 - `aero_z_offset`: body-frame z-shift of VSM panels (RIGID).
 - `unsteady`: the wing's [`UnsteadyAero`](@ref) corrections.
+- `ref_area`, `ref_chord`: projected area [m²] and largest panel chord [m] the wing is set
+  up with, which its coefficients are scaled by (RIGID).
 - `station_le_b`, `station_chord`, `station_y_airf`: the leading edge from the body
   origin [m], chord vector [m] and spanwise axis of the VSM section nearest each of the
   wing's stations, body frame, zero for a station whose row gives its chord.
@@ -175,6 +177,8 @@ mutable struct VSMEngine{BA, W, SL}
     aero_scale_chord::SimFloat
     aero_z_offset::SimFloat
     unsteady::UnsteadyAero
+    ref_area::SimFloat
+    ref_chord::SimFloat
     station_le_b::Vector{KVec3}
     station_chord::Vector{KVec3}
     station_y_airf::Vector{KVec3}
@@ -211,7 +215,7 @@ end
 const VSM_ENGINE_FIELDS = (
     :vsm_aero, :vsm_wing, :vsm_solver, :aero_y, :aero_x, :aero_jac,
     :point_to_vsm_point, :wing_segments, :aero_scale_chord, :aero_z_offset,
-    :unsteady)
+    :unsteady, :ref_area, :ref_chord)
 
 """
     AeroSpec{M}

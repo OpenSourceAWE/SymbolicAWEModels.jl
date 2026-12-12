@@ -251,10 +251,9 @@ end
                            vsm_min_wind=0.5)
 
 Refresh of wing `wing_idx` of `sam`: update the VSM geometry from the structure, set the
-per-panel apparent wind ([`set_refined_panel_va!`](@ref)), solve and freeze the induced
-velocity. The forces are re-derived symbolically each RHS step; `calc_forces!` runs only
-so `sol` (`alpha_dist`, `f_body_3D`) is not left stale. Below `vsm_min_wind` the induced
-velocity is zeroed.
+per-panel apparent wind ([`set_refined_panel_va!`](@ref)), solve and freeze its loads
+([`FROZEN_LOAD_FIELDS`](@ref)). The forces are re-derived symbolically each RHS step.
+Below `vsm_min_wind` the frozen loads are zeroed.
 """
 function refresh_particle_aero!(mode::ContinuousAero, sam, wing_idx, va_point_b;
                                 vsm_min_wind=0.5)

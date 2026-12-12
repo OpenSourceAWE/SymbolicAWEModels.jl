@@ -1453,6 +1453,8 @@ function setup_aero!(mode::AbstractVSMAero, sam, wing_idx; prn=false)
         couples_to_sections(mode) && match_aero_sections_to_structure!(mode, sam, wing_idx)
         isempty(station_idxs) || compute_spatial_station_mapping!(sam, wing_idx)
         compute_station_geometry!(sam, wing_idx)
+        mode.ref_area = mode.vsm_aero.projected_area
+        mode.ref_chord = mode.vsm_aero.c_ref
         return nothing
     end
     isnothing(wing_origin(sam, wing_idx)) ||
@@ -2070,9 +2072,9 @@ end
 
 Run one VSM solve of a wing flown with the VSM aero `mode` at operating-point input
 `y = [α, β, ω₁, ω₂, ω₃, θ_twist…]` and return the wind-axis coefficient vector
-`[CL, CD, CS, CM₁, CM₂, CM₃, cm_twist…]`, normalised by the dynamic pressure of `va_mag`,
-one twist and one `cm` per station, mapped onto the sections and panels of the engine's
-`station_sections` and `station_panels`.
+`[CL, CD, CS, CM₁, CM₂, CM₃, cm_twist…]`, normalised by the dynamic pressure of `va_mag`
+and the engine's `ref_area` and `ref_chord`, one twist and one `cm` per station, mapped onto
+the sections and panels of the engine's `station_sections` and `station_panels`.
 `ForwardDiff.Dual`-aware via `vsm_solve_objects`: for a Dual eltype it solves on a
 cached dual shadow of the VSM solver, so the same routine yields the Jacobian
 under AD.
@@ -2110,9 +2112,9 @@ function vsm_aero_coeffs(mode, y::AbstractVector{T}, va_mag, moment_frac,
 
     # VSM's own coefficients are scaled by the panel inflow, which carries ω × r.
     sol = solver_c.sol
-    q_area = 0.5 * solver_c.density * va_mag^2 * body_aero_c.projected_area
+    q_area = 0.5 * solver_c.density * va_mag^2 * mode.ref_area
     force_coeffs = sol.force ./ q_area
-    cm_body = sol.moment ./ (q_area * body_aero_c.c_ref)
+    cm_body = sol.moment ./ (q_area * mode.ref_chord)
 
     # Wind-axis basis (VSM): drag∥va, lift=norm(drag×span), side=lift×drag.
     span = SVector(zero(T), one(T), zero(T))
@@ -2129,7 +2131,7 @@ function vsm_aero_coeffs(mode, y::AbstractVector{T}, va_mag, moment_frac,
     x[6] = cm_body[3]
     for (k, panels) in enumerate(station_panels)
         x[6 + k] = sum(sol.moment_dist[panel_idx] for panel_idx in panels;
-                       init=zero(T)) / (q_area * body_aero_c.c_ref)
+                       init=zero(T)) / (q_area * mode.ref_chord)
     end
     return x
 end
