@@ -414,7 +414,7 @@ The Wagner lag alone changes the static error by less than 0.04 except at 10° �
 - **Quasi-steady** (`k ≈ 0.01`): the measured section stalls 1°–2° later than its static sweep and does not reattach until about 10° on the way down, so at 15° the downstroke lift is 0.5–0.8 below the upstroke's. The model has no static hysteresis: the lag only delays the static polar by `T` chords, which at this frequency is less than a degree, and its downstroke lift is up to 0.5 too high.
 - **Dynamic stall** (`k` ≥ 0.05): the measured lift keeps rising past the static stall to 1.9–2.4 at 15° ± 8°, then collapses and stays low until well into the downstroke. This is the leading-edge vortex, which Øye's model does not represent: the lagged model overshoots only to 1.5, collapses less and reattaches too early. The lags halve the static error but leave 0.2–0.5, most of it in the vortex lift and the late reattachment.
 
-A Beddoes–Leishman model with a vortex module (Hansen, Gaunaa & Madsen 2004 omit it too) would be needed to follow the deep-stall loops. Whether a kite's canopy, with its thin membrane and leading-edge tube, sheds such a vortex is not known: no oscillating-pitch data of a kite section exists.
+A Beddoes–Leishman model with a vortex module (Hansen, Gaunaa & Madsen 2004 omit it too) would be needed to follow the deep-stall loops. Whether a kite's canopy, with its thin membrane and leading-edge tube, sheds such a vortex is not known: we found no oscillating-pitch data of a kite section.
 
 ### What would pin τ
 
