@@ -133,11 +133,11 @@ parameter back to a `defaults` entry: strips the `(t)` time argument, the
 `var"tether_len[1]#0"(t)` and `(tether_len(t))[1]` both become `tether_len[1]`.
 """
 function normalize_param_name(x)
-    s = string(x)
-    s = replace(s, "var\"" => "", "\"" => "")
-    s = replace(s, r"#\d+" => "")
-    s = replace(s, "(t)" => "")
-    return replace(s, " " => "", "(" => "", ")" => "")
+    name = string(x)
+    name = replace(name, "var\"" => "", "\"" => "")
+    name = replace(name, r"#\d+" => "")
+    name = replace(name, "(t)" => "")
+    return replace(name, " " => "", "(" => "", ")" => "")
 end
 
 """

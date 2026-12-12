@@ -1480,8 +1480,9 @@ function build_section_interp(vsm_wing)
         left = Int64.(left_raw)
         weight = SimFloat.(weight_raw)
     elseif n_struts == n_sections
-        left = [min(Int64(s), Int64(n_struts - 1)) for s in 1:n_sections]
-        weight = [s < n_sections ? 1.0 : 0.0 for s in 1:n_sections]
+        left = [min(Int64(section_idx), Int64(n_struts - 1))
+                for section_idx in 1:n_sections]
+        weight = [section_idx < n_sections ? 1.0 : 0.0 for section_idx in 1:n_sections]
     else
         error("continuous aero: VSM wing has no refined-section interpolation " *
               "cache ($(length(left_raw)) entries for $n_sections sections).")
@@ -1491,15 +1492,15 @@ function build_section_interp(vsm_wing)
     refined = vsm_wing.refined_sections
     unrefined = vsm_wing.unrefined_sections
     if length(refined) == n_sections
-        for s in 1:n_sections
-            strut = left[s]
-            share = weight[s]
+        for section_idx in 1:n_sections
+            strut = left[section_idx]
+            share = weight[section_idx]
             line_le = share .* unrefined[strut].LE_point .+
                 (1.0 - share) .* unrefined[strut + 1].LE_point
             line_te = share .* unrefined[strut].TE_point .+
                 (1.0 - share) .* unrefined[strut + 1].TE_point
-            le_offset[:, s] .= refined[s].LE_point .- line_le
-            te_offset[:, s] .= refined[s].TE_point .- line_te
+            le_offset[:, section_idx] .= refined[section_idx].LE_point .- line_le
+            te_offset[:, section_idx] .= refined[section_idx].TE_point .- line_te
         end
     end
     return left, weight, le_offset, te_offset
@@ -1536,13 +1537,14 @@ function aero_section_columns(sam, wing_idx)
 end
 
 """
-    interp_strut(values, left, weight, s)
+    interp_strut(values, left, weight, section_idx)
 
-Refined section `s` from its two bounding struts:
-`weight[s]·values[left[s]] + (1−weight[s])·values[left[s]+1]`.
+Refined section `section_idx` from its two bounding struts, with `i = section_idx`:
+`weight[i]·values[left[i]] + (1−weight[i])·values[left[i]+1]`.
 """
-interp_strut(values, left, weight, s) =
-    weight[s] .* values[left[s]] .+ (1.0 - weight[s]) .* values[left[s] + 1]
+interp_strut(values, left, weight, section_idx) =
+    weight[section_idx] .* values[left[section_idx]] .+
+    (1.0 - weight[section_idx]) .* values[left[section_idx] + 1]
 
 """
     interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
@@ -1554,10 +1556,10 @@ per-strut vectors alike.
 """
 function interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
     n_sections = length(left)
-    sec_le = [interp_strut(strut_le, left, weight, s) .+ le_offset[:, s]
-              for s in 1:n_sections]
-    sec_te = [interp_strut(strut_te, left, weight, s) .+ te_offset[:, s]
-              for s in 1:n_sections]
+    sec_le = [interp_strut(strut_le, left, weight, section_idx) .+ le_offset[:, section_idx]
+              for section_idx in 1:n_sections]
+    sec_te = [interp_strut(strut_te, left, weight, section_idx) .+ te_offset[:, section_idx]
+              for section_idx in 1:n_sections]
     return sec_le, sec_te
 end
 
@@ -1572,10 +1574,10 @@ geometry.
 """
 function reconstruct_sections_sym(mode, connectors, column)
     n_struts = Int(mode.vsm_wing.n_unrefined_sections)
-    strut_le = [collect(connectors.point_pos[:, column[(s, :LE)]])
-                for s in 1:n_struts]
-    strut_te = [collect(connectors.point_pos[:, column[(s, :TE)]])
-                for s in 1:n_struts]
+    strut_le = [collect(connectors.point_pos[:, column[(strut_idx, :LE)]])
+                for strut_idx in 1:n_struts]
+    strut_te = [collect(connectors.point_pos[:, column[(strut_idx, :TE)]])
+                for strut_idx in 1:n_struts]
     left, weight, le_offset, te_offset = section_interp_caches(mode)
     return interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
 end
@@ -1596,18 +1598,22 @@ unless the solver asks for the flow curvature term. Symbolic twin of
 function reconstruct_inflow_sym(mode, connectors, column)
     n_struts = Int(mode.vsm_wing.n_unrefined_sections)
     nose = 1 - COLLOCATION_CHORD_FRAC
-    va_at(s, edge) = collect(connectors.va[:, column[(s, edge)]])
-    strut_va = [nose * va_at(s, :LE) + COLLOCATION_CHORD_FRAC * va_at(s, :TE)
-                for s in 1:n_struts]
-    strut_rho = [nose * connectors.rho[column[(s, :LE)]] +
-                 COLLOCATION_CHORD_FRAC * connectors.rho[column[(s, :TE)]]
-                 for s in 1:n_struts]
+    va_at(strut_idx, edge) = collect(connectors.va[:, column[(strut_idx, edge)]])
+    strut_va = [nose * va_at(strut_idx, :LE) +
+                COLLOCATION_CHORD_FRAC * va_at(strut_idx, :TE)
+                for strut_idx in 1:n_struts]
+    strut_rho = [nose * connectors.rho[column[(strut_idx, :LE)]] +
+                 COLLOCATION_CHORD_FRAC * connectors.rho[column[(strut_idx, :TE)]]
+                 for strut_idx in 1:n_struts]
     left, weight, _, _ = section_interp_caches(mode)
-    sec_va = [interp_strut(strut_va, left, weight, s) for s in eachindex(left)]
-    sec_rho = [interp_strut(strut_rho, left, weight, s) for s in eachindex(left)]
+    sec_va = [interp_strut(strut_va, left, weight, section_idx)
+              for section_idx in eachindex(left)]
+    sec_rho = [interp_strut(strut_rho, left, weight, section_idx)
+               for section_idx in eachindex(left)]
     flow_curvature_enabled(mode) || return sec_va, sec_rho, nothing
-    strut_dva = [va_at(s, :TE) - va_at(s, :LE) for s in 1:n_struts]
-    sec_dva = [interp_strut(strut_dva, left, weight, s) for s in eachindex(left)]
+    strut_dva = [va_at(strut_idx, :TE) - va_at(strut_idx, :LE) for strut_idx in 1:n_struts]
+    sec_dva = [interp_strut(strut_dva, left, weight, section_idx)
+               for section_idx in eachindex(left)]
     return sec_va, sec_rho, sec_dva
 end
 
@@ -1629,10 +1635,10 @@ function reconstruct_sections_b(mode, sam, wing_idx)
     point_idxs = wing_points(sam, wing_idx)
     body_idx = wing_body(sam, wing_idx)
     n_struts = Int(mode.vsm_wing.n_unrefined_sections)
-    strut_le = [point_position_b(sam, body_idx, point_idxs[column[(s, :LE)]])
-                for s in 1:n_struts]
-    strut_te = [point_position_b(sam, body_idx, point_idxs[column[(s, :TE)]])
-                for s in 1:n_struts]
+    strut_le = [point_position_b(sam, body_idx, point_idxs[column[(strut_idx, :LE)]])
+                for strut_idx in 1:n_struts]
+    strut_te = [point_position_b(sam, body_idx, point_idxs[column[(strut_idx, :TE)]])
+                for strut_idx in 1:n_struts]
     left, weight, le_offset, te_offset = section_interp_caches(mode)
     return interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
 end
@@ -1686,7 +1692,8 @@ n_aero_log_points(mode::AbstractVSMAero, sys, wing_idx) = 4 * length(mode.vsm_ae
 """The extra `SysState` log slots of all wings of definition `sys` flown with the aero
 `modes`."""
 n_aero_log_points(modes::AbstractVector, sys) =
-    sum(n_aero_log_points(mode, sys, w) for (w, mode) in enumerate(modes); init=0)
+    sum(n_aero_log_points(mode, sys, wing_idx) for (wing_idx, mode) in enumerate(modes);
+        init=0)
 
 """
     write_aero_log_points!(mode, sam, wing_idx, sys_state, point_idx, zoom) -> Int

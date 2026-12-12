@@ -12,9 +12,10 @@ constant of the generated function. `nothing` when no wing has per-node forces.
 function point_aero_force_array(sam, sys)
     hasproperty(sys, :aero_force_point_b) || return nothing
     function particle_node(i)
-        w = point_wing(sam, i)
-        return !isnothing(w) && wing_node(sam.definition, i) && has_aero(sam.aero[w]) &&
-            body_dynamics_type(sam, wing_body(sam, w)) == PARTICLE_DYNAMICS
+        wing_idx = point_wing(sam, i)
+        return !isnothing(wing_idx) && wing_node(sam.definition, i) &&
+            has_aero(sam.aero[wing_idx]) &&
+            body_dynamics_type(sam, wing_body(sam, wing_idx)) == PARTICLE_DYNAMICS
     end
     points = eachindex(sam.definition.points)
     any(particle_node, points) || return nothing
@@ -75,10 +76,10 @@ function generate_prob_getters(sam, sys, param_registry=nothing,
 
         # aero_input exists only for wings whose component exposes the connector.
         aero_inputs = [
-            getproperty(sys, Symbol("aero_$w")).aero_input
-            for w in eachindex(wings)
-            if body_dynamics_type(sam, wing_body(sam, w)) === RIGID_DYNAMICS &&
-                hasproperty(getproperty(sys, Symbol("aero_$w")), :aero_input)]
+            getproperty(sys, Symbol("aero_$wing_idx")).aero_input
+            for wing_idx in eachindex(wings)
+            if body_dynamics_type(sam, wing_body(sam, wing_idx)) === RIGID_DYNAMICS &&
+                hasproperty(getproperty(sys, Symbol("aero_$wing_idx")), :aero_input)]
         get_aero_input = isempty(aero_inputs) ? nothing :
             getu(sys, collect.(aero_inputs))
     end
@@ -171,34 +172,34 @@ function build_inplace_getter(sys, specs)
 end
 
 """
-    serialize(s, g::InplaceGetter)
+    serialize(serializer, g::InplaceGetter)
 
 Julia's serializer does not preserve `SubArray.parent === buf` sharing, so
 serialize the generated function plus a cheap layout and rebuild the aliased
 buffer and views on load.
 """
-function Serialization.serialize(s::Serialization.AbstractSerializer,
+function Serialization.serialize(serializer::Serialization.AbstractSerializer,
                                  g::InplaceGetter)
-    Serialization.serialize_type(s, typeof(g))
-    serialize(s, g.fn)
-    serialize(s, length(g.buf))
-    serialize(s, length(g.groups))
+    Serialization.serialize_type(serializer, typeof(g))
+    serialize(serializer, g.fn)
+    serialize(serializer, length(g.buf))
+    serialize(serializer, length(g.groups))
     for group in g.groups
-        serialize(s, group.copyfns)
-        serialize(s, map(size, group.views))
+        serialize(serializer, group.copyfns)
+        serialize(serializer, map(size, group.views))
     end
 end
 
-function Serialization.deserialize(s::Serialization.AbstractSerializer,
+function Serialization.deserialize(serializer::Serialization.AbstractSerializer,
                                    ::Type{<:InplaceGetter})
-    fn = deserialize(s)
-    n = deserialize(s)
-    n_groups = deserialize(s)
+    fn = deserialize(serializer)
+    n = deserialize(serializer)
+    n_groups = deserialize(serializer)
     copyfns = Vector{Any}(undef, n_groups)
     shapes = Vector{Any}(undef, n_groups)
     for i in 1:n_groups
-        copyfns[i] = deserialize(s)
-        shapes[i] = deserialize(s)
+        copyfns[i] = deserialize(serializer)
+        shapes[i] = deserialize(serializer)
     end
     buf = Vector{SimFloat}(undef, n)
     grouped_views = build_grouped_views(buf, Tuple(shapes))

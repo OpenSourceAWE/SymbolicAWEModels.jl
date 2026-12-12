@@ -194,16 +194,16 @@ has_flap(station) =
     has_point_flap(station) || has_body_flap(station)
 
 """
-    point_flap_delta(sam, s, R_wing) -> SimFloat
+    point_flap_delta(sam, station_idx, R_wing) -> SimFloat
 
-Deflection δ [rad] of the point flap of station `s` of `sam` from the current positions
-of its three points, with `R_wing` the owning wing's orientation. The same
+Deflection δ [rad] of the point flap of station `station_idx` of `sam` from the current
+positions of its three points, with `R_wing` the owning wing's orientation. The same
 [`point_flap_delta_expression`](@ref) the symbolic RHS evaluates, so it is the ground
 truth for tests.
 """
-function point_flap_delta(sam, s, R_wing)
-    fore, hinge, aft = sam.definition.spanwise_stations[s].flap_points
+function point_flap_delta(sam, station_idx, R_wing)
+    fore, hinge, aft = sam.definition.spanwise_stations[station_idx].flap_points
     position(i) = run_value(sam, Val(:points), i, Val(:pos_w))
-    return point_flap_delta_expression(sam, s, position(fore), position(hinge),
+    return point_flap_delta_expression(sam, station_idx, position(fore), position(hinge),
                                        position(aft), R_wing)
 end
