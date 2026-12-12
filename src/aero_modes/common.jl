@@ -267,9 +267,9 @@ the equations are the ones the numeric solver evaluates. All this function
 decides is where to tear the expression graph, binding each stage to a slot
 before feeding it to the next.
 
-`frozen` holds the panel's [`FROZEN_PANEL_FIELDS`](@ref). `delta` is the flap deflection or `nothing` for
-the 2-argument polars. `deficiency` is the wing-wide Wagner lag subtracted from
-`alpha` to give the `alpha_eff` the polars read; the force directions follow
+`frozen` holds the panel's [`FROZEN_PANEL_FIELDS`](@ref). `delta` is the flap deflection
+or `nothing` for the 2-argument polars. `deficiency` is the wing-wide Wagner lag subtracted
+from `alpha` to give the `alpha_eff` the polars read; the force directions follow
 `alpha_dir`, the flow angle at the quarter chord, without it.
 
 `dva_1`/`dva_2` are the sections' trailing minus leading edge apparent wind, giving

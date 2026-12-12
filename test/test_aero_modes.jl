@@ -273,15 +273,16 @@ aero_poses = [
                 mode = fine.aero[wing]
                 @test mode.vsm_solver.is_with_artificial_viscosity
                 for angles in (10.0:0.5:40.0, 40.0:-0.5:10.0)
-                    viscous, inviscid = (sweep_angles(mode, angles; sideslip=20.0, viscosity)
-                                         for viscosity in (true, false))
+                    viscous, inviscid = map((true, false)) do viscosity
+                        sweep_angles(mode, angles; sideslip=20.0, viscosity)
+                    end
                     @test isempty(viscous.unconverged)
                     @test maximum(abs, viscous.cfz .- inviscid.cfz) > 0.01
                 end
             end
 
-            # The compiled equations scale the coefficients by the area and chord the wing was
-            # set up with, whatever VSM makes of them as its sections twist.
+            # The compiled equations scale the coefficients by the area and chord the wing
+            # was set up with, whatever VSM makes of them as its sections twist.
             case.reference == :vsm && case.dynamics == RIGID_DYNAMICS &&
             @testset "coefficients of a twisted wing scale as the untwisted wing's" begin
                 fresh = SymbolicAWEModel(set, sys; transforms, vsm_set,

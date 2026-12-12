@@ -26,6 +26,9 @@
 - A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord`, polars or `group_points_moment`, a point's damping or wing, the VSM engine (`init!(sam; remake_vsm=true)`), the `sparse` or `analytic_jacobian` option of a second `init!`, or a transform's base point.
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
+- An aero solve in deep stall converges with VortexStepMethod's artificial viscosity on, in every aero mode that uses VortexStepMethod. With VortexStepMethod 6.1 and the viscosity on, a 20-panel 2-plate kite in 20° of sideslip stopped converging from 28° angle of attack.
+- How the VSM solver iterates, such as its `max_iterations`, `rtol` or artificial viscosity, no longer decides which cached model a run takes. Changing one recompiled the model.
+- The Jacobian of `AeroLinearized` no longer throws on a wing with so many stations that it is worked out in more than one pass.
 
 ### Changed
 
@@ -85,6 +88,8 @@
 - BREAKING: A `SysState` has one position slot and one orientation frame per body, and `position_slots` has no `wings` group: a wing's pose is logged at its body's slot and frame `b` (was a wing slot and frame `w`, bodies after the wings). A log written before reads back wrong.
 - BREAKING: A `SysState` holds the first wing's `AoA`, `elevation`, `azimuth`, `heading`, `course`, `aero_force_KA` and `aero_moment_KA` as the run holds them, as for every other wing. Its `AoA` is the equations' angle of attack; it was `calc_aoa`'s value for the wing's aero mode, and `NaN` below 1e-6 m/s apparent wind.
 - BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a Julia `Matrix`, which a structure document cannot write, is refused.
+- BREAKING: VortexStepMethod 7 is required. Its artificial viscosity is on by default, and SymbolicAWEModels follows that default: set `is_with_artificial_viscosity: false` under `solver_settings` in `vsm_settings.yaml` to turn it off. Its forces also follow the flow at the quarter chord and include those on the attached trailed vortices, so flights change. The steered 2-plate kite of `examples/coupled_2plate_kite.jl` now turns the other way, reaching 14.8 m to one side after 5 s where it was 8.5 m to the other, and a step takes about 3 times as long with a particle wing and 6 times with a rigid one.
+- The 2-plate kite's `vsm_settings.yaml` sets no `relaxation_factor`, so VortexStepMethod picks it, and `examples/coupled_2plate_kite.jl` steps 0.025 s instead of 0.05 s: at 0.05 s the aerodynamic load flips sign every step and the flight fails after 0.5 s.
 - `init!` rebuilds the aero engines only with `remake_vsm=true`. Every VSM solve starts from the circulation the run holds and leaves its converged circulation there; a new run and `place!(sam)` start with none.
 - A segment's stiffness and density come from its material through KiteGeometry, and its `unit_damping` is resolved when a run is built: from `unit_damping`, else `damping_per_stiffness`, else `set.rel_damping`.
 - A wing's twist offset is taken at the middle of its span: with an odd number of stations, from its middle station, where it averaged that station with the one before.

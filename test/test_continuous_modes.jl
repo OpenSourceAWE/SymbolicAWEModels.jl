@@ -30,7 +30,7 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, aero_inflow_groups, wing_points,
-    freeze_panel_loads!, frozen_panel, frozen_params
+    circulation, freeze_panel_loads!, frozen_panel, frozen_params
 using KiteUtils
 using LinearAlgebra
 
@@ -172,7 +172,6 @@ group_means(groups, values) =
             # stops on its first iteration, so it is handed what the first one left.
             @testset "per-panel equations reproduce VSM" begin
                 solver = mode.vsm_solver
-                gamma = copy(solver.sol.gamma_distribution)
                 solver.is_with_artificial_viscosity = false
                 VortexStepMethod.solve!(solver, mode.vsm_aero)
                 freeze_panel_loads!(mode)
@@ -234,14 +233,14 @@ group_means(groups, values) =
                 @test worst[:force] < 1e-13
                 @test worst[:couple] < 1e-13
                 solver.is_with_artificial_viscosity = true
-                solver.sol.gamma_distribution .= gamma
             end
 
             @testset "solve-point parity with full VSM" begin
                 # Reference: full nonlinear solve + calc_forces! on the same panel
-                # apparent wind the refresh used. Remaining differences: the
+                # apparent wind and from the circulation the refresh left. Remaining differences: the
                 # per-panel va assignment (nearest strut vs interpolated).
-                VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero)
+                VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero,
+                                        copy(circulation(sam, 1)))
                 force_reference = vec(sum(mode.vsm_solver.sol.f_body_3D, dims=2))
                 @test all(isfinite, force_symbolic)
                 @test norm(force_reference) > 1.0

@@ -64,7 +64,7 @@ mutable struct AeroPressure{E} <: AbstractVSMAero
     v_ind::Matrix{SimFloat}
     "The same at each panel's quarter chord, whose flow turns the force (3 × n_panels)."
     v_ind_quarter_chord::Matrix{SimFloat}
-    "Frozen body-frame force on each panel's attached trailed vortex legs [N] (3 × n_panels)."
+    "Frozen body-frame force on each panel's attached trailed legs [N] (3 × n_panels)."
     trailed_force::Matrix{SimFloat}
     "Its moment about the quarter chord as an LE/TE force couple [N] (3 × n_panels)."
     trailed_couple::Matrix{SimFloat}
