@@ -434,7 +434,7 @@ function loads_at!(problem::EquilibriumProblem, u, rtol)
     settle!(sam, u)
     if has_vsm_wing(sam)
         refresh_aero!(sam; vsm_warn_on_fail = true)
-        sync_params!(sam.prob.param_sync, sam.integrator, sam)
+        sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
     end
     force = generalized_force(problem, u)
     return (; force, residual = largest_load(problem, unbalanced(problem, u, force)),
@@ -526,10 +526,19 @@ The kite's weight plus the size of its wings' aerodynamic force [N], the scale a
 residual is judged against.
 """
 kite_load(sam::SymbolicAWEModel) =
-    sam.set.g_earth * sum(idx -> run_value(sam, :points, idx, :total_mass),
-                          eachindex(sam.definition.points)) +
+    sam.set.g_earth * carried_mass(sam) +
     sum(idx -> norm(run_value(sam, :wings, idx, :aero_force_b)),
         eachindex(sam.definition.wings); init = 0.0)
+
+"""The mass [kg] of every point of `sam` that no body carries and of every body its
+points do not make up."""
+carried_mass(sam::SymbolicAWEModel) =
+    sum(idx -> run_value(sam, :points, idx, :total_mass),
+        (idx for idx in eachindex(sam.definition.points)
+         if carrier_body_idx(sam, idx) == 0); init = 0.0) +
+    sum(idx -> run_value(sam, :bodies, idx, :total_mass),
+        (idx for idx in eachindex(sam.definition.bodies)
+         if body_type(sam, idx) != KINEMATIC); init = 0.0)
 
 """
     settle!(sam, u)
