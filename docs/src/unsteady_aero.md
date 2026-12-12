@@ -304,7 +304,8 @@ branch is chosen by `f`.
 `init!` makes this explicit: after its first VSM solve it settles each unit from
 `separation_start` to the `f` at which it is steady (`settle_lags!`, through
 `VortexStepMethod.settle_separation!`), so `separation_start = 1` starts the wing on
-its attached branch and `separation_start = 0` on its separated one.
+the branch reached from attached flow and `separation_start = 0` on the one reached from
+separated flow.
 
 A wing without the separation lag can choose its branch too, by the `stall_branch` of
 its VSM solver settings: `SEED` (the default) keeps the static solve, `ATTACHED` and
@@ -314,10 +315,17 @@ with the lag hands its own `f` to every solve, so the setting does not reach it.
 ![Static hysteresis and settled branches; lagged sweeps](assets/separation_hysteresis.png)
 
 The left panel is the 2plate wing (10 panels) swept up and down in inflow angle,
-warm-started from the last circulation. Settling from `f = 1` reproduces the upward
-sweep and settling from `f = 0` the downward one. The band where both exist spans
-36.5° to 54.75° of inflow, 18.5° wide, with up to 0.275 of `CL` between the
-branches. It is mostly physical, not numerical:
+warm-started from the last circulation. The band where the two sweeps differ spans
+36.5° to 54.75° of inflow, 18.5° wide, with up to 0.275 of `CL` between them. The lift
+falls in steps rather than at once, so the band holds more than two steady solutions, and
+a settled solve need not land on the one a sweep is on:
+
+- settling from `f = 1` is the upward sweep up to its first stall at 41.5°. Past that it
+  lies on the upward sweep or up to 0.14 of `CL` below it, never below the downward one;
+- settling from `f = 0` is the downward sweep down to 38° (within 0.007 of `CL`). At
+  36.5° to 37.5° it is already back on the attached branch, 0.12 to 0.15 above it.
+
+The band is mostly physical, not numerical:
 
 | panels | artificial viscosity `k` | band width |
 |---|---|---|
