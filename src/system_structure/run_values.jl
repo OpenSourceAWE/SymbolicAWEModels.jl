@@ -374,6 +374,64 @@ function set_spec_value!(spec::Columns{Names}, sam, ::Val, i, ::Val, value) wher
     end
     return value
 end
+
+"""The columns of `sysstate` named `names`, as a tuple."""
+@inline column_vectors(sysstate, names::Tuple) =
+    map(name -> getfield(sysstate, name), names)
+
+"""
+    column_entry(sam, collection::Val, i, quantity::Val) -> (columns, entry)
+
+The `SysState` columns of the run `sam` that hold `quantity` of item `i` of
+`collection`, and the entry of item `i` in them, as its table's [`Columns`](@ref) give
+them. A wing's quantity that is not its own is its body's.
+"""
+@inline function column_entry(sam, ::Val{C}, i, ::Val{Q}) where {C, Q}
+    if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
+        return column_entry(sam, Val(:bodies), wing_body(sam, i), Val(Q))
+    end
+    spec = getfield(getfield(QUANTITIES, C), Q)::Columns
+    return column_vectors(getfield(sam, :sysstate), column_names(spec)), spec.slot(sam, i)
+end
+
+"""The `SysState` column names of a [`Columns`](@ref) quantity."""
+column_names(::Columns{Names}) where {Names} = Names
+
+"""
+    copy_to_run!(sam, collection::Val, i, quantity::Val, source, idxs)
+
+Write `source[idxs[k]]` into component `k` of `quantity` of item `i` of `collection` in
+the `SysState` of the run `sam`; nothing for no `idxs`.
+"""
+@inline function copy_to_run!(sam, collection::Val, i, quantity::Val, source, idxs)
+    columns, entry = column_entry(sam, collection, i, quantity)
+    @inbounds for k in eachindex(idxs)
+        columns[k][entry] = source[idxs[k]]
+    end
+    return nothing
+end
+
+"""Every `SysState` column a table's [`Columns`](@ref) quantity is held in."""
+const QUANTITY_COLUMNS = Tuple(unique(name for table in QUANTITIES
+                                      for spec in table if spec isa Columns
+                                      for name in column_names(spec)))
+
+"""
+    copy_quantity_columns!(to::SysState, from::SysState, missing_value)
+
+Copy every column of [`QUANTITY_COLUMNS`](@ref) from `from` into `to`; a column whose
+length differs is filled with `missing_value` instead.
+"""
+@generated function copy_quantity_columns!(to, from, missing_value)
+    copies = [:(copy_column!(getfield(to, $(QuoteNode(name))),
+                             getfield(from, $(QuoteNode(name))), missing_value))
+              for name in QUANTITY_COLUMNS]
+    return Expr(:block, copies..., :(return to))
+end
+
+"""Copy `from` into `to`, or fill `to` with `missing_value` where their lengths differ."""
+copy_column!(to, from, missing_value) =
+    length(to) == length(from) ? copyto!(to, from) : fill!(to, missing_value)
 set_spec_value!(::Derived, sam, ::Val{C}, i, ::Val{Q}, value) where {C, Q} =
     error("$C $i: $Q follows from the rest of the run; set that instead")
 function set_spec_value!(::Parameter, sam, ::Val{C}, i, ::Val{Q}, value) where {C, Q}
