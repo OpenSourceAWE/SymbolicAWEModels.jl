@@ -309,8 +309,8 @@ end
 
 For each station of wing `wing_idx` of `sam` whose row gives no chord, take its leading edge
 from the body origin, chord vector and spanwise axis from the nearest VSM refined
-section, body frame, into the wing's engine (`station_le_b`, `station_chord`,
-`station_y_airf`); zero for the others.
+section, body frame and without the panels' `aero_z_offset`, into the wing's engine
+(`station_le_b`, `station_chord`, `station_y_airf`); zero for the others.
 """
 function compute_station_geometry!(sam, wing_idx)
     engine = sam.aero[wing_idx].engine
@@ -333,7 +333,7 @@ function compute_station_geometry!(sam, wing_idx)
         ksec > 1 && (span_dir += normalize(Vector(sections[ksec - 1].LE_point) - le_sec))
         ksec < n_sec &&
             (span_dir += normalize(le_sec - Vector(sections[ksec + 1].LE_point)))
-        engine.station_le_b[k] .= le_sec
+        engine.station_le_b[k] .= le_sec .- offset_vec
         engine.station_chord[k] .= te_sec - le_sec
         engine.station_y_airf[k] .= normalize(span_dir)
     end
