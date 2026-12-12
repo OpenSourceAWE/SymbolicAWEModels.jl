@@ -231,7 +231,7 @@ end
             @test tip_nl(:pos_w)[3] > linear                        # softer than linear
         end
 
-        @testset "$(nameof(formulation)): a law written to the run bends it until a reset" begin
+        @testset "$(nameof(formulation)): a law set on a run holds until a reset" begin
             load = 5.0
             stiff_law = SymbolicAWEModels.LinearInterpolation(2 .* EIy_law.u, EIy_law.t)
             test_init!(sam_nl; prn=false)
