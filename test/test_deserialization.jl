@@ -285,14 +285,14 @@ system:
             points = KiteGeometry.Point[
                 Point(; name=:mass, pos_ENU=[0.0, 0.0, -100.0], extra_mass=5.0),
                 Point(; name=:anchor, pos_ENU=[0.0, 0.0, 0.0], fixed=true)]
-            segments, materials = KiteGeometry.Segment[], KiteGeometry.MaterialTable()
+            segments = KiteGeometry.Segment[]
             tethers = [KiteGeometry.expand_tether!(points, segments, fill(nothing, 2),
-                :line, :mass, :anchor, 1, set, materials; model=KiteGeometry.NoModel(),
+                :line, :mass, :anchor, 1, set; model=KiteGeometry.NoModel(),
                 segment_model=SegmentSpring())]
             winches = [Winch(; name=:winch, tethers=[:line], winch_point=:anchor,
                              model=WinchModel(; dynamics))]
-            sys = system_definition("deser_winch", set; points, segments, materials,
-                                    tethers, winches)
+            sys = system_definition("deser_winch", set; points, segments, tethers,
+                                    winches)
             return SymbolicAWEModel(set, sys)
         end
         plate_dir = joinpath(mktempdir(), "2plate_kite")

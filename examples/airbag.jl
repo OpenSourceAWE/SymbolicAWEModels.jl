@@ -72,8 +72,7 @@ for j in 0:N
 end
 
 # ── Build segments ──────────────────────────────────────────────────────
-materials = KiteGeometry.MaterialTable()
-membrane(id, a, b) = KiteGeometry.line_segment(Symbol(id), (a, b), set, materials;
+membrane(id, a, b) = KiteGeometry.line_segment(Symbol(id), (a, b), set;
     diameter=SEG_DIA, unit_stiffness=SEG_STIFF,
     model=SegmentSpring(; unit_damping=SEG_DAMP, compression_frac=0.0))
 
@@ -104,7 +103,7 @@ end
 # Unset rest lengths are set to the initial CAD distances when the structure is placed.
 
 # ── Build model ─────────────────────────────────────────────────────────
-sys = system_definition("airbag", set; points, segments, materials)
+sys = system_definition("airbag", set; points, segments)
 sam = SymbolicAWEModel(set, sys)
 init!(sam; remake=false)
 

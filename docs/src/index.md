@@ -13,18 +13,8 @@ SymbolicAWEModels.jl is a **compiler** for mechanical systems, built for
 of a system — defined in Julia code or a YAML file — and compiles it into
 an efficient ODE problem using [ModelingToolkit.jl](https://github.com/SciML/ModelingToolkit.jl).
 
-The compilation pipeline works as follows:
-
-```
- Define Components         Assemble             Compile            Simulate
-┌──────────────────┐   ┌──────────────┐    ┌─────────────────┐    ┌────────────┐
-│ Point, Segment,  │──▶│ System       │───▶│ SymbolicAWE     │───▶│ init!()    │
-│ Wing, Winch, ... │   │ Definition   │    │ Model           │    │ next_step! │
-│                  │   │              │    │ (symbolic eqs → │    │ sim!()     │
-│ Julia or YAML    │   │ (resolves    │    │  ODEProblem)    │    │            │
-│                  │   │  references) │    │                 │    │            │
-└──────────────────┘   └──────────────┘    └─────────────────┘    └────────────┘
-```
+The [Architecture](pipeline.md) page draws how a description becomes a run, what a
+model holds and what one time step does.
 
 The first compilation is slow (minutes) as ModelingToolkit generates and simplifies the
 symbolic equations. The result is cached to a binary file, making subsequent runs fast
@@ -65,16 +55,15 @@ set = Settings("system.yaml")
 set.v_wind = 0.0
 
 # Define components as KiteGeometry rows using symbolic names
-materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
     Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),
 ]
-segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set;
     diameter=0.004, unit_stiffness=614600.0, model=SegmentSpring(; unit_damping=473.0))]
 
 # Assemble and compile
-sys = system_definition("pendulum", set; points, segments, materials)
+sys = system_definition("pendulum", set; points, segments)
 sam = SymbolicAWEModel(set, sys)
 init!(sam)
 

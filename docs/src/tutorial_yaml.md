@@ -366,12 +366,12 @@ it holds. So the body's
   is the mass-weighted mean of its own COM and those points;
 - inertia is its own about that COM plus each point's, by the parallel-axis theorem.
 
-```text
-body.total_mass
-├── body.extra_mass            the body's own mass
-└── point.total_mass           for every point the body carries
-    ├── point.extra_mass
-    └── segment_mass / 2       for every segment attached to the point
+```mermaid
+flowchart LR
+    body["body.total_mass"] -->|"its own"| own["body.extra_mass"]
+    body -->|"each point it carries"| point["point.total_mass"]
+    point -->|"its own"| point_own["point.extra_mass"]
+    point -->|"each segment on it"| segment["segment_mass/2"]
 ```
 
 Mass given both on the body and on its points counts both, once each: a KCU point
@@ -465,7 +465,7 @@ rebuild with `init!(sam; remake=true)`.
 |--------|------|--------------------|
 | **Best for** | Complex models, data from CAD/measurements | Simple models, programmatic generation |
 | **Readability** | Easy to scan geometry at a glance | Better for computed geometry (loops, formulas) |
-| **Material refs** | Built-in: reference by name | `KiteGeometry.line_segment` adds a segment's material to a `MaterialTable` |
+| **Material refs** | Built-in: reference by name | `KiteGeometry.line_segment` gives a segment its own material, which the definition collects |
 | **Version control** | Clean diffs for parameter changes | Code diffs mix logic and parameters |
 
 Both paths produce the same `SystemDefinition` type and are equally

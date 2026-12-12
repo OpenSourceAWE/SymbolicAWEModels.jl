@@ -29,12 +29,12 @@
 
 ### Changed
 
-- BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.7.2. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
+- BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |
   | --- | --- |
   | `SystemStructure` | `SystemDefinition` |
-  | `SystemStructure(name, set; …)` | `system_definition(name, set; points, segments, materials, …)`, which completes the wings and places the definition |
+  | `SystemStructure(name, set; …)` | `system_definition(name, set; points, segments, …)`, which completes the wings, collects the materials its segments, tubes and canopies carry, and places the definition |
   | `load_sys_struct_from_yaml(path; system_name, set)` | `load_authoring(path; name, set)`, which returns the definition and its transforms |
   | `sys_struct_from_document(document)` | `SystemDefinition(document)` |
   | `save_structure_document` | `to_yaml`, `to_json` |
@@ -69,7 +69,7 @@
 - BREAKING: Rows are built with KiteGeometry's keyword constructors. A station's and a pulley's `type` is required, a segment that gives no diameter errors, and `Point` takes no `vel_w`, nor `Body` `vel` or `ω_b`: a run's starting velocities come from its transforms' rates.
   - `Point(name, pos, type; …)` is `Point(; name, pos_ENU, fixed, body, tube, extra_mass, model=PointModel(; …))`.
   - `Station(name, points, type, moment_frac; …)` is `SpanwiseStation(; name, wing, points, model=StationModel(; type, moment_frac, …))`.
-  - `Segment(name, p_i, p_j, …)` and `Segment(name, set, p_i, p_j; …)` are `line_segment(name, (p_i, p_j), set, materials; diameter, unit_stiffness, …, model=SegmentSpring(; …))`.
+  - `Segment(name, p_i, p_j, …)` and `Segment(name, set, p_i, p_j; …)` are `line_segment(name, (p_i, p_j), set; diameter, unit_stiffness, …, model=SegmentSpring(; …))`.
   - `Pulley(name, s_i, s_j, type; …)` is `Pulley(; name, segments, model=PulleyModel(; type, …))`.
   - `Tether(name, segments, length; …)` is `Tether(; name, segments, init_stretched_length, …)`; a tether by segment count is KiteGeometry's `expand_tether!`.
   - `Winch(name, set, tethers; …)` is `Winch(; name, tethers, winch_point, model=WinchModel(; …))`.

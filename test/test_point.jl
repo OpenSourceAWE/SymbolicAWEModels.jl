@@ -346,6 +346,13 @@ system:
         z_expected = z0 + vz0 * total_time - 0.5 * set.g_earth * total_time^2
         @test z_final ≈ z_expected atol=0.001
 
+        set.g_earth = 0.0
+        for _ in 1:n_steps
+            next_step!(sam; dt=dt, vsm_interval=0)
+        end
+        @test run_value(sam, :points, :test_point, :vel_w)[3] ≈ vz_final atol=0.01
+        set.g_earth = 9.81
+
         println("\n  ====== Free fall: v=$(round(vz_final, digits=3)) m/s, expected=$(round(vz_expected, digits=3)) m/s ======\n")
     end
 
