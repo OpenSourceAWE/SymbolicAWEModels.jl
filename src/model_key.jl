@@ -134,8 +134,13 @@ end
 
 """Feed the text of `x` into the SHA1 `context`."""
 key_write!(context, x) = SHA.update!(context, codeunits(string(x, ';')))
-key_write!(context, x::Type) =
-    SHA.update!(context, get!(() -> codeunits(string(x, ';')), TYPE_TEXT, x))
+key_write!(context, x::Type) = SHA.update!(context, type_text(x))
 
-"""The text [`key_write!`](@ref) feeds for each type it has met."""
-const TYPE_TEXT = IdDict{Type, Base.CodeUnits{UInt8, String}}()
+"""The text [`key_write!`](@ref) feeds for type `x`: its name with every module path in
+full, whatever names `Main` has in scope."""
+type_text(x::Type) = @lock TYPE_TEXT get!(TYPE_TEXT[], x) do
+    codeunits(sprint(print, x, ';'; context=:module => nothing))
+end
+
+"""The [`type_text`](@ref) of each type met so far."""
+const TYPE_TEXT = Base.Lockable(IdDict{Type, Base.CodeUnits{UInt8, String}}())
