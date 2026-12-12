@@ -22,13 +22,14 @@
 - `sim_reposition!` holds each winch with its own drum radius, gear ratio and friction; it used the settings' drum radius for every winch.
 - A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor and its settings; it read back default fields, and a `CascadedLengthWinch` not at all.
 - A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
+- `update_from_sysstate!` restores every `SysState` column a run quantity is held in, on every wing: point forces, drag and wind, body accelerations, `turn_acc` and the winches' acceleration and friction came back stale, and a run with several wings got none of its wing angles back. A column the log lacks reads zero.
 - A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord`, polars or `group_points_moment`, a point's damping or wing, the VSM engine (`init!(sam; remake_vsm=true)`), the `sparse` or `analytic_jacobian` option of a second `init!`, or a transform's base point.
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 
 ### Changed
 
-- BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
+- BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8.1. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |
   | --- | --- |
@@ -84,6 +85,7 @@
 - BREAKING: Each wing's aero mode and VSM engine are the model's, `sam.aero[wing_idx]`, and so is `vsm_set`, which defaults to the project's `vsm_settings`; a definition holds no VSM object or settings. The `aero` keyword of the wing constructors is gone: a wing's mode is its row's `aero_mode`, or `SymbolicAWEModel(set, sys; aero=Dict(:wing => mode))` for a mode with options of its own. `aero_mode_tag` and `aero_hash_id` are gone: a custom aero mode needs neither, as every field of a mode enters the model's key.
 - BREAKING: `azimuth`, `azimuth_vel` and `azimuth_acc` turn anti-clockwise, east towards north, in and out (KiteUtils 0.14): a non-zero azimuth now places the kite mirrored about the east axis.
 - BREAKING: A `SysState` has one position slot and one orientation frame per body, and `position_slots` has no `wings` group: a wing's pose is logged at its body's slot and frame `b` (was a wing slot and frame `w`, bodies after the wings). A log written before reads back wrong.
+- BREAKING: A `SysState` holds the first wing's `AoA`, `elevation`, `azimuth`, `heading`, `course`, `aero_force_KA` and `aero_moment_KA` as the run holds them, as for every other wing. Its `AoA` is the equations' angle of attack; it was `calc_aoa`'s value for the wing's aero mode, and `NaN` below 1e-6 m/s apparent wind.
 - BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a Julia `Matrix`, which a structure document cannot write, is refused.
 - `init!` rebuilds the aero engines only with `remake_vsm=true`. Every VSM solve starts from the circulation the run holds and leaves its converged circulation there; a new run and `place!(sam)` start with none.
 - A segment's stiffness and density come from its material through KiteGeometry, and its `unit_damping` is resolved when a run is built: from `unit_damping`, else `damping_per_stiffness`, else `set.rel_damping`.
