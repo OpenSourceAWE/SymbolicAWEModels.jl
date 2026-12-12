@@ -164,8 +164,8 @@ wing_points(sam, wing_idx) = [i for i in eachindex(sam.definition.points)
                        if wing_node(sam.definition, i) && point_wing(sam, i) == wing_idx]
 
 """
-    build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
-                          cl, cd, cm, spanwise, scale)
+    build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, frozen,
+                          cl, cd, cm, scale)
         -> (eqs, vars, panel_force, panel_couple, curvature_couple, slots)
 
 Shared per-refined-panel VSM force assembly for the live particle aero modes
@@ -173,7 +173,7 @@ Shared per-refined-panel VSM force assembly for the live particle aero modes
 panel aerodynamics symbolically from the frozen circulation: per panel
 `i` (between section boundaries `i` and `i+1`) it builds the airfoil axes, chord,
 width, effective angle of attack (live apparent wind `sec_va` + frozen induced
-velocity `vind_p`), polar coefficients (`cl/cd/cm` callable params) and the lift/drag
+velocity), polar coefficients (`cl/cd/cm` callable params) and the lift/drag
 directions, and emits the panel force and pitching-moment couple. Returns the panel
 equations, the intermediate variables to register, the `panel_force`/`panel_couple`
 arrays for the caller's scatter, and the whole [`panel_force_slots`](@ref) named
@@ -183,9 +183,8 @@ tuple for a scatter that needs the panel axes too. `curvature_couple` is the
 `sec_le`/`sec_te`/`sec_va` are length-`n_panels+1` vectors of body-frame
 3-vectors (positions and apparent wind at the section boundaries), `sec_rho`
 the matching air densities; they may be live (interpolated from structure) or
-constant (a fixed mesh). `spanwise` is the wing spanwise direction, `scale` the
-chord-scale factor and `chord_w` the per-panel chord blend weight from
-[`store_chord_weights!`](@ref).
+constant (a fixed mesh). `frozen` holds the wing's [`FROZEN_PANEL_FIELDS`](@ref) by
+name, one column or element per panel, and `scale` is the chord-scale factor.
 
 `delta` is an optional length-`n_panels` vector of symbolic per-panel flap
 deflections δ. When given the polars are evaluated as `cl(i, alpha[i], delta[i])`
@@ -199,7 +198,7 @@ carries the `VortexStepMethod.flow_curvature_cm` increment, or `nothing` to leav
 every panel's angle of attack before the polars are read; `0.0` leaves them steady.
 """
 function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
-                               vind_p, chord_w, cl, cd, cm, spanwise, scale;
+                               frozen, cl, cd, cm, scale;
                                delta=nothing, sec_dva=nothing, deficiency=0.0)
     n_panels = length(sec_le) - 1
     slots = panel_force_slots(n_panels)
@@ -208,11 +207,10 @@ function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
         append!(eqs, panel_force_eqs(slots, i,
             (sec_le[i], sec_te[i], sec_le[i + 1], sec_te[i + 1]),
             (sec_va[i], sec_va[i + 1], sec_rho[i], sec_rho[i + 1],
-             [vind_p[c, i] for c in 1:3],
              sec_dva === nothing ? nothing : sec_dva[i],
              sec_dva === nothing ? nothing : sec_dva[i + 1]),
             (PanelPolar(cl, i), PanelPolar(cd, i), PanelPolar(cm, i)),
-            spanwise, scale, chord_w[i],
+            frozen_panel(frozen, i), scale,
             delta === nothing ? nothing : delta[i], deficiency))
     end
 
@@ -239,6 +237,7 @@ function panel_force_slots(n_panels::Int)
         alpha_eff(t)[1:n_panels]
         q_dyn(t)[1:n_panels]
         pitch_rate(t)[1:n_panels]
+        alpha_dir(t)[1:n_panels]
         dir_lift(t)[1:3, 1:n_panels]
         dir_drag(t)[1:3, 1:n_panels]
         panel_force(t)[1:3, 1:n_panels]
@@ -246,7 +245,7 @@ function panel_force_slots(n_panels::Int)
         curvature_couple(t)[1:3, 1:n_panels]
     end
     return (; x_airf, y_airf, z_airf, v_eff, chord, width, alpha, alpha_eff, q_dyn,
-            pitch_rate, dir_lift, dir_drag, panel_force, panel_couple,
+            pitch_rate, alpha_dir, dir_lift, dir_drag, panel_force, panel_couple,
             curvature_couple)
 end
 
@@ -254,12 +253,11 @@ end
 panel_force_vars(slots) = Any[values(slots)...]
 
 """
-    panel_force_eqs(slots, i, sections, flow, polars, spanwise, scale,
-                    chord_weight, delta)
+    panel_force_eqs(slots, i, sections, flow, polars, frozen, scale, delta)
 
 One panel's aerodynamic equations, writing into column `i` of the symbolic arrays
 in `slots`. `sections` is `(le_1, te_1, le_2, te_2)` in body frame, `flow` is
-`(va_1, va_2, rho_1, rho_2, v_ind, dva_1, dva_2)` and `polars` the `(cl, cd, cm)`
+`(va_1, va_2, rho_1, rho_2, dva_1, dva_2)` and `polars` the `(cl, cd, cm)`
 callables, indexed by the panel number the polar tables were built for.
 
 The physics is not written here: every expression comes from tracing the
@@ -269,11 +267,10 @@ the equations are the ones the numeric solver evaluates. All this function
 decides is where to tear the expression graph, binding each stage to a slot
 before feeding it to the next.
 
-`chord_weight` is the section-1 share of the chord-direction blend
-([`store_chord_weights!`](@ref)). `delta` is the flap deflection or `nothing` for
+`frozen` holds the panel's [`FROZEN_PANEL_FIELDS`](@ref). `delta` is the flap deflection or `nothing` for
 the 2-argument polars. `deficiency` is the wing-wide Wagner lag subtracted from
-`alpha` to give the `alpha_eff` the polars read; the geometric `alpha` still sets
-the force directions.
+`alpha` to give the `alpha_eff` the polars read; the force directions follow
+`alpha_dir`, the flow angle at the quarter chord, without it.
 
 `dva_1`/`dva_2` are the sections' trailing minus leading edge apparent wind, giving
 the panel the pitch rate its `VortexStepMethod.flow_curvature_cm` moment increment
@@ -285,20 +282,22 @@ Every quantity it reads belongs to this panel alone, so the same equations serve
 whole-wing system (looped by [`build_panel_force_eqs`](@ref)) and a per-panel
 component compiled once and instantiated for each panel.
 """
-function panel_force_eqs(slots, i, sections, flow, polars, spanwise, scale,
-                         chord_weight, delta, deficiency=0.0)
+function panel_force_eqs(slots, i, sections, flow, polars, frozen, scale,
+                         delta, deficiency=0.0)
     (; x_airf, y_airf, z_airf, v_eff, chord, width, alpha, alpha_eff, q_dyn,
-       pitch_rate, dir_lift, dir_drag, panel_force, panel_couple,
+       pitch_rate, alpha_dir, dir_lift, dir_drag, panel_force, panel_couple,
        curvature_couple) = slots
     le_1, te_1, le_2, te_2 = sections
-    va_1, va_2, rho_1, rho_2, vind, dva_1, dva_2 = flow
+    va_1, va_2, rho_1, rho_2, dva_1, dva_2 = flow
     cl, cd, cm = polars
 
-    axes = VortexStepMethod.panel_axes(le_1, te_1, le_2, te_2, chord_weight)
-    inflow = VortexStepMethod.panel_inflow(axes, va_1, va_2, vind)
+    axes = VortexStepMethod.panel_axes(le_1, te_1, le_2, te_2, frozen.chord_weight)
+    inflow = VortexStepMethod.panel_inflow(axes, va_1, va_2, frozen.v_ind)
+    turning_inflow = VortexStepMethod.panel_inflow(axes, va_1, va_2,
+                                                   frozen.v_ind_quarter_chord)
     bound_axes = (x_airf=collect(x_airf[:, i]), y_airf=collect(y_airf[:, i]),
                   z_airf=collect(z_airf[:, i]), chord=chord[i], width=width[i])
-    dirs = VortexStepMethod.panel_force_directions(bound_axes, alpha[i], spanwise)
+    dirs = VortexStepMethod.panel_force_directions(bound_axes, alpha_dir[i])
     bound_dirs = (dir_lift=collect(dir_lift[:, i]),
                   dir_drag=collect(dir_drag[:, i]))
 
@@ -324,12 +323,13 @@ function panel_force_eqs(slots, i, sections, flow, polars, spanwise, scale,
         alpha_eff[i] ~ VortexStepMethod.effective_alpha(alpha[i], deficiency);
         q_dyn[i] ~ VortexStepMethod.dynamic_pressure(rho_1, rho_2, inflow.v_span);
         pitch_rate[i] ~ pitch_rate_rhs;
+        alpha_dir[i] ~ turning_inflow.alpha;
         dir_lift[:, i] ~ dirs.dir_lift;
         dir_drag[:, i] ~ dirs.dir_drag;
-        panel_force[:, i] ~ loads.force;
+        panel_force[:, i] ~ loads.force .+ scale .* frozen.trailed_force;
         panel_couple[:, i] ~ VortexStepMethod.panel_couple_force(
             moment_coeff, q_dyn[i], chord[i], width[i], scale) .*
-            bound_axes.z_airf;
+            bound_axes.z_airf .+ scale .* frozen.trailed_couple;
         curvature_couple[:, i] ~ VortexStepMethod.panel_couple_force(
             curvature, q_dyn[i], chord[i], width[i], scale) .* bound_axes.z_airf]
 end
@@ -716,8 +716,8 @@ path_step(mode::AbstractVSMAero, key::Symbol) =
 function Base.getproperty(panel::PanelAero, sym::Symbol)
     mode = getfield(panel, :mode)
     i = getfield(panel, :idx)
-    sym === :v_ind && return mode.v_ind[:, i]
     sym === :chord_weight && return mode.chord_weight[i]
+    sym in FROZEN_PANEL_FIELDS && return getproperty(mode, sym)[:, i]
     sym === :le_offset_a && return mode.section_le_offset[:, i]
     sym === :te_offset_a && return mode.section_te_offset[:, i]
     sym === :le_offset_b && return mode.section_le_offset[:, i + 1]
@@ -968,34 +968,80 @@ function corner_chord_weights(mode)
 end
 
 """
+    FROZEN_LOAD_FIELDS
+
+The 3-vectors per refined panel every live VSM mode freezes at a refresh, body frame: the
+velocity induced at the control point (`v_ind`) and at the quarter chord
+(`v_ind_quarter_chord`) [m/s], and the force on the attached trailed vortex legs
+(`trailed_force`) with its moment about the quarter chord as an LE/TE force couple
+(`trailed_couple`) [N].
+"""
+const FROZEN_LOAD_FIELDS =
+    (:v_ind, :v_ind_quarter_chord, :trailed_force, :trailed_couple)
+
+"""
+    FROZEN_PANEL_FIELDS
+
+[`FROZEN_LOAD_FIELDS`](@ref) and `chord_weight`, the section-1 share of the panel's
+chord-direction blend ([`store_chord_weights!`](@ref)).
+"""
+const FROZEN_PANEL_FIELDS = (FROZEN_LOAD_FIELDS..., :chord_weight)
+
+"""
+    frozen_params(aero) -> NamedTuple
+
+The [`FROZEN_PANEL_FIELDS`](@ref) of `aero`: a wing's aero parameters, or one panel's.
+"""
+frozen_params(aero) =
+    NamedTuple{FROZEN_PANEL_FIELDS}(map(field -> getproperty(aero, field),
+                                        FROZEN_PANEL_FIELDS))
+
+"""
+    frozen_panel(frozen, i) -> NamedTuple
+
+Panel `i`'s columns of the wing-wide [`frozen_params`](@ref) `frozen`.
+"""
+frozen_panel(frozen, i) =
+    (; map(load -> [load[c, i] for c in 1:3], frozen[FROZEN_LOAD_FIELDS])...,
+     chord_weight=frozen.chord_weight[i])
+
+"""
     size_frozen_panel_buffers!(mode, n_panels)
 
-Size the per-panel buffers every live VSM mode freezes at a refresh — the induced
-velocity and the chord blend weight — reallocating only when the refined mesh
-changed. The chord weights start at the midpoint, which is what they are on a
+Size the [`FROZEN_PANEL_FIELDS`](@ref) of a live VSM mode, reallocating only when the
+refined mesh changed. The chord weights start at the midpoint, which is what they are on a
 uniformly panelled wing.
 """
 function size_frozen_panel_buffers!(mode, n_panels::Int)
-    size(mode.v_ind) == (3, n_panels) ||
-        (mode.v_ind = zeros(SimFloat, 3, n_panels))
+    if size(mode.v_ind) != (3, n_panels)
+        for field in FROZEN_LOAD_FIELDS
+            setproperty!(mode, field, zeros(SimFloat, 3, n_panels))
+        end
+    end
     length(mode.chord_weight) == n_panels ||
         (mode.chord_weight = fill(SimFloat(0.5), n_panels))
     return nothing
 end
 
 """
-    store_induced_velocity!(v_ind, body_aero, gamma)
+    clear_frozen_loads!(mode)
 
-Freeze the converged circulation into the buffer `v_ind` (3 × n_panels): each
-refined panel's induced velocity is `AIC · gamma`, the same product the VSM
-gamma loop converged on. Shared by the live particle modes.
+Zero the [`FROZEN_LOAD_FIELDS`](@ref) of `mode`, for a wing in no wind.
 """
-function store_induced_velocity!(v_ind, body_aero, gamma)
-    n_panels = length(body_aero.panels)
+clear_frozen_loads!(mode) =
+    foreach(field -> fill!(getproperty(mode, field), 0.0), FROZEN_LOAD_FIELDS)
+
+"""
+    store_induced_velocity!(v_ind, aic, gamma)
+
+Write each refined panel's induced velocity `aic · gamma` into `v_ind` (3 × n_panels),
+`aic` being the influence matrices of a `BodyAerodynamics` at one point per panel.
+"""
+function store_induced_velocity!(v_ind, aic, gamma)
+    n_panels = length(gamma)
     size(v_ind) == (3, n_panels) || error(
         "induced-velocity buffer is stale ($(size(v_ind)) for $n_panels " *
         "panels); reinitialize the model.")
-    aic = body_aero.AIC
     for component in 1:3
         for i in 1:n_panels
             acc = 0.0
@@ -1828,7 +1874,7 @@ function circulation_alpha(sam, wing_idx)
     body_aero = sam.aero[wing_idx].vsm_aero
     v_ind = zeros(SimFloat, 3, length(body_aero.panels))
     all(iszero, body_aero.AIC) ||
-        store_induced_velocity!(v_ind, body_aero, circulation(sam, wing_idx))
+        store_induced_velocity!(v_ind, body_aero.AIC, circulation(sam, wing_idx))
     return [SimFloat(first(VortexStepMethod.calculate_relative_alpha_and_relative_velocity(
                 panel, v_ind[:, i]))) for (i, panel) in enumerate(body_aero.panels)]
 end
@@ -1872,17 +1918,55 @@ safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1) =
 """
     solve_and_freeze_circulation!(mode, sam, wing_idx)
 
-Solve wing `wing_idx` of `sam` and freeze the per-refined-panel induced velocity into
-`mode.v_ind` and the chord blend weights into `mode.chord_weight`, shared by the
-continuous VSM modes. The solve starts from the wing's [`circulation`](@ref) and throws
-on a failure before anything frozen is written ([`solve_circulation!`](@ref)).
+Solve wing `wing_idx` of `sam` and freeze the `mode`'s [`FROZEN_PANEL_FIELDS`](@ref) from
+it, shared by the continuous VSM modes. The solve starts from the wing's
+[`circulation`](@ref) and throws on a failure before anything frozen is written
+([`solve_circulation!`](@ref)).
 """
 function solve_and_freeze_circulation!(mode, sam, wing_idx)
+    solve_circulation!(sam, wing_idx, mode.vsm_solver, mode.vsm_aero)
+    freeze_panel_loads!(mode)
+    return nothing
+end
+
+"""
+    freeze_panel_loads!(mode)
+
+Write the [`FROZEN_PANEL_FIELDS`](@ref) of `mode` from its solver's last solution.
+"""
+function freeze_panel_loads!(mode)
     solver = mode.vsm_solver
     body_aero = mode.vsm_aero
-    solve_circulation!(sam, wing_idx, solver, body_aero)
-    store_induced_velocity!(mode.v_ind, body_aero, solver.lr.gamma_new)
+    gamma = solver.lr.gamma_new
+    store_induced_velocity!(mode.v_ind, body_aero.AIC, gamma)
+    turned_at_quarter_chord =
+        solver.correct_aoa && solver.aerodynamic_model_type == VortexStepMethod.VSM
+    store_induced_velocity!(mode.v_ind_quarter_chord,
+        turned_at_quarter_chord ? body_aero.AIC_aero_center : body_aero.AIC, gamma)
+    store_trailed_loads!(mode, solver, body_aero)
     store_chord_weights!(mode.chord_weight, body_aero)
+    return nothing
+end
+
+"""
+    store_trailed_loads!(mode, solver, body_aero)
+
+Freeze the force on each panel's attached trailed vortex legs from the solution of
+`solver` into `mode.trailed_force`, and what its moment leaves about the panel's quarter
+chord into `mode.trailed_couple`, as the force at the leading edge whose opposite acts at
+the trailing edge.
+"""
+function store_trailed_loads!(mode, solver, body_aero)
+    sol = solver.sol
+    mode.trailed_force .= sol.f_attached_trailed
+    for (i, panel) in enumerate(body_aero.panels)
+        arm = SVector{3}(panel.aero_center) - SVector{3}(solver.reference_point)
+        moment = SVector{3}(view(sol.m_body_3D, :, i)) -
+            cross(arm, SVector{3}(view(sol.f_body_3D, :, i))) -
+            panel.width * sol.panel_moment_dist[i] * SVector{3}(panel.y_airf)
+        mode.trailed_couple[:, i] .=
+            cross(SVector{3}(panel.x_airf), moment) ./ panel.chord
+    end
     return nothing
 end
 

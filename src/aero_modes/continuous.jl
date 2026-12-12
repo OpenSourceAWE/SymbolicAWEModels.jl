@@ -19,6 +19,12 @@ mutable struct ContinuousAero{E} <: AbstractVSMAero
     engine::E
     "Frozen body-frame induced velocity per refined panel (3 × n_panels)."
     v_ind::Matrix{SimFloat}
+    "The same at each panel's quarter chord, whose flow turns the force (3 × n_panels)."
+    v_ind_quarter_chord::Matrix{SimFloat}
+    "Frozen body-frame force on each panel's attached trailed vortex legs [N] (3 × n_panels)."
+    trailed_force::Matrix{SimFloat}
+    "Its moment about the quarter chord as an LE/TE force couple [N] (3 × n_panels)."
+    trailed_couple::Matrix{SimFloat}
     "Frozen section-1 share of each refined panel's chord blend (n_panels)."
     chord_weight::Vector{SimFloat}
     "Left strut (unrefined section) of each refined section (n_panels + 1)."
@@ -37,7 +43,7 @@ end
 
 ContinuousAero(; unsteady=UnsteadyAero()) = AeroSpec{ContinuousAero}(; unsteady)
 ContinuousAero(engine::VSMEngine) =
-    ContinuousAero(engine, zeros(SimFloat, 3, 0), SimFloat[], Int64[], SimFloat[],
+    ContinuousAero(engine, (zeros(SimFloat, 3, 0) for _ in FROZEN_LOAD_FIELDS)..., SimFloat[], Int64[], SimFloat[],
                    zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0), nothing, nothing, nothing)
 
 is_builtin_aero(::ContinuousAero) = true
@@ -154,8 +160,7 @@ force couple, distributed to the bounding struts by the mesh weights.
 """
 function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
                         name, params=nothing)
-    vind_p = params.wings[wing_idx].aero.v_ind
-    chord_w = params.wings[wing_idx].aero.chord_weight
+    frozen = frozen_params(params.wings[wing_idx].aero)
     cl = params.wings[wing_idx].aero.cl   # callable flat params: `cl(panel_idx, α)`
     cd = params.wings[wing_idx].aero.cd
     cm = params.wings[wing_idx].aero.cm
@@ -170,7 +175,6 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
     length(left) == n_panels + 1 || error(
         "ContinuousAero: mesh maps not built for wing " *
         "$(sam.definition.wings[wing_idx].name).")
-    spanwise = collect(SimFloat, mode.vsm_wing.spanwise_direction)
     scale = 1.0 + mode.aero_scale_chord
 
     sec_le, sec_te = reconstruct_sections_sym(mode, connectors, column)
@@ -179,8 +183,8 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
     wagner_eqs, wagner_vars, deficiency, wagner_defaults =
         wagner_wing_eqs(sam, wing_idx, sec_va, params)
     eqs, panel_vars, panel_force, panel_couple, curvature_couple, slots =
-        build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
-            cl, cd, cm, spanwise, scale; sec_dva, deficiency)
+        build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, frozen,
+            cl, cd, cm, scale; sec_dva, deficiency)
     append!(eqs, wagner_eqs)
     vars = particle_unknowns(connectors)
     append!(vars, panel_vars)
@@ -207,7 +211,7 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
         eqs = [eqs; connectors.point_force[:, k] ~ point_force[k]]
     end
     return System(eqs, t, vars,
-                  [Any[vind_p, chord_w, cl, cd, cm]; wagner_params(sam, wing_idx, params)];
+                  [Any[frozen..., cl, cd, cm]; wagner_params(sam, wing_idx, params)];
                   name, initial_conditions=wagner_defaults)
 end
 
@@ -255,7 +259,7 @@ velocity is zeroed.
 function refresh_particle_aero!(mode::ContinuousAero, sam, wing_idx, va_point_b;
                                 vsm_min_wind=0.5)
     if norm(wing_apparent_wind(sam, wing_idx)) < vsm_min_wind
-        fill!(mode.v_ind, 0.0)
+        clear_frozen_loads!(mode)
         return nothing
     end
     update_vsm_wing_from_structure!(mode, sam, wing_idx)

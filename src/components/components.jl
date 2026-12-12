@@ -2389,7 +2389,6 @@ function AeroPanel(s, params, inputs, wing_idx, panel_idx; name, with_flap)
     pitch_a, pitch_b = inputs.pitch_a, inputs.pitch_b
     delta = with_flap ? inputs.flap.delta : nothing
     lag = isnothing(inputs.wagner) ? 0.0 : inputs.wagner.deficiency
-    spanwise = collect(SimFloat, mode.vsm_wing.spanwise_direction)
     scale = 1.0 + mode.aero_scale_chord
     slots = panel_force_slots(1)
     sections = (collect(le_a) .+ collect(panel.le_offset_a),
@@ -2397,12 +2396,13 @@ function AeroPanel(s, params, inputs, wing_idx, panel_idx; name, with_flap)
                 collect(le_b) .+ collect(panel.le_offset_b),
                 collect(te_b) .+ collect(panel.te_offset_b))
     flow = (collect(inflow_a.va), collect(inflow_b.va), inflow_a.rho, inflow_b.rho,
-            collect(panel.v_ind),
             isnothing(pitch_a) ? nothing : collect(pitch_a.va),
             isnothing(pitch_b) ? nothing : collect(pitch_b.va))
+    frozen = (; map(collect, frozen_params(panel)[FROZEN_LOAD_FIELDS])...,
+              chord_weight=panel.chord_weight)
     eqs = panel_force_eqs(slots, 1, sections, flow,
                           (panel.cl, panel.cd, panel.cm),
-                          spanwise, scale, panel.chord_weight, delta, lag)
+                          frozen, scale, delta, lag)
     couple = scatter_couple(mode, slots, 1, panel)
     append!(eqs, collect(force_out) .~ collect(slots.panel_force[:, 1]))
     append!(eqs, collect(couple_out) .~ couple)

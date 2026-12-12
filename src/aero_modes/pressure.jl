@@ -62,6 +62,12 @@ mutable struct AeroPressure{E} <: AbstractVSMAero
     frame_tol_frac::SimFloat
     "Frozen body-frame induced velocity per refined panel (3 × n_panels)."
     v_ind::Matrix{SimFloat}
+    "The same at each panel's quarter chord, whose flow turns the force (3 × n_panels)."
+    v_ind_quarter_chord::Matrix{SimFloat}
+    "Frozen body-frame force on each panel's attached trailed vortex legs [N] (3 × n_panels)."
+    trailed_force::Matrix{SimFloat}
+    "Its moment about the quarter chord as an LE/TE force couple [N] (3 × n_panels)."
+    trailed_couple::Matrix{SimFloat}
     "Frozen section-1 share of each refined panel's chord blend (n_panels)."
     chord_weight::Vector{SimFloat}
     "Frozen body-frame traction per contour node, panel-major (3 × Σ nodes)."
@@ -100,7 +106,8 @@ AeroPressure(engine::VSMEngine; frame_tol_frac=2.0, live_polars=false) =
     AeroPressure(engine, Vector{Vector{Int64}}(), Vector{Vector{Int64}}(),
         Tuple{Int64, Int64, SimFloat}[], Vector{Vector{SimFloat}}(),
         Vector{Vector{SimFloat}}(), SimFloat(frame_tol_frac),
-        zeros(SimFloat, 3, 0), SimFloat[], zeros(SimFloat, 3, 0),
+        (zeros(SimFloat, 3, 0) for _ in FROZEN_LOAD_FIELDS)..., SimFloat[],
+        zeros(SimFloat, 3, 0),
         Dict{Int64, Vector{SimFloat}}(), zeros(SimFloat, 3, 0),
         zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0),
         nothing, nothing, nothing, Int64[],
@@ -126,8 +133,7 @@ refined section ([`reconstruct_inflow_sym`](@ref)); `v_ind`, `traction`,
 """
 function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
                         name, params=nothing)
-    vind_p = params.wings[wing_idx].aero.v_ind
-    chord_w = params.wings[wing_idx].aero.chord_weight
+    frozen = frozen_params(params.wings[wing_idx].aero)
     cl = params.wings[wing_idx].aero.cl
     cd = params.wings[wing_idx].aero.cd
     cm = params.wings[wing_idx].aero.cm
@@ -154,15 +160,14 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
     sec_le, sec_te = reconstruct_sections_sym(mode, connectors, column)
     sec_va, sec_rho, sec_dva = reconstruct_inflow_sym(mode, connectors, column)
 
-    spanwise = collect(SimFloat, mode.vsm_wing.spanwise_direction)
     scale = 1.0 + mode.aero_scale_chord
 
     delta = has_flap_coupling ? collect(connectors.delta) : nothing
     wagner_eqs, wagner_vars, deficiency, wagner_defaults =
         wagner_wing_eqs(sam, wing_idx, sec_va, params)
     eqs, panel_vars, panel_force, panel_couple, curvature_couple, slots =
-        build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
-            cl, cd, cm, spanwise, scale; delta, sec_dva, deficiency)
+        build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, frozen,
+            cl, cd, cm, scale; delta, sec_dva, deficiency)
     append!(eqs, wagner_eqs)
     column_of(p, i) = [p[c, i] for c in 1:3]
     @variables scatter_couple(t)[1:3, 1:n_panels]
@@ -199,7 +204,7 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
         eqs = [eqs; connectors.point_force[:, k] ~ point_force[k]]
     end
     return System(eqs, t, vars,
-        [Any[vind_p, chord_w, cl, cd, cm, traction_p, traction_net_p,
+        [Any[frozen..., cl, cd, cm, traction_p, traction_net_p,
              traction_moment_p, residual_arm_p];
          wagner_params(sam, wing_idx, params)];
         name, initial_conditions=wagner_defaults)
@@ -618,7 +623,7 @@ offsets included, so no stale constant force survives.
 function refresh_particle_aero!(mode::AeroPressure, sam, wing_idx, va_point_b;
                                 vsm_min_wind=0.5)
     if norm(wing_apparent_wind(sam, wing_idx)) < vsm_min_wind
-        fill!(mode.v_ind, 0.0)
+        clear_frozen_loads!(mode)
         fill!(mode.traction, 0.0)
         fill!(mode.traction_net, 0.0)
         fill!(mode.traction_moment, 0.0)
@@ -661,7 +666,7 @@ Fill the frozen traction params of wing `wing_idx` of `sam` from the converged V
 the dynamic pressure of the wing's apparent wind: for each refined panel
 loft the airfoil surface contour and take its traction pattern from
 [`surface_pattern`](@ref) — the section's own tables at the effective sectional α
-(`sol.alpha_dist`), or, on live polars, the deformed shape's — build
+(`sol.alpha_uncorrected`), or, on live polars, the deformed shape's — build
 the per-segment traction `(−Cp·n̂ + cf·ŝ)·q·dA` (`n̂` outward, `ŝ` along the chord) into
 `mode.traction` (panel-major node order, matching [`aero_component`](@ref)), and store
 the per-panel net in `mode.traction_net`. The net anchors the symbolic scatter so each
@@ -680,7 +685,7 @@ function freeze_traction_pattern!(mode::AeroPressure, sam, wing_idx)
     column = 0
     for (panel_idx, panel) in enumerate(panels)
         xc, yc, cp, cf = surface_pattern(mode, panel, panel_idx,
-                                         sol.alpha_dist[panel_idx])
+                                         sol.alpha_uncorrected[panel_idx])
         n_nodes = length(xc)
         chord_axis = Vector(panel.x_airf)
         normal_axis = Vector(panel.z_airf)
