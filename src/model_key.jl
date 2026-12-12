@@ -72,11 +72,10 @@ run_fields(::Type{<:AeroPressure}) = (FROZEN_LOAD_FIELDS..., :traction, :point_o
 run_fields(T::Type{<:VortexStepMethod.BodyAerodynamics}) = fieldnames(T)
 run_fields(T::Type{<:VortexStepMethod.Wing}) =
     filter(!=(:spanwise_direction), fieldnames(T))
-run_fields(T::Type{<:VortexStepMethod.Solver}) = fieldnames(T)
 scratch_fields(::Type{<:VortexStepMethod.BodyAerodynamics}) = (:cache,)
 scratch_fields(::Type{<:VortexStepMethod.Wing}) = (:cache, :refined_section_left_idx)
-scratch_fields(::Type{<:VortexStepMethod.Solver}) =
-    (:cache, :cache_base, :cache_lin, :lr, :br, :sol, :nonlin_ipiv)
+scratch_fields(T::Type{<:VortexStepMethod.Solver}) =
+    filter(!=(:flow_curvature), fieldnames(T))
 
 """
     key_walk!(context, x, exact, seen)

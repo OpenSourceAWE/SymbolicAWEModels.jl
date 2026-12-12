@@ -237,6 +237,17 @@ system:
                   sam_cached.serialized_model.key
         end
 
+        @testset "how the VSM solver iterates is no part of the model key" begin
+            solver = sam_cached.aero[1].vsm_solver
+            (; max_iterations, is_with_artificial_viscosity) = solver
+            solver.max_iterations = 3
+            solver.is_with_artificial_viscosity = !is_with_artificial_viscosity
+            @test model_key(sam_cached; default_flags(sam_cached)...) ==
+                  sam_cached.serialized_model.key
+            solver.max_iterations = max_iterations
+            solver.is_with_artificial_viscosity = is_with_artificial_viscosity
+        end
+
         @testset "init! with remake_vsm takes the bin of the engine it remade" begin
             curved = VortexStepMethod.VSMSettings(
                 joinpath(plate_dir, "vsm_settings.yaml"); data_prefix=false)
