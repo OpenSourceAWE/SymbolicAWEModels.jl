@@ -442,9 +442,11 @@ const AERO_FIELDS = Set([:aero, :aero_y, :aero_x, :aero_jac, :unsteady])
     sync_class(path) -> Symbol
 
 When the parameter read at `path` changes: `:live` every step, `:aero` with each
-aerodynamic refresh, `:run` only where a run writes it.
+aerodynamic refresh, `:run` only where a run writes it. A setting is `:live`, so a
+change to the model's settings between steps reaches the next one.
 """
 function sync_class(path)
+    first(path) === :set && return :live
     length(path) >= 3 || return :run
     (path[1], path[3]) in LIVE_FIELDS && return :live
     (refreshed_path(path) || path[3] in AERO_FIELDS) && return :aero

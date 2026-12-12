@@ -94,21 +94,21 @@ default_sparse(::ModelBackend) = false
 default_sparse(::KernelBackend) = true
 
 """
-    default_linsolve(backend)
+    default_linsolve(backend, sparse)
 
-Which factorization [`init!`](@ref)'s solver uses, or `nothing` to leave the choice to
-LinearSolve.
+Which factorization [`init!`](@ref)'s solver uses on a Jacobian that is `sparse` or
+dense, or `nothing` to leave the choice to LinearSolve.
 
-The [`KernelBackend`](@ref) takes `KLUFactorization`. [`default_sparse`](@ref) gives it a
-sparse Jacobian, for which LinearSolve would otherwise pick UMFPACK; KLU refactorizes one
-pattern over and over, which is what a BDF integrator does with it, and measured 1.3x
-faster at every worker count on a large kite.
+The [`KernelBackend`](@ref) takes `KLUFactorization` on the sparse Jacobian
+[`default_sparse`](@ref) gives it, for which LinearSolve would otherwise pick UMFPACK;
+KLU refactorizes one pattern over and over, which is what a BDF integrator does with
+it, and measured 1.3x faster at every worker count on a large kite.
 
-The [`MonolithBackend`](@ref) takes `nothing`: its Jacobian is dense, so neither sparse
-factorization applies.
+A dense Jacobian, and every one of the [`MonolithBackend`](@ref), takes `nothing`: no
+sparse factorization applies to it.
 """
-default_linsolve(::ModelBackend) = nothing
-default_linsolve(::KernelBackend) = KLUFactorization()
+default_linsolve(::ModelBackend, sparse) = nothing
+default_linsolve(::KernelBackend, sparse) = sparse ? KLUFactorization() : nothing
 
 const DEFAULT_BACKEND = Ref{ModelBackend}(MonolithBackend())
 
