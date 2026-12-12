@@ -249,6 +249,32 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
             GLMakie.to_color.([:red, :blue])
     end
 
+    @testset "a kite without a wing plots its default panels" begin
+        @test MakieControlPlots.plot([run1], [lg1]) isa GLMakie.Figure
+    end
+
+    @testset "a flat-plate wing is drawn, its log plotted within the limits given" begin
+        plate_set, plate_sys, plate_transforms = build_plate_kite(mktempdir())
+        plate = SymbolicAWEModel(plate_set, plate_sys; transforms=plate_transforms)
+        test_init!(plate)
+        @test length(GLMakie.plot!(GLMakie.Scene(), plate)[:vsm]) == 1
+
+        plate_log = build_test_syslog(plate, plate_sys, 5, 0.05)
+        panel(; kwargs...) = only(filter(block -> block isa GLMakie.Axis,
+            MakieControlPlots.plot([plate], [plate_log]; plot_default=false,
+                                   plot_course=false, kwargs...).content))
+        radius_panel = panel(; plot_turn_radius=true, turn_radius_ylims=(0.0, 12.0))
+        @test radius_panel.limits[][2] == (0.0, 12.0)
+
+        cone_lines = panel(; plot_cone_angle=true).scene.plots
+        wind = plate_log.syslog.v_wind_gnd[1]
+        position = [plate_log.syslog.X[1][1], plate_log.syslog.Y[1][1],
+                    plate_log.syslog.Z[1][1]]
+        angle = acosd(dot(normalize(wind), normalize(position)))
+        @test any(line -> line isa GLMakie.Lines &&
+                  isapprox(line[1][][1][2], angle; atol=2.0), cone_lines)
+    end
+
     # No teardown: load_log mmaps the Arrow file, and Windows locks a mapped file.
 end
 
