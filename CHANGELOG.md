@@ -14,7 +14,7 @@
 - The Breukels functions take their constants as an optional last argument, `breukels_constants(parameters)`, by default KiteGeometry's.
 - The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 - `UnsteadyAero(; separation)` adds Øye's separation lag: each lag unit's separation relaxes toward its static value with time constant `separation_chords·c/V`, and the panels read their lift between attached and separated flow, using VortexStepMethod's split polars. `separation_start` picks the stall branch `init!` settles the wing on, and `panel_separation(sam, wing_idx)` returns each panel's separation, 1 attached and 0 separated. The Unsteady aerodynamics page shows the stall branches of the 2plate wing, lagged sweeps through stall, and how a gust and a steering input near stall depend on the time constant.
-- `section_lag_model` and `section_lift_loop` pitch a single section through the lags of an `UnsteadyAero`. The Unsteady aerodynamics page validates them against Jones's and Theodorsen's frequency response and the NACA 0012 pitch oscillations of the University of Glasgow dynamic stall database, and cites the source of every model and constant.
+- `section_lag_model` and `section_lift_loop` pitch a single section through the lags of an `UnsteadyAero`. The Unsteady aerodynamics page validates them against Jones's and Theodorsen's frequency response and the NACA 0012 pitch oscillations of the University of Glasgow dynamic stall database, says how much of the lift error a fitted separation time constant removes, and cites the source of every model and constant.
 
 ### Fixed
 

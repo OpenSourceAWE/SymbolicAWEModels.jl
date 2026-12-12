@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
 # Draws the section-loop validation figures of docs/src/unsteady_aero.md: the lift loops
-# of the Glasgow NACA 0012 pitch oscillations against the section model with each lag
-# setting, and the Wagner lag's frequency response against Jones and Theodorsen.
+# of the Glasgow NACA 0012 pitch oscillations against the section model without lags, with
+# both at the default time constant and at the fitted one, the lift error against that time
+# constant, and the Wagner lag's frequency response against Jones and Theodorsen.
 #
 # Usage: julia --project=scripts scripts/section_loop_figures.jl
 
@@ -14,16 +15,17 @@ using VortexStepMethod
 include(joinpath(dirname(@__DIR__), "test", "section_loop_data.jl"))
 
 assets = joinpath(dirname(@__DIR__), "docs", "src", "assets")
-settings = ["static polar" => UnsteadyAero(),
-            "Wagner" => UnsteadyAero(; wagner=WING_LAG),
-            "separation" => UnsteadyAero(; separation=WING_LAG),
-            "Wagner and separation" => UnsteadyAero(; wagner=WING_LAG,
-                                                    separation=WING_LAG)]
 colors = Makie.wong_colors()
 
 panel = glasgow_static_panel()
-results = [name => glasgow_loop_errors(panel, unsteady) for (name, unsteady) in settings]
-shown = results[[1, 4]]
+static = section_lag_model(panel, UnsteadyAero())
+lagged = section_lag_model(panel, UnsteadyAero(; wagner=WING_LAG, separation=WING_LAG))
+fit = separation_chords_fit(lagged)
+fitted_chords = FIT_CHORDS[fit.shared]
+shown = ["static polar" => glasgow_loop_errors(static),
+         "both lags, T = 4" => glasgow_loop_errors(lagged),
+         "both lags, T = $fitted_chords (fitted)" =>
+             glasgow_loop_errors(lagged; separation_chords=fitted_chords)]
 closed(values) = [values; values[1]]
 figure = Figure(size=(1100, 600), fontsize=13)
 for (index, (run, (alpha_mean, k))) in enumerate(GLASGOW_RUNS)
@@ -42,6 +44,25 @@ for (index, (run, (alpha_mean, k))) in enumerate(GLASGOW_RUNS)
 end
 Legend(figure[3, 1:4], figure.content[1]; orientation=:horizontal, framevisible=false)
 save(joinpath(assets, "section_loops_glasgow.png"), figure)
+
+figure = Figure(size=(900, 380), fontsize=13)
+for (column, alpha_mean) in enumerate((10, 15))
+    axis = Axis(figure[1, column]; title="$(alpha_mean)° ± 8°", xscale=log10,
+                xlabel="time constant T [chords]", xticks=[1, 2, 4, 8, 16, 32, 60],
+                ylabel=column == 1 ? "rms lift error" : "", limits=(nothing, (0, 0.85)))
+    vlines!(axis, 4; color=:gray, linestyle=:dash, label="default, T = 4")
+    vlines!(axis, fitted_chords; color=:gray, label="one T for all, T = $fitted_chords")
+    runs = findall(run -> first(last(run)) == alpha_mean, GLASGOW_RUNS)
+    for (color, index) in zip(colors, runs)
+        _, (_, k) = GLASGOW_RUNS[index]
+        lines!(axis, FIT_CHORDS, fit.errors[index, :]; color,
+               label="k ≈ $(round(k; digits=2))")
+        best = fit.each[index]
+        scatter!(axis, FIT_CHORDS[best], fit.errors[index, best]; color, markersize=11)
+    end
+end
+Legend(figure[1, 3], figure.content[1]; framevisible=false)
+save(joinpath(assets, "section_loops_fit.png"), figure)
 
 unsteady = UnsteadyAero(; wagner=WING_LAG)
 model = section_lag_model(linear_panel(), unsteady)

@@ -51,14 +51,16 @@ function section_panel(alpha, cl)
 end
 
 """
-    glasgow_static_panel() -> panel
+    glasgow_static_panel(; upstroke=true) -> panel
 
-[`section_panel`](@ref) on the upstroke of the Glasgow static NACA 0012 sweep.
+[`section_panel`](@ref) on one stroke of the Glasgow static NACA 0012 sweep, the upstroke
+or the downstroke.
 """
-function glasgow_static_panel()
+function glasgow_static_panel(; upstroke=true)
     static = glasgow_run("11000011")
-    upstroke = 1:argmax(static.alpha)
-    return section_panel(static.alpha[upstroke], static.cl[upstroke])
+    top = argmax(static.alpha)
+    stroke = upstroke ? (1:top) : (length(static.alpha):-1:(top + 1))
+    return section_panel(static.alpha[stroke], static.cl[stroke])
 end
 
 """
@@ -84,21 +86,81 @@ Root mean square of `model - measured`.
 rms_error(model, measured) = sqrt(sum(abs2, model .- measured) / length(model))
 
 """
-    glasgow_loop_errors(panel, unsteady) -> (errors, loops)
+    glasgow_loop_errors(model; separation_chords=nothing) -> (errors, loops)
 
-The root mean square lift error of [`section_lift_loop`](@ref) on `panel` with the lags
-`unsteady` against each of [`GLASGOW_RUNS`](@ref), and the loops themselves.
+The root mean square lift error of [`section_lift_loop`](@ref) of `model` against each of
+[`GLASGOW_RUNS`](@ref), and the loops themselves.
 """
-function glasgow_loop_errors(panel, unsteady)
-    model = section_lag_model(panel, unsteady)
+function glasgow_loop_errors(model; separation_chords=nothing)
     measured = [glasgow_run(run) for (run, _) in GLASGOW_RUNS]
     loops = map(zip(GLASGOW_RUNS, measured)) do ((_, (_, k)), run)
         fit = pitch_fit(run.alpha)
         case = (; fit.alpha_mean, fit.amplitude, reduced_frequency=k)
-        section_lift_loop(model, case; phases=fit.phases)
+        section_lift_loop(model, case; phases=fit.phases, separation_chords)
     end
     errors = [rms_error(loop.cl, run.cl) for (loop, run) in zip(loops, measured)]
     return errors, loops
+end
+
+"The separation time constants [chords] tried by [`separation_chords_fit`](@ref)."
+const FIT_CHORDS = [1:20; 25:5:60]
+
+"""
+    separation_chords_fit(model) -> (; errors, each, shared)
+
+The separation time constants of [`FIT_CHORDS`](@ref) with the least lift error on
+[`GLASGOW_RUNS`](@ref): `errors[run, i]` at `FIT_CHORDS[i]`, the index `each[run]` of the
+best for that run alone, and the index `shared` of the best for all runs together, weighted
+equally.
+"""
+function separation_chords_fit(model)
+    errors = stack(glasgow_loop_errors(model; separation_chords)[1]
+                   for separation_chords in FIT_CHORDS)
+    return (; errors, each=[argmin(row) for row in eachrow(errors)],
+            shared=argmin(vec(sum(abs2, errors; dims=1))))
+end
+
+"""
+    free_separation_errors(panel)
+
+The root mean square lift error left on each of [`GLASGOW_RUNS`](@ref) when the separation
+takes, at every sample, the value in `[0, 1]` that brings the lift of `panel` closest to the
+measured one.
+"""
+free_separation_errors(panel) = map(GLASGOW_RUNS) do (run, _)
+    measured = glasgow_run(run)
+    separated = VortexStepMethod.separated_cl.(Ref(panel), measured.alpha)
+    attached = VortexStepMethod.attached_cl.(Ref(panel), measured.alpha)
+    rms_error(clamp.(measured.cl, separated, attached), measured.cl)
+end
+
+"""
+    static_loop_errors()
+
+The root mean square lift error on each of [`GLASGOW_RUNS`](@ref) of the Glasgow static
+sweep without lags, read on its upstroke while the section pitches up and on its downstroke
+while it pitches down.
+"""
+function static_loop_errors()
+    up, down = glasgow_static_panel(), glasgow_static_panel(; upstroke=false)
+    return map(GLASGOW_RUNS) do (run, _)
+        measured = glasgow_run(run)
+        rising = cos.(pitch_fit(measured.alpha).phases) .> 0
+        cl = VortexStepMethod.calculate_cl.(ifelse.(rising, Ref(up), Ref(down)),
+                                            measured.alpha)
+        rms_error(cl, measured.cl)
+    end
+end
+
+"""
+    excess_lift_share(loop, measured)
+
+The share of the squared lift error of `loop` from samples where the lift `measured` is
+above it.
+"""
+function excess_lift_share(loop, measured)
+    missing_lift = measured.cl .- loop.cl
+    return sum(abs2, max.(missing_lift, 0)) / sum(abs2, missing_lift)
 end
 
 """

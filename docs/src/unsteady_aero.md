@@ -397,7 +397,7 @@ lag, which is what a `SECTION_LAG` unit of one panel does in a model.
 
 ![Frequency response of the Wagner lag against Jones and Theodorsen](assets/section_loops_wagner.png)
 
-**Lift loops of a NACA 0012 through stall.** The University of Glasgow dynamic stall database (Green & Giuni 2017) holds phase-averaged surface pressures of a NACA 0012 at a Reynolds number of 1.5·10⁶ and Mach 0.12, pitching by 8° about 10° (just through stall) and about 15° (deep stall) at `k ≈ 0.01, 0.05, 0.10, 0.15`. The lift is integrated from the pressures (no skin friction). The section's polar is the database's static sweep on its upstroke, and `T = 4`.
+**Lift loops of a NACA 0012 through stall.** The University of Glasgow dynamic stall database (Green & Giuni 2017) holds phase-averaged surface pressures of a NACA 0012 at a Reynolds number of 1.5·10⁶ and Mach 0.12, pitching by 8° about 10° (just through stall) and about 15° (deep stall) at `k ≈ 0.01, 0.05, 0.10, 0.15`. The lift is integrated from the pressures (no skin friction). The section's polar is the database's static sweep on its upstroke. The figure gives the error of its three modelled curves in the order of the legend; the table below it is at the default `T = 4`.
 
 ![Lift loops of the NACA 0012 against the Glasgow measurements](assets/section_loops_glasgow.png)
 
@@ -413,6 +413,31 @@ The Wagner lag alone changes the static error by less than 0.04 except at 10° �
 - **Light stall at high frequency** (10° ± 8°, `k ≈ 0.15`): the measured section never stalls and the lagged model follows it, error 0.14.
 - **Quasi-steady** (`k ≈ 0.01`): the measured section stalls 1°–2° later than its static sweep and does not reattach until about 10° on the way down, so at 15° the downstroke lift is 0.5–0.8 below the upstroke's. The model has no static hysteresis: the lag only delays the static polar by `T` chords, which at this frequency is less than a degree, and its downstroke lift is up to 0.5 too high.
 - **Dynamic stall** (`k` ≥ 0.05): the measured lift keeps rising past the static stall to 1.9–2.4 at 15° ± 8°, then collapses and stays low until well into the downstroke. This is the leading-edge vortex, which Øye's model does not represent: the lagged model overshoots only to 1.5, collapses less and reattaches too early. The lags halve the static error but leave 0.2–0.5, most of it in the vortex lift and the late reattachment.
+
+**How much of that is the time constant, and how much the model.** `T` was swept from 1 to 60 chords, in steps of 1 up to 20 and 5 above, with everything else fixed. The best `T` is the one with the least root mean square lift error, for each run alone and for all eight together, equally weighted. With both lags:
+
+![Lift error against the separation time constant](assets/section_loops_fit.png)
+
+| run | error at `T = 4` | at `T = 8`, best for all | at the run's own best `T` | with `f` free |
+|:--|:--|:--|:--|:--|
+| 10° ± 8°, `k ≈ 0.01` | 0.16 | 0.14 | 0.13 (`T = 12`) | 0.01 |
+| 10° ± 8°, `k ≈ 0.05` | 0.22 | 0.19 | 0.19 (`T = 8`) | 0.03 |
+| 10° ± 8°, `k ≈ 0.10` | 0.27 | 0.24 | 0.24 (`T = 9`) | 0.05 |
+| 10° ± 8°, `k ≈ 0.15` | 0.14 | 0.14 | 0.14 (`T = 6`) | 0.05 |
+| 15° ± 8°, `k ≈ 0.01` | 0.15 | 0.12 | 0.11 (`T = 11`) | 0.02 |
+| 15° ± 8°, `k ≈ 0.05` | 0.26 | 0.19 | 0.19 (`T = 8`) | 0.06 |
+| 15° ± 8°, `k ≈ 0.10` | 0.41 | 0.35 | 0.35 (`T = 8`) | 0.10 |
+| 15° ± 8°, `k ≈ 0.15` | 0.54 | 0.47 | 0.47 (`T = 9`) | 0.10 |
+| all | 0.30 | 0.26 | 0.25 | 0.06 |
+
+With the separation lag alone the best `T` for all runs is 10, and the error over all of them falls from 0.31 to 0.23; per run it is 8 to 19, except 50 on the 10° ± 8° run at `k ≈ 0.15`, whose measured section never stalls.
+
+- **A better `T` removes about 15 % of the error with both lags** (0.30 → 0.26), and about a quarter with the separation lag alone. A `T` of its own for each run removes almost nothing more, so the rest is not tuning.
+- **The rest is the law `f` follows, not the polar split.** The last column lets `f` take whatever value in `[0, 1]` fits the measured lift best at every instant. It leaves at most 0.10: lift between `cl_sep` and `cl_att` covers nearly the whole loop, but relaxing toward `f_st(α)`, at any `T` tried, does not move `f` through it as the measured flow does.
+- **The leading-edge vortex** is the part where the measured lift is above the model's. At `T = 8` it holds 43 %, 57 % and 73 % of the remaining squared error at 15° ± 8° for `k ≈ 0.05, 0.10, 0.15`, and 30 % or less in every other run. The fitted `T` does not supply it: at 15° ± 8°, `k ≈ 0.15`, the model's lift peaks at 1.51 for `T = 4` and 1.48 for `T = 8`, against 2.43 measured.
+- **Late reattachment** is the part where the measured lift is below the model's, and is most of what remains in the other five runs. The aerofoil's static hysteresis explains some of it. Without lags, reading the static sweep's own downstroke while the section pitches down takes the error at `k ≈ 0.01` from 0.20 to 0.15 (10° ± 8°) and from 0.22 to 0.16 (15° ± 8°). The static sweep reattaches near 14°, the pitching section only near 10°, so even at this frequency the oscillation holds the stall longer than the static sweep does. The larger best `T` at `k ≈ 0.01` (11 and 12) is the lag standing in for that.
+
+**The fitted `T = 8` belongs to a NACA 0012 at a Reynolds number of 1.5·10⁶, not to a kite.** A leading-edge-inflatable section separates from its tube and its canopy differently, and nothing here says whether its `T` is larger or smaller than 4. The default stays 4.
 
 A Beddoes–Leishman model with a vortex module (Hansen, Gaunaa & Madsen 2004 omit it too) would be needed to follow the deep-stall loops. Whether a kite's canopy, with its thin membrane and leading-edge tube, sheds such a vortex is not known: we found no oscillating-pitch data of a kite section.
 

@@ -23,6 +23,7 @@ The section of [`SectionLagModel`](@ref) with the polars of `panel`, through the
 """
 function section_lag_model(panel, unsteady::UnsteadyAero)
     @parameters alpha_mean = 0.0 amplitude = 0.0 omega = 1.0
+    @parameters separation_chords = unsteady.separation_chords
     @variables alpha_geo(t) alpha_eff(t) cl(t)
     eqs = Equation[alpha_geo ~ alpha_mean + amplitude * sin(omega * t)]
     initial = Dict()
@@ -48,8 +49,8 @@ function section_lag_model(panel, unsteady::UnsteadyAero)
         separated = make_callable_param(:separated_cl,
             alpha -> VortexStepMethod.separated_cl(panel, alpha))
         @variables separation(t)[1:1]
-        lag, start = separation_lag_eqs(unsteady.separation_chords,
-            unsteady.separation_start, separation, [static(alpha_eff)], [1.0], [1.0])
+        lag, start = separation_lag_eqs(separation_chords, unsteady.separation_start,
+            separation, [static(alpha_eff)], [1.0], [1.0])
         append!(eqs, lag)
         push!(eqs, cl ~ panel_lift(static_cl, alpha_eff, nothing,
                                    (separation[1], attached, separated)))
@@ -62,24 +63,29 @@ function section_lag_model(panel, unsteady::UnsteadyAero)
 end
 
 """
-    section_lift_loop(model, case; cycles=6, phases=range(0, 2π; length=129)[1:128])
-        -> (; alpha, cl)
+    section_lift_loop(model, case; cycles=6, phases=range(0, 2π; length=129)[1:128],
+                      separation_chords=nothing) -> (; alpha, cl)
 
 The lift loop of `model` ([`SectionLagModel`](@ref)) pitching as
 `α = alpha_mean + amplitude·sin(ω·t)` from `case = (; alpha_mean, amplitude,
 reduced_frequency)`, angles in [rad] and `reduced_frequency = ω·c/(2V)`: `alpha` [rad]
 and `cl` in the last of `cycles` periods, at each of `phases` `ω·t` [rad] in it.
+`separation_chords` replaces the time constant [chords] of a model with a separation lag,
+without a rebuild.
 """
 function section_lift_loop(model::SectionLagModel, case; cycles=6,
-                           phases=range(0, 2π; length=129)[1:128])
+                           phases=range(0, 2π; length=129)[1:128],
+                           separation_chords=nothing)
     omega = 2 * case.reduced_frequency
     period = 2π / omega
     times = (cycles - 1) * period .+ mod2pi.(phases) ./ omega
     problem = model.problem
     system = problem.f.sys
-    run = remake(problem; tspan=(0.0, cycles * period),
-        p=[system.alpha_mean => case.alpha_mean,
-           system.amplitude => case.amplitude, system.omega => omega])
+    parameters = [system.alpha_mean => case.alpha_mean,
+                  system.amplitude => case.amplitude, system.omega => omega]
+    isnothing(separation_chords) ||
+        push!(parameters, system.separation_chords => separation_chords)
+    run = remake(problem; tspan=(0.0, cycles * period), p=parameters)
     solution = SciMLBase.solve(run, FBDF(); abstol=1e-9, reltol=1e-7)
     return (; alpha=solution(times; idxs=model.alpha).u,
             cl=solution(times; idxs=model.cl).u)
