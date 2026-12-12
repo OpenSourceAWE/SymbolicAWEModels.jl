@@ -1298,16 +1298,17 @@ function PulleyParticle(s, params, inputs, idx, pulley_idx, segment_idx; name)
         pulley_vel(t)
     end
     frame_damping = wing_frame_damping(params, idx, inputs, io.pos, io.vel)
+    tension_in, line_in, pulley_len_out, pulley_vel_out, pulley_len, pulley_vel = extra
     pars = point_particle_params(params, idx)
     eqs = [
         dynamic_point_dynamics(s, io.pos, io.vel, io.force_in,
                                pars.extra_mass + io.mass_in, pars, io.net_force;
                                frame_damping)
         point_wind_eqs(s, params, idx, io)
-        pulley_split_eqs(extra[5], extra[6], extra[1], extra[2],
+        pulley_split_eqs(pulley_len, pulley_vel, tension_in, line_in,
                          pulley_rope_mass(params, pulley_idx, segment_idx),
-                         params.pulleys[pulley_idx], extra[3])
-        extra[4] ~ pulley_len_rate(params.pulleys[pulley_idx], extra[6])
+                         params.pulleys[pulley_idx], pulley_len_out)
+        pulley_vel_out ~ pulley_len_rate(params.pulleys[pulley_idx], pulley_vel)
     ]
     vars = [io.pos, io.vel, io.force_in, io.mass_in, io.drag_in, io.total_drag,
             io.wind_vec, io.net_force, extra..., input_unknowns(inputs)...]
@@ -1344,9 +1345,10 @@ function WinchAnchor(s, params, winch_idx, idx; name)
         vel_name = Symbol(:tether_vel_, k)
         only(@variables $vel_name(t), [output = true])
     end
+    tension_in, winch_vel, winch_force, winch_acc, winch_friction = extra
     set_value = make_param(:set_value, 0.0)
     brake = params.winches[winch_idx].brake
-    reel = ifelse(brake > 0.5, 0.0, extra[2])
+    reel = ifelse(brake > 0.5, 0.0, winch_vel)
     motor = winch_component(winch.model.dynamics, s, winch_idx; name = :motor, params)
     validate_winch_component(motor, winch)
     pars = point_particle_params(params, idx)
@@ -1357,16 +1359,16 @@ function WinchAnchor(s, params, winch_idx, idx; name)
             collect(io.force_in), pars.extra_mass + io.mass_in, pars.drag_coeff,
             pars.area, pars.wind_source, pars.g_earth)
         point_wind_eqs(s, params, idx, io)
-        extra[3] ~ smooth_norm(collect(extra[1]))
-        motor.vel ~ extra[2]
+        winch_force ~ smooth_norm(collect(tension_in))
+        motor.vel ~ winch_vel
         motor.len ~ sum(lengths) / count
-        motor.force ~ extra[3]
+        motor.force ~ winch_force
         motor.set_value ~ set_value
         motor.brake ~ brake
-        extra[5] ~ motor.friction
-        extra[4] ~ ifelse(params.winches[winch_idx].speed_controlled == true,
-                          0.0, motor.acc)
-        D(extra[2]) ~ ifelse(brake > 0.5, 0.0, extra[4])
+        winch_friction ~ motor.friction
+        winch_acc ~ ifelse(params.winches[winch_idx].speed_controlled == true,
+                           0.0, motor.acc)
+        D(winch_vel) ~ ifelse(brake > 0.5, 0.0, winch_acc)
         [rate ~ reel for rate in rates]
         [D(len) ~ reel for len in lengths]
     ]
@@ -1379,18 +1381,13 @@ end
 """
     segment_variables()
 
-The variables every segment kernel declares, as a named tuple: the two endpoints'
-`pos`/`vel` inputs, the force on each endpoint (positive force-on-point sign), the
-`half_mass` and `half_drag` each endpoint carries, and the `spring_force`/`len`/`l0`
-diagnostics. Mass and drag are one output each because both endpoints receive the
-same value; the wiring delivers it twice.
+The variables every segment kernel declares, as a named tuple: the force on each
+endpoint (positive force-on-point sign), the `half_mass` and `half_drag` each endpoint
+carries, and the `spring_force`/`len`/`l0` diagnostics. Mass and drag are one output
+each because both endpoints receive the same value; the wiring delivers it twice.
 """
 function segment_variables()
     vars = @variables begin
-        src_pos(t)[1:3], [input = true]
-        src_vel(t)[1:3], [input = true]
-        dst_pos(t)[1:3], [input = true]
-        dst_vel(t)[1:3], [input = true]
         src_force(t)[1:3], [output = true]
         dst_force(t)[1:3], [output = true]
         half_mass(t), [output = true]
@@ -1399,29 +1396,31 @@ function segment_variables()
         len(t)
         l0(t)
     end
-    return (; src_pos = vars[1], src_vel = vars[2], dst_pos = vars[3],
-            dst_vel = vars[4], src_force = vars[5], dst_force = vars[6],
-            half_mass = vars[7], half_drag = vars[8], spring_force = vars[9],
-            len = vars[10], l0 = vars[11], all = vars)
+    return (; src_force = vars[1], dst_force = vars[2], half_mass = vars[3],
+            half_drag = vars[4], spring_force = vars[5], len = vars[6], l0 = vars[7],
+            all = vars)
 end
 
 """
-    segment_eqs(s, params, idx, io, rest_len; with_drag=true, rest_len_rate=0.0)
+    segment_eqs(s, params, idx, io, inputs, rest_len; with_drag=true,
+                rest_len_rate=0.0)
 
 The equations every segment kernel shares: the shared [`segment_load_terms`](@ref)
-evaluated at `rest_len`, bound to the [`segment_variables`](@ref) outputs and diagnostics.
+between the `pos`/`vel` of the points its `inputs` name `src` and `dst`, evaluated at
+`rest_len`, bound to the [`segment_variables`](@ref) outputs and diagnostics.
 Returns `(eqs, loads, wind_params)`; `loads` carries the scalar and vector spring
 tension a pulley or tether segment emits on top of these and `wind_params` the
 parameters [`segment_wind_params`](@ref) minted, which the kernel must declare.
 `rest_len_rate` is `d(rest_len)/dt` for the kernels whose rest length is driven by
 another component's state.
 """
-function segment_eqs(s, params, idx, io, rest_len; with_drag = true,
+function segment_eqs(s, params, idx, io, inputs, rest_len; with_drag = true,
                      rest_len_rate = 0.0)
     spring = segment_spring_params(params, idx; with_drag)
     wind_source, wind_params = segment_wind_params(params, idx, with_drag)
-    loads = segment_load_terms(s, collect(io.src_pos), collect(io.src_vel),
-        collect(io.dst_pos), collect(io.dst_vel), spring.unit_stiffness,
+    src, dst = inputs.src, inputs.dst
+    loads = segment_load_terms(s, collect(src.pos), collect(src.vel),
+        collect(dst.pos), collect(dst.vel), spring.unit_stiffness,
         spring.unit_damping, spring.compression_frac,
         spring.compression_damping_frac, rest_len, spring.diameter,
         spring.density, spring.cd_tether, wind_source;
@@ -1439,23 +1438,26 @@ function segment_eqs(s, params, idx, io, rest_len; with_drag = true,
 end
 
 """
-    SpringSegment(s, params, idx; name, with_drag=true)
+    SpringSegment(s, params, inputs, idx; name, with_drag=true)
 
-A spring-damper segment at a fixed rest length (`params.segments[idx].rest_length`). With
+A spring-damper segment at a fixed rest length (`params.segments[idx].rest_length`)
+between the points its `inputs` name `src` and `dst`. With
 `with_drag = false` it is the drag-free wing-structural link — a distinct compiled
 type rather than a zeroed drag coefficient.
 """
-function SpringSegment(s, params, idx; name, with_drag = true)
+function SpringSegment(s, params, inputs, idx; name, with_drag = true)
     io = segment_variables()
-    eqs, _, wind = segment_eqs(s, params, idx, io, params.segments[idx].rest_length;
-                               with_drag)
-    return System(eqs, t, io.all, [param_unknowns(params); wind]; name)
+    eqs, _, wind = segment_eqs(s, params, idx, io, inputs,
+                               params.segments[idx].rest_length; with_drag)
+    return System(eqs, t, [io.all; input_unknowns(inputs)],
+                  [param_unknowns(params); wind]; name)
 end
 
 """
-    PulleySegment(s, params, idx, pulley_idx; name)
+    PulleySegment(s, params, inputs, idx, pulley_idx; name)
 
-One of a pulley's two segments. Its rest length comes from the pulley point's
+One of a pulley's two segments, between the points its `inputs` name `src` and `dst`.
+Its rest length comes from the pulley point's
 `pulley_len_out`, read as `rest_len`: the first segment takes it directly, the
 second `sum_len − rest_len`, selected by the assembly-set `pulley_side` (`±1`). The
 matching `pulley_vel_out` arrives as `rest_vel` and gives the damper the same sign,
@@ -1464,7 +1466,7 @@ so the pulley point aggregates `spring[seg1] − spring[seg2]`, and half its spr
 force as `line`, so the same point aggregates the mean of the two leg tensions for
 the friction to scale with.
 """
-function PulleySegment(s, params, idx, pulley_idx; name)
+function PulleySegment(s, params, inputs, idx, pulley_idx; name)
     io = segment_variables()
     extra = @variables begin
         rest_len(t), [input = true]
@@ -1472,28 +1474,30 @@ function PulleySegment(s, params, idx, pulley_idx; name)
         tension(t), [output = true]
         line(t), [output = true]
     end
+    rest_len, rest_vel, tension, line = extra
     side = make_param(:pulley_side, 1.0)
     sum_len = params.pulleys[pulley_idx].sum_len
-    eqs, loads, wind = segment_eqs(s, params, idx, io,
-        ifelse(side > 0.0, extra[1], sum_len - extra[1]);
-        rest_len_rate = ifelse(side > 0.0, extra[2], -extra[2]))
-    push!(eqs, extra[3] ~ side * loads.spring)
-    push!(eqs, extra[4] ~ 0.5 * loads.spring)
-    return System(eqs, t, [io.all; extra],
+    eqs, loads, wind = segment_eqs(s, params, idx, io, inputs,
+        ifelse(side > 0.0, rest_len, sum_len - rest_len);
+        rest_len_rate = ifelse(side > 0.0, rest_vel, -rest_vel))
+    push!(eqs, tension ~ side * loads.spring)
+    push!(eqs, line ~ 0.5 * loads.spring)
+    return System(eqs, t, [io.all; extra; input_unknowns(inputs)],
                   [param_unknowns(params); side; wind]; name)
 end
 
 """
-    TetherSegment(s, params, idx; name)
+    TetherSegment(s, params, inputs, idx; name)
 
-A segment of a winched tether. Its rest length is the winch's `tether_len_k` output
+A segment of a winched tether, between the points its `inputs` name `src` and `dst`.
+Its rest length is the winch's `tether_len_k` output
 divided by the assembly-set `segment_count`, and its rate the matching
 `tether_vel_k` over the same count, so reeling relaxes the segment instead of
 straining it. Both endpoints' spring force are emitted as
 `src_tension`/`dst_tension`; the assembly wires only the one at the winch point,
 which is how the winch sees the force `winch_eqs!` sums there.
 """
-function TetherSegment(s, params, idx; name)
+function TetherSegment(s, params, inputs, idx; name)
     io = segment_variables()
     extra = @variables begin
         rest_len(t), [input = true]
@@ -1501,13 +1505,14 @@ function TetherSegment(s, params, idx; name)
         src_tension(t)[1:3], [output = true]
         dst_tension(t)[1:3], [output = true]
     end
+    rest_len, rest_vel, src_tension, dst_tension = extra
     count = make_param(:segment_count, 1.0)
-    eqs, loads, wind = segment_eqs(s, params, idx, io, extra[1] / count;
-                                   rest_len_rate = extra[2] / count)
+    eqs, loads, wind = segment_eqs(s, params, idx, io, inputs, rest_len / count;
+                                   rest_len_rate = rest_vel / count)
     eqs = [eqs
-           collect(extra[3]) .~ loads.spring_vec
-           collect(extra[4]) .~ .-loads.spring_vec]
-    return System(eqs, t, [io.all; extra],
+           collect(src_tension) .~ loads.spring_vec
+           collect(dst_tension) .~ .-loads.spring_vec]
+    return System(eqs, t, [io.all; extra; input_unknowns(inputs)],
                   [param_unknowns(params); count; wind]; name)
 end
 
@@ -1682,28 +1687,31 @@ function StaticBody(s, params, idx; name)
 end
 
 """
-    body_pose_variables()
+    ride_variables()
 
-The pose inputs a component riding a rigid body reads off that body's outputs:
-the body origin `pose_pos`, its orientation `pose_frame` (`R_b_to_w`, column-major),
-its `pose_com`/`pose_com_velocity` and its world spin `pose_omega`.
+The outputs of a point's *kinematics* half, as a named tuple: its world `pos`/`vel`,
+its moment `arm` about the COM of the body it rides — or `arm_a`/`arm_b` about the two
+end bodies of the beam element it rides — and its `height`. Each component declares
+only the ones it uses.
 """
-function body_pose_variables()
+function ride_variables()
     vars = @variables begin
-        pose_pos(t)[1:3], [input = true]
-        pose_frame(t)[1:9], [input = true]
-        pose_com(t)[1:3], [input = true]
-        pose_com_velocity(t)[1:3], [input = true]
-        pose_omega(t)[1:3], [input = true]
+        pos(t)[1:3], [output = true]
+        vel(t)[1:3], [output = true]
+        arm(t)[1:3], [output = true]
+        arm_a(t)[1:3], [output = true]
+        arm_b(t)[1:3], [output = true]
+        height(t), [output = true]
     end
-    return (; pose_pos = vars[1], pose_frame = vars[2], pose_com = vars[3],
-            pose_com_velocity = vars[4], pose_omega = vars[5], all = vars)
+    return (; pos = vars[1], vel = vars[2], arm = vars[3], arm_a = vars[4],
+            arm_b = vars[5], height = vars[6])
 end
 
 """
-    RidePoint(s, params, idx; name)
+    RidePoint(s, params, inputs, idx; name)
 
-The *kinematics* of a `BODY_STATIC` point: its body's pose in, and its world
+The *kinematics* of a `BODY_STATIC` point: the pose of the body its `inputs` name
+`pose` in, and its world
 `pos`/`vel`, its moment `arm` (`pos − com`) and its `height` out, exactly as
 `body_ride_eqs` places it. It is deliberately only half of a ride point — the load
 it feeds back to the body is [`RideWrench`](@ref) — because the two halves sit on
@@ -1712,40 +1720,34 @@ the same dependency chain: the position must be known before the incident segmen
 can compute their forces, and the force is only known after. One component holding
 both would be a cycle; two are a four-layer schedule.
 """
-function RidePoint(s, params, idx; name)
-    pose = body_pose_variables()
-    io = @variables begin
-        pos(t)[1:3], [output = true]
-        vel(t)[1:3], [output = true]
-        arm(t)[1:3], [output = true]
-        height(t), [output = true]
-    end
-    orientation = reshape(collect(pose.pose_frame), 3, 3)
-    anchor = collect(pose.pose_pos) .+ orientation * collect(params.points[idx].anchor_b)
-    lever = anchor .- collect(pose.pose_com)
+function RidePoint(s, params, inputs, idx; name)
+    pose = inputs.pose
+    io = ride_variables()
+    orientation = reshape(collect(pose.frame), 3, 3)
+    anchor = collect(pose.pos) .+ orientation * collect(params.points[idx].anchor_b)
+    lever = anchor .- collect(pose.com)
     eqs = [
-        collect(io[1]) .~ anchor
-        collect(io[3]) .~ lever
-        collect(io[2]) .~ rigid_body_point_velocity(pose, lever)
-        io[4] ~ anchor[3]
+        collect(io.pos) .~ anchor
+        collect(io.arm) .~ lever
+        collect(io.vel) .~ rigid_body_point_velocity(pose, lever)
+        io.height ~ anchor[3]
     ]
-    return System(eqs, t, [pose.all; io], param_unknowns(params); name)
+    vars = [io.pos, io.vel, io.arm, io.height, input_unknowns(inputs)...]
+    return System(eqs, t, vars, param_unknowns(params); name)
 end
 
 """
     ride_wrench_variables()
 
-The variables shared by every anchored point's *statics* half, as a named tuple:
-its own `height` and `vel` from the kinematics half, the `force_in`/`mass_in`/
-`drag_in` its segments deliver, and the observed `total_drag`/`wind_vec`/`net_force`
+The variables shared by every anchored point's *statics* half, as a named tuple: the
+`force_in`/`mass_in`/`drag_in` its segments deliver, and the observed
+`total_drag`/`wind_vec`/`net_force`
 — the same three [`point_variables`](@ref) declares, so the run reads the same
-quantities back whether a point rides something or flies free. The moment arms differ
-per anchor kind and are declared by the component itself.
+quantities back whether a point rides something or flies free. Its own `height`,
+`vel` and moment arms it reads off its kinematics half ([`ride_variables`](@ref)).
 """
 function ride_wrench_variables()
     vars = @variables begin
-        height(t), [input = true]
-        vel(t)[1:3], [input = true]
         force_in(t)[1:3], [input = true]
         mass_in(t), [input = true]
         drag_in(t)[1:3], [input = true]
@@ -1753,26 +1755,26 @@ function ride_wrench_variables()
         wind_vec(t)[1:3]
         net_force(t)[1:3]
     end
-    return (; height = vars[1], vel = vars[2], force_in = vars[3],
-            mass_in = vars[4], drag_in = vars[5], total_drag = vars[6],
-            wind_vec = vars[7], net_force = vars[8], all = vars)
+    return (; force_in = vars[1], mass_in = vars[2], drag_in = vars[3],
+            total_drag = vars[4], wind_vec = vars[5], net_force = vars[6], all = vars)
 end
 
 """
-    ride_load(s, params, idx, io; with_gravity) -> (; load, drag, wind, mass)
+    ride_load(s, params, idx, io, ride; with_gravity) -> (; load, drag, wind, mass)
 
 The world load an anchored point delivers to whatever carries it: the force its
-segments deliver, its own aerodynamic drag at its height, its gravity and its
+segments deliver, its own aerodynamic drag at the `height` and `vel` of its kinematics
+half `ride`, its gravity and its
 external force — the monolith's `point_force`. `with_gravity = false` is a point a
 rigid body carries, whose mass weighs at that body's COM ([`carrier_body_idx`](@ref)).
 Also returns the `drag` and `wind` at the point's own height and its `mass`, its
 `extra_mass` plus the segment halves it holds.
 """
-function ride_load(s, params, idx, io; with_gravity)
+function ride_load(s, params, idx, io, ride; with_gravity)
     point = params.points[idx]
-    wind = point_wind_source(params, idx)(io.height)
-    apparent = wind .- collect(io.vel)
-    drag = point_drag_force(apparent, air_density(s.am, io.height),
+    wind = point_wind_source(params, idx)(ride.height)
+    apparent = wind .- collect(ride.vel)
+    drag = point_drag_force(apparent, air_density(s.am, ride.height),
                             point.drag_coeff, point.area)
     mass = point.extra_mass + io.mass_in
     gravity = with_gravity ? Num[0, 0, -params.set.g_earth * mass] : zeros(Num, 3)
@@ -1796,115 +1798,83 @@ ride_wrench_eqs(io, ride) = [
 ]
 
 """
-    RideWrench(s, params, idx; name, with_gravity=true)
+    RideWrench(s, params, inputs, idx; name, with_gravity=true)
 
 The *statics* of a `BODY_STATIC` point: everything that flows back to its body. It
-takes the point's own `height`/`vel`/`arm` from [`RidePoint`](@ref) and the load
+takes the point's own `height`/`vel`/`arm` from the [`RidePoint`](@ref) its `inputs`
+name `ride` and the load
 [`ride_load`](@ref) builds, and emits `force_out` and `moment_out = arm ×
 force_out` into the body's `force_in`/`moment_in`. `total_drag` is observed, as for
 any other point.
 """
-function RideWrench(s, params, idx; name, with_gravity = true)
+function RideWrench(s, params, inputs, idx; name, with_gravity = true)
     io = ride_wrench_variables()
     vars = @variables begin
-        arm(t)[1:3], [input = true]
         force_out(t)[1:3], [output = true]
         moment_out(t)[1:3], [output = true]
     end
-    ride = ride_load(s, params, idx, io; with_gravity)
+    force_out, moment_out = vars
+    load = ride_load(s, params, idx, io, inputs.ride; with_gravity)
     eqs = [
-        collect(vars[2]) .~ ride.load
-        collect(vars[3]) .~ collect(vars[1]) × ride.load
-        ride_wrench_eqs(io, ride)
+        collect(force_out) .~ load.load
+        collect(moment_out) .~ collect(inputs.ride.arm) × load.load
+        ride_wrench_eqs(io, load)
     ]
-    return System(eqs, t, [io.all; vars], param_unknowns(params); name)
+    return System(eqs, t, [io.all; vars; input_unknowns(inputs)], param_unknowns(params);
+                  name)
 end
 
 """
-    HermiteRidePoint(s, params, idx; name)
+    HermiteRidePoint(s, params, inputs, idx; name)
 
-The *kinematics* of a point riding a Timoshenko beam's deflected centerline: both
-end bodies' poses in, and the point's world `pos`/`vel`, its two moment arms
-(`arm_a`/`arm_b`, the offsets from each end body's COM) and its `height` out. The
-beam-anchored counterpart of [`RidePoint`](@ref), and split for the same reason;
-the placement itself is [`beam_hermite_ride_expressions`](@ref). The velocity is
-evaluated at the
-already-bound `pos` output, so the heavy element-frame subtree is built once.
+The *kinematics* of a point riding a Timoshenko beam's deflected centerline: the poses of
+the end bodies its `inputs` name `a` and `b` in, and the point's world `pos`/`vel`, its two
+moment arms (`arm_a`/`arm_b`, the offsets from each end body's COM) and its `height` out.
+The beam-anchored counterpart of [`RidePoint`](@ref), and split for the same reason; the
+placement itself is [`beam_hermite_ride_expressions`](@ref). The velocity is evaluated at
+the already-bound `pos` output, so the heavy element-frame subtree is built once.
 """
-function HermiteRidePoint(s, params, idx; name)
-    io = joint_pose_variables()
-    vars = @variables begin
-        pos(t)[1:3], [output = true]
-        vel(t)[1:3], [output = true]
-        arm_a(t)[1:3], [output = true]
-        arm_b(t)[1:3], [output = true]
-        height(t), [output = true]
-    end
+function HermiteRidePoint(s, params, inputs, idx; name)
+    io = ride_variables()
     ex = beam_hermite_ride_expressions(s.definition.points[idx].tube, params, idx;
-                                       joint_poses(io)...)
+                                       joint_poses(inputs.a, inputs.b)...)
     eqs = [
-        collect(vars[1]) .~ ex.pos_point
-        collect(vars[2]) .~ ex.ride_velocity(vars[1])
-        collect(vars[3]) .~ collect(vars[1]) .- collect(io.a_com)
-        collect(vars[4]) .~ collect(vars[1]) .- collect(io.b_com)
-        vars[5] ~ vars[1][3]
+        collect(io.pos) .~ ex.pos_point
+        collect(io.vel) .~ ex.ride_velocity(io.pos)
+        collect(io.arm_a) .~ collect(io.pos) .- collect(inputs.a.com)
+        collect(io.arm_b) .~ collect(io.pos) .- collect(inputs.b.com)
+        io.height ~ io.pos[3]
     ]
-    return System(eqs, t, [io.all; vars], param_unknowns(params); name)
+    vars = [io.pos, io.vel, io.arm_a, io.arm_b, io.height, input_unknowns(inputs)...]
+    return System(eqs, t, vars, param_unknowns(params); name)
 end
 
 """
-    HermiteRideWrench(s, params, idx; name)
+    HermiteRideWrench(s, params, inputs, idx; name)
 
-The *statics* of a point riding a Timoshenko beam: the load [`ride_load`](@ref)
-builds, split along the element by the point's axial fraction `beam_frac` — `(1 −
-s)` onto the first end body and `s` onto the second — with each half's moment about
-that body's COM. The beam-anchored counterpart of [`RideWrench`](@ref).
+The *statics* of a point riding a Timoshenko beam: the load [`ride_load`](@ref) builds from
+the [`HermiteRidePoint`](@ref) its `inputs` name `ride`, split along the element by the
+point's axial fraction `beam_frac` — `(1 − s)` onto the first end body and `s` onto the
+second — with each half's moment about that body's COM. The beam-anchored counterpart of
+[`RideWrench`](@ref).
 """
-function HermiteRideWrench(s, params, idx; name)
+function HermiteRideWrench(s, params, inputs, idx; name)
     io = ride_wrench_variables()
     out = joint_wrench_variables()
-    vars = @variables begin
-        arm_a(t)[1:3], [input = true]
-        arm_b(t)[1:3], [input = true]
-    end
-    ride = ride_load(s, params, idx, io; with_gravity = true)
+    ride = inputs.ride
+    load = ride_load(s, params, idx, io, ride; with_gravity = true)
     frac = params.points[idx].beam_frac
-    force_a = (1 - frac) .* ride.load
-    force_b = frac .* ride.load
+    force_a = (1 - frac) .* load.load
+    force_b = frac .* load.load
     eqs = [
         collect(out.force_a) .~ force_a
-        collect(out.moment_a) .~ collect(vars[1]) × force_a
+        collect(out.moment_a) .~ collect(ride.arm_a) × force_a
         collect(out.force_b) .~ force_b
-        collect(out.moment_b) .~ collect(vars[2]) × force_b
-        ride_wrench_eqs(io, ride)
+        collect(out.moment_b) .~ collect(ride.arm_b) × force_b
+        ride_wrench_eqs(io, load)
     ]
-    return System(eqs, t, [io.all; out.all; vars], param_unknowns(params); name)
-end
-
-"""
-    joint_pose_variables()
-
-The two end bodies' poses as inputs (`a_pos`/`a_frame`/`a_com`/`a_com_velocity`/
-`a_omega` and the `b_…` set), as a named tuple. Declared by everything that spans
-an element: the joints themselves and a point riding one.
-"""
-function joint_pose_variables()
-    vars = @variables begin
-        a_pos(t)[1:3], [input = true]
-        a_frame(t)[1:9], [input = true]
-        a_com(t)[1:3], [input = true]
-        a_com_velocity(t)[1:3], [input = true]
-        a_omega(t)[1:3], [input = true]
-        b_pos(t)[1:3], [input = true]
-        b_frame(t)[1:9], [input = true]
-        b_com(t)[1:3], [input = true]
-        b_com_velocity(t)[1:3], [input = true]
-        b_omega(t)[1:3], [input = true]
-    end
-    return (; a_pos = vars[1], a_frame = vars[2], a_com = vars[3],
-            a_com_velocity = vars[4], a_omega = vars[5], b_pos = vars[6],
-            b_frame = vars[7], b_com = vars[8], b_com_velocity = vars[9],
-            b_omega = vars[10], all = vars)
+    return System(eqs, t, [io.all; out.all; input_unknowns(inputs)],
+                  param_unknowns(params); name)
 end
 
 """
@@ -1924,33 +1894,20 @@ function joint_wrench_variables()
 end
 
 """
-    joint_variables()
+    joint_poses(a, b)
 
-Everything a body-to-body joint component declares: both end bodies' poses in
-([`joint_pose_variables`](@ref)) and the restoring wrench on each out
-([`joint_wrench_variables`](@ref)).
+The poses of the two end bodies whose outputs `a` and `b` hold, in the argument form
+the shared joint wrench builders take. The world spin arrives directly as `omega_w`,
+so unlike the monolith — which carries `ω_b` and rotates it — there is nothing to
+rotate here.
 """
-function joint_variables()
-    poses = joint_pose_variables()
-    wrench = joint_wrench_variables()
-    return merge(poses, wrench, (; all = [poses.all; wrench.all]))
-end
-
-"""
-    joint_poses(io)
-
-The two end bodies' poses in the argument form the shared joint wrench builders
-take, reading them off a [`joint_variables`](@ref) tuple. The world spin arrives
-directly as `a_omega`/`b_omega`, so unlike the monolith — which carries `ω_b` and
-rotates it — there is nothing to rotate here.
-"""
-function joint_poses(io)
-    return (; pos_a = collect(io.a_pos), R_a = reshape(collect(io.a_frame), 3, 3),
-            com_a = collect(io.a_com), com_vel_a = collect(io.a_com_velocity),
-            omega_a_w = collect(io.a_omega),
-            pos_b = collect(io.b_pos), R_b = reshape(collect(io.b_frame), 3, 3),
-            com_b = collect(io.b_com), com_vel_b = collect(io.b_com_velocity),
-            omega_b_w = collect(io.b_omega))
+function joint_poses(a, b)
+    return (; pos_a = collect(a.pos), R_a = reshape(collect(a.frame), 3, 3),
+            com_a = collect(a.com), com_vel_a = collect(a.com_velocity),
+            omega_a_w = collect(a.omega_w),
+            pos_b = collect(b.pos), R_b = reshape(collect(b.frame), 3, 3),
+            com_b = collect(b.com), com_vel_b = collect(b.com_velocity),
+            omega_b_w = collect(b.omega_w))
 end
 
 """
@@ -1968,30 +1925,31 @@ joint_wrench_eqs(io, ex) = [
 ]
 
 """
-    ElasticTubeComponent(s, params, idx; name)
+    ElasticTubeComponent(s, params, inputs, idx; name)
 
-Tube `idx` as a lumped 6-DOF spring ([`ElasticTubeModel`](@ref)): reads both end bodies'
-poses and emits the restoring wrench on each, through [`elastic_tube_wrench`](@ref).
+Tube `idx` as a lumped 6-DOF spring ([`ElasticTubeModel`](@ref)): reads the poses of the
+end bodies its `inputs` name `a` and `b` and emits the restoring wrench on each,
+through [`elastic_tube_wrench`](@ref).
 """
-function ElasticTubeComponent(s, params, idx; name)
-    io = joint_variables()
+function ElasticTubeComponent(s, params, inputs, idx; name)
+    io = joint_wrench_variables()
     torn = @variables joint_force(t)[1:3] joint_torque(t)[1:3]
     ex = elastic_tube_wrench(idx, params; force_w = torn[1], torque_w = torn[2],
-                             joint_poses(io)...)
-    return System(joint_wrench_eqs(io, ex), t, [io.all; torn],
+                             joint_poses(inputs.a, inputs.b)...)
+    return System(joint_wrench_eqs(io, ex), t, [io.all; torn; input_unknowns(inputs)],
                   param_unknowns(params); name)
 end
 
 """
-    TimoshenkoTubeComponent(s, params, idx; name)
+    TimoshenkoTubeComponent(s, params, inputs, idx; name)
 
-Corotational Timoshenko beam element between two bodies: reads both poses and emits
-the restoring wrench on each, through [`timoshenko_element_wrench`](@ref). The
-element frame, the two nodes' chord-relative rotations
-and the element forces are torn, so the shared frame subtree is built once.
+Corotational Timoshenko beam element between the two bodies its `inputs` name `a` and `b`:
+reads both poses and emits the restoring wrench on each, through
+[`timoshenko_element_wrench`](@ref). The element frame, the two nodes' chord-relative
+rotations and the element forces are torn, so the shared frame subtree is built once.
 """
-function TimoshenkoTubeComponent(s, params, idx; name)
-    io = joint_variables()
+function TimoshenkoTubeComponent(s, params, inputs, idx; name)
+    io = joint_wrench_variables()
     torn = @variables begin
         element_frame(t)[1:3, 1:3]
         theta_a(t)[1:3]
@@ -2003,8 +1961,8 @@ function TimoshenkoTubeComponent(s, params, idx; name)
     end
     ex = timoshenko_element_wrench(idx, params; frame = torn[1], theta_a = torn[2],
         theta_b = torn[3], force_a = torn[4], force_b = torn[5], moment_a = torn[6],
-        moment_b = torn[7], joint_poses(io)...)
-    return System(joint_wrench_eqs(io, ex), t, [io.all; torn],
+        moment_b = torn[7], joint_poses(inputs.a, inputs.b)...)
+    return System(joint_wrench_eqs(io, ex), t, [io.all; torn; input_unknowns(inputs)],
                   param_unknowns(params); name)
 end
 
@@ -2092,7 +2050,7 @@ panel.
 function FlapDelta(s, params, idx; name)
     main = indexed_scalar_variables(:main_frame, 9; input = true)
     flap = indexed_scalar_variables(:flap_frame, 9; input = true)
-    delta = scalar_output(:delta)
+    delta = flap_variables().delta
     eqs = [delta ~ flap_delta_expression(params.sam, idx, reshape(main, 3, 3),
                                          reshape(flap, 3, 3))]
     return System(eqs, t, [main; flap; delta], param_unknowns(params); name)
@@ -2108,12 +2066,16 @@ positions and the owning wing's frame in, δ out, through the shared
 function PointFlapDelta(s, params, idx; name)
     positions = indexed_vector_variables(:point_pos, 3; input = true)
     frame = indexed_scalar_variables(:wing_frame, 9; input = true)
-    delta = scalar_output(:delta)
+    delta = flap_variables().delta
     eqs = [delta ~ point_flap_delta_expression(params.sam, idx, positions[1],
                                                positions[2], positions[3],
                                                reshape(frame, 3, 3))]
     return System(eqs, t, [positions; frame; delta], param_unknowns(params); name)
 end
+
+"""The output of a [`FlapDelta`](@ref) or [`PointFlapDelta`](@ref), as a named tuple:
+the flap deflection `delta` [rad]."""
+flap_variables() = (; delta = scalar_output(:delta))
 
 """
     indexed_vector_variables(base, count; input=false) -> Vector
@@ -2166,28 +2128,12 @@ function flap_delta_eqs(mode, subsys, delta_of)
 end
 
 """
-    flap_delta_inputs(sam, w, subsys) -> (; vars, eqs)
-
-One `flap_delta_g` input per station some panel of wing `w` of `sam` maps to, and the
-[`flap_delta_eqs`](@ref) binding the aero component's per-panel `delta` connector to
-them. Empty when the wing's aero exposes no `delta` connector.
-"""
-function flap_delta_inputs(sam, w, subsys)
-    surfaces = wing_flap_surfaces(sam, w)
-    isempty(surfaces) && return (; vars = Any[], eqs = Equation[])
-    inputs = Dict(surface => scalar_input(Symbol(:flap_delta_, surface))
-                  for surface in surfaces)
-    eqs = flap_delta_eqs(sam.aero[w], subsys, surface -> inputs[surface])
-    return (; vars = Any[inputs[surface] for surface in surfaces], eqs)
-end
-
-"""
     wing_flap_surfaces(sam, w) -> Vector{Int}
 
 The stations the aero panels of wing `w` of `sam` deflect with, sorted and unique, or
-empty when its aero mode has no per-panel flap coupling. One `flap_delta` input and one
-[`FlapDelta`](@ref) instance exist per entry. The `0` of an unmapped panel is not a
-surface and is left out.
+empty when its aero mode has no per-panel flap coupling. One [`FlapDelta`](@ref)
+instance exists per entry. The `0` of an unmapped panel is not a surface and is left
+out.
 """
 function wing_flap_surfaces(sam, w)
     mode = sam.aero[w]
@@ -2271,37 +2217,31 @@ end
 """A scalar input variable named `name`."""
 scalar_input(name::Symbol) = only(@variables $name(t), [input = true])
 
-"""A length-`n` input variable named `name`."""
-vector_input(name::Symbol, n::Int) = only(@variables $name(t)[1:n], [input = true])
-
 """
-    ParticleWingAero(s, params, idx; name)
+    ParticleWingAero(s, params, inputs, idx; name)
 
-The live aerodynamic force on a fitted wing's structural points: every point's world
-`pos`/`vel` and the wing's own pose in, the world force on each point out. It builds
+The live aerodynamic force on a fitted wing's structural points: the world `pos`/`vel`
+of each point its `inputs` name `point_k`, the pose of the body they name `wing` and the
+deflection `delta` of each station `flap_s` in, the world force on each point out. It builds
 each point's apparent wind and height from the pose, feeds the wing's aero component
 through [`particle_wing_aero_wiring`](@ref) and rotates the per-point force it
 returns back into the world. A frozen mode compiles down to one parameter read per
 point; a live mode solves in place. The wing's lumped `aero_force_b`/`aero_moment_b`
 are observed.
 """
-function ParticleWingAero(s, params, idx; name)
+function ParticleWingAero(s, params, inputs, idx; name)
     points = wing_points(s, idx)
     count = length(points)
-    pose = @variables begin
-        wing_pos(t)[1:3], [input = true]
-        wing_frame(t)[1:9], [input = true]
-        aero_force_b(t)[1:3]
-        aero_moment_b(t)[1:3]
-    end
-    positions = indexed_vector_variables(:point_pos, count; input = true)
-    velocities = indexed_vector_variables(:point_vel, count; input = true)
+    readouts = @variables aero_force_b(t)[1:3] aero_moment_b(t)[1:3]
+    nodes = [getproperty(inputs, Symbol(:point_, k)) for k in 1:count]
+    positions = [node.pos for node in nodes]
+    velocities = [node.vel for node in nodes]
     forces = indexed_vector_variables(:point_force, count)
     subsys = aero_component(s.aero[idx], wing_dynamics(s, idx), s, idx;
                             name = :aero, params)
     validate_aero_component(subsys, s, idx)
-    orientation = reshape(collect(pose[2]), 3, 3)
-    origin = collect(pose[1])
+    orientation = reshape(collect(inputs.wing.frame), 3, 3)
+    origin = collect(inputs.wing.pos)
     heights = [collect(positions[k])[3] for k in 1:count]
     apparent_winds = [orientation' *
                       (point_wind_source(params, points[k])(heights[k]) .-
@@ -2314,43 +2254,53 @@ function ParticleWingAero(s, params, idx; name)
         append!(eqs, collect(forces[k]) .~
                      orientation * collect(subsys.point_force[:, k]))
     end
-    append!(eqs, collect(pose[3]) .~ wiring.force_b)
-    append!(eqs, collect(pose[4]) .~ wiring.moment_b)
-    flaps = flap_delta_inputs(s, idx, subsys)
-    append!(eqs, flaps.eqs)
-    vars = [pose; positions; velocities; forces; flaps.vars]
+    append!(eqs, collect(readouts[1]) .~ wiring.force_b)
+    append!(eqs, collect(readouts[2]) .~ wiring.moment_b)
+    flap_delta(surface) = getproperty(inputs, Symbol(:flap_, surface)).delta
+    append!(eqs, flap_delta_eqs(s.aero[idx], subsys, flap_delta))
+    vars = [readouts; forces; input_unknowns(inputs)]
     return System(eqs, t, vars, param_unknowns(params); name, systems = [subsys])
 end
 
 """
-    AeroInflowPoint(s, params, idx; name)
+    AeroInflowPoint(s, params, inputs, idx; name)
 
-What one structural point contributes to its wing's aerodynamics: its world `pos` and
-`vel` and the wing's pose in; its body-frame position, apparent wind and air density
-out. These are exactly the per-point quantities the `PARTICLE_DYNAMICS` branch of
-`aero_eqs!` builds, and the only thing that distinguishes point `idx` from any other
-is the parameter its [`point_wind_source`](@ref) reads — remapped per instance — so
-one compiled kernel serves every aerodynamic point of every wing.
+What one structural point contributes to its wing's aerodynamics: the world `pos` and `vel`
+of the point its `inputs` name `point` and the pose of the body they name `wing` in; its
+body-frame position, apparent wind and air density out ([`inflow_point_variables`](@ref)).
+These are exactly the per-point quantities the `PARTICLE_DYNAMICS` branch of `aero_eqs!`
+builds, and the only thing that distinguishes point `idx` from any other is the parameter
+its [`point_wind_source`](@ref) reads — remapped per instance — so one compiled kernel
+serves every aerodynamic point of every wing.
 """
-function AeroInflowPoint(s, params, idx; name)
-    io = @variables begin
-        pos(t)[1:3], [input = true]
-        vel(t)[1:3], [input = true]
-        wing_pos(t)[1:3], [input = true]
-        wing_frame(t)[1:9], [input = true]
+function AeroInflowPoint(s, params, inputs, idx; name)
+    io = inflow_point_variables()
+    point, wing = inputs.point, inputs.wing
+    position = collect(point.pos)
+    orientation = reshape(collect(wing.frame), 3, 3)
+    apparent = point_wind_source(params, idx)(position[3]) .- collect(point.vel)
+    eqs = [
+        collect(io.pos_b) .~ orientation' * (position .- collect(wing.pos))
+        collect(io.va_b) .~ orientation' * apparent
+        io.rho ~ air_density(s.am, position[3])
+    ]
+    return System(eqs, t, [io.pos_b, io.va_b, io.rho, input_unknowns(inputs)...],
+                  param_unknowns(params); name)
+end
+
+"""
+    inflow_point_variables()
+
+The outputs of an [`AeroInflowPoint`](@ref), as a named tuple: the point's body-frame
+position `pos_b`, apparent wind `va_b` and air density `rho`.
+"""
+function inflow_point_variables()
+    vars = @variables begin
         pos_b(t)[1:3], [output = true]
         va_b(t)[1:3], [output = true]
         rho(t), [output = true]
     end
-    position = collect(io[1])
-    orientation = reshape(collect(io[4]), 3, 3)
-    apparent = point_wind_source(params, idx)(position[3]) .- collect(io[2])
-    eqs = [
-        collect(io[5]) .~ orientation' * (position .- collect(io[3]))
-        collect(io[6]) .~ orientation' * apparent
-        io[7] ~ air_density(s.am, position[3])
-    ]
-    return System(eqs, t, io, param_unknowns(params); name)
+    return (; pos_b = vars[1], va_b = vars[2], rho = vars[3])
 end
 
 """
@@ -2362,14 +2312,22 @@ gather in the [`Wiring`](@ref) — this only turns the gathered input into an ou
 which is what lets a wing-wide mean be summed once rather than once per panel.
 """
 function AeroInflow(; name)
-    io = @variables begin
-        va_in(t)[1:3], [input = true]
-        rho_in(t), [input = true]
-        va(t)[1:3], [output = true]
-        rho(t), [output = true]
-    end
-    eqs = [collect(io[3]) .~ collect(io[1]); io[4] ~ io[2]]
-    return System(eqs, t, io, Any[]; name)
+    gathered = @variables va_in(t)[1:3] [input = true] rho_in(t) [input = true]
+    va_in, rho_in = gathered
+    io = inflow_variables()
+    eqs = [collect(io.va) .~ collect(va_in); io.rho ~ rho_in]
+    return System(eqs, t, [gathered; io.va; io.rho], Any[]; name)
+end
+
+"""
+    inflow_variables()
+
+The outputs of an [`AeroInflow`](@ref), as a named tuple: its group's mean apparent
+wind `va` and air density `rho`.
+"""
+function inflow_variables()
+    vars = @variables va(t)[1:3] [output = true] rho(t) [output = true]
+    return (; va = vars[1], rho = vars[2])
 end
 
 """
@@ -2383,105 +2341,103 @@ physics is the shared [`wagner_lag_eqs`](@ref), so this emits what a whole-wing
 system emits.
 """
 function WagnerLag(s, params, wing_idx; name)
-    io = @variables begin
-        va_in(t)[1:3], [input = true]
-        deficiency(t), [output = true]
-    end
+    va_in = only(@variables va_in(t)[1:3] [input = true])
+    deficiency = wagner_variables().deficiency
     x_ref, z_ref, chord_ref = wagner_reference_frame(s, wing_idx)
     eqs, vars, lag, defaults = wagner_lag_eqs(
         wagner_gain_params(params, wing_idx), wagner_rate_params(params, wing_idx),
-        collect(io[1]), x_ref, z_ref, chord_ref)
-    push!(eqs, io[2] ~ lag)
-    return System(eqs, t, [io; vars], param_unknowns(params);
+        collect(va_in), x_ref, z_ref, chord_ref)
+    push!(eqs, deficiency ~ lag)
+    return System(eqs, t, [va_in; deficiency; vars], param_unknowns(params);
                   name, initial_conditions=defaults)
 end
 
-"""
-    AeroPanel(s, params, wing_idx, panel_idx; name, with_flap)
+"""The output of a [`WagnerLag`](@ref), as a named tuple: the `deficiency` it hands
+every panel."""
+wagner_variables() = (; deficiency = scalar_output(:deficiency))
 
-One refined VSM panel's aerodynamic load: its two sections' leading and trailing edges
-(each already the gathered strut interpolation), their apparent wind and density, and
-its flap deflection in; its body-frame force and the couple its mode's scatter places
-([`scatter_couple`](@ref)) out. The physics is
-the shared [`panel_force_eqs`](@ref) on a single column, so the expressions are those a
-whole-wing system emits for this panel. `with_flap` selects the `(α, δ)` polars.
-
-A wing with [`flow_curvature_enabled`](@ref) takes two more inputs, its sections'
-trailing minus leading edge apparent wind, gathered at [`strut_pitch_weights`](@ref).
-A wing with [`wagner_enabled`](@ref) takes one more, the lag deficiency its
-[`WagnerLag`](@ref) hands to every panel.
 """
-function AeroPanel(s, params, wing_idx, panel_idx; name, with_flap)
+    AeroPanel(s, params, inputs, wing_idx, panel_idx; name, with_flap)
+
+One refined VSM panel's aerodynamic load: its two sections' leading and trailing edges (each
+already the gathered strut interpolation), their apparent wind and density from the inflow
+groups its `inputs` name `inflow_a` and `inflow_b`, and the flap deflection of the station
+they name `flap` in; its body-frame force and the couple its mode's scatter places
+([`scatter_couple`](@ref)) out. The physics is the shared [`panel_force_eqs`](@ref) on a
+single column, so the expressions are those a whole-wing system emits for this panel.
+`with_flap` selects the `(α, δ)` polars.
+
+A wing with [`flow_curvature_enabled`](@ref) also reads its sections' trailing minus
+leading edge apparent wind, the `va` of the groups gathered at
+[`strut_pitch_weights`](@ref) its `inputs` name `pitch_a` and `pitch_b`. A wing with
+[`wagner_enabled`](@ref) also reads the lag deficiency of the [`WagnerLag`](@ref) they
+name `wagner`.
+"""
+function AeroPanel(s, params, inputs, wing_idx, panel_idx; name, with_flap)
     mode = s.aero[wing_idx]
     panel = params.wings[wing_idx].aero.panels[panel_idx]
-    io = @variables begin
+    corners = @variables begin
         le_a(t)[1:3], [input = true]
         te_a(t)[1:3], [input = true]
         le_b(t)[1:3], [input = true]
         te_b(t)[1:3], [input = true]
-        va_a(t)[1:3], [input = true]
-        va_b(t)[1:3], [input = true]
-        rho_a(t), [input = true]
-        rho_b(t), [input = true]
-        force_out(t)[1:3], [output = true]
-        couple_out(t)[1:3], [output = true]
     end
-    dva = flow_curvature_enabled(mode) ?
-        (vector_input(:dva_a, 3), vector_input(:dva_b, 3)) : (nothing, nothing)
-    delta = with_flap ? scalar_input(:flap_delta) : nothing
-    lag = wagner_enabled(mode) ? scalar_input(:wagner_deficiency) : nothing
+    le_a, te_a, le_b, te_b = corners
+    loads = @variables force_out(t)[1:3] [output = true] couple_out(t)[1:3] [output = true]
+    force_out, couple_out = loads
+    inflow_a, inflow_b = inputs.inflow_a, inputs.inflow_b
+    pitch_a, pitch_b = inputs.pitch_a, inputs.pitch_b
+    delta = with_flap ? inputs.flap.delta : nothing
+    lag = isnothing(inputs.wagner) ? 0.0 : inputs.wagner.deficiency
     spanwise = collect(SimFloat, mode.vsm_wing.spanwise_direction)
     scale = 1.0 + mode.aero_scale_chord
     slots = panel_force_slots(1)
-    sections = (collect(io[1]) .+ collect(panel.le_offset_a),
-                collect(io[2]) .+ collect(panel.te_offset_a),
-                collect(io[3]) .+ collect(panel.le_offset_b),
-                collect(io[4]) .+ collect(panel.te_offset_b))
-    flow = (collect(io[5]), collect(io[6]), io[7], io[8], collect(panel.v_ind),
-            dva[1] === nothing ? nothing : collect(dva[1]),
-            dva[2] === nothing ? nothing : collect(dva[2]))
+    sections = (collect(le_a) .+ collect(panel.le_offset_a),
+                collect(te_a) .+ collect(panel.te_offset_a),
+                collect(le_b) .+ collect(panel.le_offset_b),
+                collect(te_b) .+ collect(panel.te_offset_b))
+    flow = (collect(inflow_a.va), collect(inflow_b.va), inflow_a.rho, inflow_b.rho,
+            collect(panel.v_ind),
+            isnothing(pitch_a) ? nothing : collect(pitch_a.va),
+            isnothing(pitch_b) ? nothing : collect(pitch_b.va))
     eqs = panel_force_eqs(slots, 1, sections, flow,
                           (panel.cl, panel.cd, panel.cm),
-                          spanwise, scale, panel.chord_weight, delta,
-                          lag === nothing ? 0.0 : lag)
+                          spanwise, scale, panel.chord_weight, delta, lag)
     couple = scatter_couple(mode, slots, 1, panel)
-    append!(eqs, collect(io[9]) .~ collect(slots.panel_force[:, 1]))
-    append!(eqs, collect(io[10]) .~ couple)
-    vars = [io; panel_force_vars(slots)]
-    dva[1] === nothing || append!(vars, dva)
-    delta === nothing || push!(vars, delta)
-    lag === nothing || push!(vars, lag)
+    append!(eqs, collect(force_out) .~ collect(slots.panel_force[:, 1]))
+    append!(eqs, collect(couple_out) .~ couple)
+    vars = [corners; loads; panel_force_vars(slots); input_unknowns(inputs)]
     return System(eqs, t, vars, param_unknowns(params); name)
 end
 
 """
-    AeroPointForce(s, params, wing_idx, point_idx; name)
+    AeroPointForce(s, params, inputs, wing_idx, point_idx; name)
 
-The aerodynamic force on one wing point: its body-frame position, the wing's frame and
-the panels' gathered body-frame load in; the world force it delivers to the point out,
-plus the body-frame force and its moment about the wing origin for the wing's lumped
-wrench. Whatever constant the mode adds on top of the panels — a frozen surface
-traction — enters here as [`aero_point_offset`](@ref).
+The aerodynamic force on one wing point: its body-frame position from the
+[`AeroInflowPoint`](@ref) its `inputs` name `inflow`, the frame of the body they name `wing`
+and the panels' gathered body-frame load in; the world force it delivers to the point out,
+plus the body-frame force and its moment about the wing origin for the wing's lumped wrench.
+Whatever constant the mode adds on top of the panels — a frozen surface traction — enters
+here as [`aero_point_offset`](@ref).
 """
-function AeroPointForce(s, params, wing_idx, point_idx; name)
+function AeroPointForce(s, params, inputs, wing_idx, point_idx; name)
     io = @variables begin
-        pos_b(t)[1:3], [input = true]
-        wing_frame(t)[1:9], [input = true]
         force_b_in(t)[1:3], [input = true]
         force(t)[1:3], [output = true]
         force_b(t)[1:3], [output = true]
         moment_b(t)[1:3], [output = true]
     end
+    force_b_in, force, force_b, moment_b = io
     offset = aero_point_offset(s.aero[wing_idx], params, wing_idx, point_idx)
-    load = offset === nothing ? collect(io[3]) :
-           collect(io[3]) .+ collect(offset)
-    orientation = reshape(collect(io[2]), 3, 3)
+    load = offset === nothing ? collect(force_b_in) :
+           collect(force_b_in) .+ collect(offset)
+    orientation = reshape(collect(inputs.wing.frame), 3, 3)
     eqs = [
-        collect(io[5]) .~ load
-        collect(io[4]) .~ orientation * collect(io[5])
-        collect(io[6]) .~ collect(io[1]) × collect(io[5])
+        collect(force_b) .~ load
+        collect(force) .~ orientation * collect(force_b)
+        collect(moment_b) .~ collect(inputs.inflow.pos_b) × collect(force_b)
     ]
-    return System(eqs, t, io, param_unknowns(params); name)
+    return System(eqs, t, [io; input_unknowns(inputs)], param_unknowns(params); name)
 end
 
 """
@@ -2500,28 +2456,30 @@ function WingAeroSum(; name)
         aero_force_b(t)[1:3]
         aero_moment_b(t)[1:3]
     end
-    eqs = [collect(io[3]) .~ collect(io[1]); collect(io[4]) .~ collect(io[2])]
+    force_b_in, moment_b_in, aero_force_b, aero_moment_b = io
+    eqs = [collect(aero_force_b) .~ collect(force_b_in)
+           collect(aero_moment_b) .~ collect(moment_b_in)]
     return System(eqs, t, io, Any[]; name)
 end
 
 """
-    rigid_body_point_velocity(pose, lever)
+    rigid_body_point_velocity(body, lever)
 
-World velocity of a point rigidly attached to a body: `com_velocity + ω × lever`,
-where `lever` is the point's offset from that body's COM.
+World velocity of a point rigidly attached to the body whose outputs `body` holds:
+`com_velocity + omega_w × lever`, where `lever` is the point's offset from its COM.
 """
-rigid_body_point_velocity(pose, lever) =
-    collect(pose.pose_com_velocity) .+ (collect(pose.pose_omega) × collect(lever))
+rigid_body_point_velocity(body, lever) =
+    collect(body.com_velocity) .+ (collect(body.omega_w) × collect(lever))
 
 """A scalar output variable named `name`."""
 scalar_output(name::Symbol) = only(@variables $name(t), [output = true])
 
 """
-    WingAero(s, params, idx; name)
+    WingAero(s, params, inputs, idx; name)
 
-The aerodynamic wrench of `RIGID_DYNAMICS` wing `idx` of the run `s`: its body's pose in,
-the world
-force and the moment about its COM out, plus one twist moment per station it
+The aerodynamic wrench of `RIGID_DYNAMICS` wing `idx` of the run `s`: the pose of the
+body its `inputs` name `pose` and the twist of each station they name `station_s` in,
+the world force and the moment about its COM out, plus one twist moment per station it
 carries. It builds the wing's apparent wind from that pose, feeds the wing's aero
 component through [`rigid_wing_aero_wiring`](@ref), and transports the returned
 body-frame wrench to the COM as `create_sys` does. Like
@@ -2529,9 +2487,9 @@ body-frame wrench to the COM as `create_sys` does. Like
 depend on the force it receives, so aero after pose and before the body's derivative
 is just another schedule layer.
 """
-function WingAero(s, params, idx; name)
+function WingAero(s, params, inputs, idx; name)
     body_idx = wing_body(s, idx)
-    pose = body_pose_variables()
+    pose = inputs.pose
     io = @variables begin
         force_out(t)[1:3], [output = true]
         moment_out(t)[1:3], [output = true]
@@ -2540,34 +2498,35 @@ function WingAero(s, params, idx; name)
         va_b(t)[1:3]
         wind_vel(t)[1:3]
     end
+    force_out, moment_out, aero_force_b, aero_moment_b, va_b, wind_vel = io
     surfaces = wing_station_idxs(s, idx)
-    twists = [scalar_input(Symbol(:twist_angle_, surface)) for surface in surfaces]
-    rates = [scalar_input(Symbol(:twist_vel_, surface)) for surface in surfaces]
+    stations = [getproperty(inputs, Symbol(:station_, surface)) for surface in surfaces]
     moments = [scalar_output(Symbol(:twist_moment_, surface)) for surface in surfaces]
     subsys = aero_component(s.aero[idx], wing_dynamics(s, idx), s, idx;
                             name = :aero, params)
     validate_aero_component(subsys, s, idx)
-    orientation = reshape(collect(pose.pose_frame), 3, 3)
-    origin = collect(pose.pose_pos)
-    velocity = rigid_body_point_velocity(pose, origin .- collect(pose.pose_com))
+    orientation = reshape(collect(pose.frame), 3, 3)
+    origin = collect(pose.pos)
+    velocity = rigid_body_point_velocity(pose, origin .- collect(pose.com))
     wiring = rigid_wing_aero_wiring(s, subsys, idx;
-        apparent_wind_b = collect(io[5]), height = origin[3],
-        frame = collect(pose.pose_frame),
-        omega_b = orientation' * collect(pose.pose_omega),
-        twist_angles = twists, twist_rates = rates)
+        apparent_wind_b = collect(va_b), height = origin[3],
+        frame = collect(pose.frame),
+        omega_b = orientation' * collect(pose.omega_w),
+        twist_angles = [station.twist_angle for station in stations],
+        twist_rates = [station.twist_vel for station in stations])
     eqs = [
-        collect(io[6]) .~ wing_wind_source(params, idx)(origin[3])
-        collect(io[5]) .~ orientation' * (collect(io[6]) .- velocity .+
-                                          collect(params.wings[idx].wind_disturb))
+        collect(wind_vel) .~ wing_wind_source(params, idx)(origin[3])
+        collect(va_b) .~ orientation' * (collect(wind_vel) .- velocity .+
+                                         collect(params.wings[idx].wind_disturb))
         wiring.eqs
-        collect(io[3]) .~ wiring.force_b
-        collect(io[4]) .~ wiring.moment_b
-        collect(io[1]) .~ orientation * collect(io[3])
-        collect(io[2]) .~ orientation * (collect(io[4]) .+
-            (collect(io[3]) × collect(params.bodies[body_idx].total_com_offset_b)))
+        collect(aero_force_b) .~ wiring.force_b
+        collect(aero_moment_b) .~ wiring.moment_b
+        collect(force_out) .~ orientation * collect(aero_force_b)
+        collect(moment_out) .~ orientation * (collect(aero_moment_b) .+
+            (collect(aero_force_b) × collect(params.bodies[body_idx].total_com_offset_b)))
     ]
     append!(eqs, [moments[j] ~ wiring.twist_moments[j] for j in eachindex(surfaces)])
-    vars = [pose.all; io; twists; rates; moments]
+    vars = [io; moments; input_unknowns(inputs)]
     return System(eqs, t, vars, param_unknowns(params); name, systems = [subsys])
 end
 
@@ -2588,28 +2547,41 @@ function StationDOF(s, params, idx; name)
         node_moment_in(t), [input = true]
         node_force_in(t), [input = true]
         node_mass_in(t), [input = true]
-        twist_angle(t), [output = true]
-        twist_vel(t), [output = true]
     end
+    aero_moment_in, node_moment_in, node_force_in, node_mass_in = vars
+    io = twist_variables()
     report = station_diagnostics()
     state = @variables free_twist_angle(t) twist_omega(t)
     surface = params.spanwise_stations[idx]
     twist = station_dynamics(; free_angle = state[1], twist_vel = state[2],
-                                   aero_moment = vars[1], node_moment = vars[2],
-                                   mass = vars[4] + surface.body_mass,
+                                   aero_moment = aero_moment_in,
+                                   node_moment = node_moment_in,
+                                   mass = node_mass_in + surface.body_mass,
                                    chord = surface.chord,
                                    damping = surface.damping,
                                    stiffness = surface.stiffness)
     eqs = [
-        vars[5] ~ twist.angle
-        vars[6] ~ state[2]
+        io.twist_angle ~ twist.angle
+        io.twist_vel ~ state[2]
         D(state[1]) ~ state[2]
         D(state[2]) ~ twist.twist_vel_rate
-        report[1] ~ vars[3]
-        report[2] ~ vars[2]
-        report[3] ~ vars[1]
+        report[1] ~ node_force_in
+        report[2] ~ node_moment_in
+        report[3] ~ aero_moment_in
     ]
-    return System(eqs, t, [vars; report; state], param_unknowns(params); name)
+    return System(eqs, t, [vars; io.twist_angle; io.twist_vel; report; state],
+                  param_unknowns(params); name)
+end
+
+"""
+    twist_variables()
+
+The outputs of a station's twist, [`StationDOF`](@ref) or [`PrescribedTwist`](@ref), as
+a named tuple: its section `twist_angle` [rad] and its rate `twist_vel` [rad/s].
+"""
+function twist_variables()
+    vars = @variables twist_angle(t) [output = true] twist_vel(t) [output = true]
+    return (; twist_angle = vars[1], twist_vel = vars[2])
 end
 
 """
@@ -2630,18 +2602,16 @@ the `twist` its parameters hold. It exists so a node reading a twist angle reads
 whether its surface twists dynamically ([`StationDOF`](@ref)) or not.
 """
 function PrescribedTwist(s, params, idx; name)
-    vars = @variables begin
-        aero_moment_in(t), [input = true]
-        twist_angle(t), [output = true]
-        twist_vel(t), [output = true]
-    end
+    aero_moment_in = scalar_input(:aero_moment_in)
+    io = twist_variables()
     report = station_diagnostics()
-    eqs = [vars[2] ~ params.spanwise_stations[idx].twist
-           vars[3] ~ 0
+    eqs = [io.twist_angle ~ params.spanwise_stations[idx].twist
+           io.twist_vel ~ 0
            report[1] ~ 0
            report[2] ~ 0
-           report[3] ~ vars[1]]
-    return System(eqs, t, [vars; report], param_unknowns(params); name)
+           report[3] ~ aero_moment_in]
+    return System(eqs, t, [aero_moment_in; io.twist_angle; io.twist_vel; report],
+                  param_unknowns(params); name)
 end
 
 """
@@ -2668,35 +2638,40 @@ function twist_deformed_offset(params, idx, surface_idx, angle)
 end
 
 """
-    TwistNodePoint(s, params, idx; name, surface_idx=0)
+    TwistNodePoint(s, params, inputs, idx; name, surface_idx=0)
 
-The *kinematics* of a structural node on a `RIGID_DYNAMICS` wing: its body's pose
-and its surface's twist in, its world `pos`, its moment `arm` about the body COM and
-its `height` out. Such a node is placed from the body's COM by a twist-deformed
-body-frame offset ([`twist_deformed_offset`](@ref)) rather than by a fixed anchor,
-and `point_eqs!` gives it no velocity of its own, which is why it is not a
-[`RidePoint`](@ref).
+The *kinematics* of a structural node on a `RIGID_DYNAMICS` wing: the pose of the body its
+`inputs` name `pose` and the twist of the station they name `station` in, its world `pos`,
+its moment `arm` about the body COM and its `height` out. Such a node is placed from the
+body's COM by a twist-deformed body-frame offset ([`twist_deformed_offset`](@ref)) rather
+than by a fixed anchor, and `point_eqs!` gives it no velocity of its own, which is why it is
+not a [`RidePoint`](@ref).
 """
-function TwistNodePoint(s, params, idx; name, surface_idx = 0)
-    pose = body_pose_variables()
-    io = @variables begin
-        pos(t)[1:3], [output = true]
-        vel(t)[1:3], [output = true]
-        arm(t)[1:3], [output = true]
-        height(t), [output = true]
-    end
-    twist = scalar_input(:twist_angle)
-    orientation = reshape(collect(pose.pose_frame), 3, 3)
+function TwistNodePoint(s, params, inputs, idx; name, surface_idx = 0)
+    pose = inputs.pose
+    io = ride_variables()
+    twist = station_twist(inputs, surface_idx)
+    orientation = reshape(collect(pose.frame), 3, 3)
     lever = orientation * twist_deformed_offset(params, idx, surface_idx, twist)
-    anchor = collect(pose.pose_com) .+ lever
+    anchor = collect(pose.com) .+ lever
     eqs = [
-        collect(io[1]) .~ anchor
-        collect(io[2]) .~ zeros(3)
-        collect(io[3]) .~ lever
-        io[4] ~ anchor[3]
+        collect(io.pos) .~ anchor
+        collect(io.vel) .~ zeros(3)
+        collect(io.arm) .~ lever
+        io.height ~ anchor[3]
     ]
-    return System(eqs, t, [pose.all; io; twist], param_unknowns(params); name)
+    vars = [io.pos, io.vel, io.arm, io.height, input_unknowns(inputs)...]
+    return System(eqs, t, vars, param_unknowns(params); name)
 end
+
+"""
+    station_twist(inputs, surface_idx)
+
+The `twist_angle` of the station its `inputs` name `station`, read only for a node on
+a station (`surface_idx > 0`); zero for a free node.
+"""
+station_twist(inputs, surface_idx) =
+    surface_idx > 0 ? inputs.station.twist_angle : 0.0
 
 """
     twist_bridle_couple(surface, pos_b, twist, orientation)
@@ -2721,47 +2696,48 @@ function twist_bridle_couple(surface, pos_b, twist, orientation)
 end
 
 """
-    TwistNodeWrench(s, params, idx; name, surface_idx=0, gated=false)
+    TwistNodeWrench(s, params, inputs, idx; name, surface_idx=0, gated=false)
 
-The *statics* of a structural node on a `RIGID_DYNAMICS` wing: the load its
-segments, its own drag and its external force deliver — no gravity, because the wing
+The *statics* of a structural node on a `RIGID_DYNAMICS` wing, read off the
+[`TwistNodePoint`](@ref) its `inputs` name `ride`: the load its segments, its own drag
+and its external force deliver — no gravity, because the wing
 body already carries the node's mass — the moment that load makes about the body COM
 and, when the node belongs to a station, the bridle couple it exerts on that
 surface's hinge and the mass it lends to the surface's inertia. `gated` is the wing's
 `group_points_moment = false`, which drops an in-surface node's moment on the body.
 """
-function TwistNodeWrench(s, params, idx; name, surface_idx = 0, gated = false)
+function TwistNodeWrench(s, params, inputs, idx; name, surface_idx = 0, gated = false)
     io = ride_wrench_variables()
     vars = @variables begin
-        arm(t)[1:3], [input = true]
-        frame(t)[1:9], [input = true]
         force_out(t)[1:3], [output = true]
         moment_out(t)[1:3], [output = true]
     end
-    twist = scalar_input(:twist_angle)
-    ride = ride_load(s, params, idx, io; with_gravity = false)
+    force_out, moment_out = vars
+    load = ride_load(s, params, idx, io, inputs.ride; with_gravity = false)
     eqs = [
-        collect(vars[3]) .~ ride.load
-        collect(vars[4]) .~ (gated ? zeros(Num, 3) :
-                             collect(vars[1]) × ride.load)
-        ride_wrench_eqs(io, ride)
+        collect(force_out) .~ load.load
+        collect(moment_out) .~ (gated ? zeros(Num, 3) :
+                                collect(inputs.ride.arm) × load.load)
+        ride_wrench_eqs(io, load)
     ]
-    extra = Any[twist]
+    extra = Any[]
     if surface_idx > 0
         point = params.points[idx]
         surface = params.spanwise_stations[surface_idx]
         node_force = scalar_output(:node_force)
         node_moment = scalar_output(:node_moment)
         node_mass = scalar_output(:node_mass)
-        couple = twist_bridle_couple(surface, point.pos_undeformed_b, twist,
-                                     reshape(collect(vars[2]), 3, 3))
+        couple = twist_bridle_couple(surface, point.pos_undeformed_b,
+                                     station_twist(inputs, surface_idx),
+                                     reshape(collect(inputs.pose.frame), 3, 3))
         eqs = [eqs
-               node_force ~ ride.load ⋅ couple.direction
+               node_force ~ load.load ⋅ couple.direction
                node_moment ~ couple.arm * node_force
-               node_mass ~ ride.mass]
+               node_mass ~ load.mass]
         append!(extra, Any[node_force, node_moment, node_mass])
     end
-    return System(eqs, t, [io.all; vars; extra], param_unknowns(params); name)
+    return System(eqs, t, [io.all; vars; extra; input_unknowns(inputs)],
+                  param_unknowns(params); name)
 end
 
 """

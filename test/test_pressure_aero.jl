@@ -299,6 +299,20 @@ end
         @test isapprox(mode.traction, traction_before; rtol=1e-2)
     end
 
+    @testset "a solver that does not warm-start ignores the run's circulation" begin
+        solver = mode.vsm_solver
+        gamma = SymbolicAWEModels.circulation(sam, wing_idx)
+        warm_start = solver.use_gamma_prev
+        solver.use_gamma_prev = false
+        SymbolicAWEModels.solve_circulation!(sam, wing_idx, solver, mode.vsm_aero)
+        cold = copy(gamma)
+        gamma .*= 3
+        SymbolicAWEModels.solve_circulation!(sam, wing_idx, solver, mode.vsm_aero)
+        solver.use_gamma_prev = warm_start
+        @test any(!iszero, cold)
+        @test gamma == cold
+    end
+
     # Below the cutoff the aero vanishes completely, the constant per-point
     # offsets included — those are what the symbolic scatter adds on top of the
     # live panel force, so leaving them stale keeps applying a load.

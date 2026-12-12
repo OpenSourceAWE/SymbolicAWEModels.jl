@@ -103,8 +103,7 @@ The `SystemDefinition` named `name` of KiteGeometry rows, completed from `set` a
 every wing's body is put in its design pose (KiteGeometry's `complete_wings!`), and the
 whole is placed by KiteGeometry's `place!`, with every segment's `rest_length` set to its
 placed length where `ignore_l0`. `materials` holds the `Material` rows the segments and
-tubes name, as a vector or as the `MaterialTable` KiteGeometry's `line_segment` and
-`expand_tether!` fill. A wing's body is one of `bodies`.
+tubes name; a `Material` a row carries itself joins them. A wing's body is one of `bodies`.
 
 `name` is also the `system_name` that keys the compiled-model cache, so systems of the
 same structural shape should share one.
@@ -116,7 +115,6 @@ function system_definition(name::AbstractString, set;
         tethers=KiteGeometry.Tether[], winches=KiteGeometry.Winch[],
         wings=KiteGeometry.Wing[], bodies=KiteGeometry.Body[], tubes=KiteGeometry.Tube[],
         ignore_l0::Bool=false)
-    materials = materials isa KiteGeometry.MaterialTable ? materials.rows : materials
     definition = SystemDefinition(;
         metadata=Metadata(; name, n_points=length(points)), materials, points, segments,
         spanwise_stations, pulleys, tethers, winches, wings,

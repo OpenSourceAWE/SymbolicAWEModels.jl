@@ -425,29 +425,16 @@ transform_base_point(transforms, body_idx) =
 
 # ==================== SYSSTATE INTEROP ==================== #
 
-"""Put the world-frame aero force of each point of the run `sam` back from `sys_state`;
-a log without those channels leaves them as they are."""
-function restore_point_aero_forces!(sam, sys_state)
-    length(sys_state.aero_force_x) == length(sys_state.X) || return nothing
-    columns = sam.sysstate
-    copyto!(columns.aero_force_x, sys_state.aero_force_x)
-    copyto!(columns.aero_force_y, sys_state.aero_force_y)
-    copyto!(columns.aero_force_z, sys_state.aero_force_z)
-    return nothing
-end
-
 """
     update_from_sysstate!(sam::SymbolicAWEModel, sys_state::SysState)
 
-Copy the state a `SysState` carries (point positions, wing and body poses, winch
-lengths, twist angles, segment spring forces, the wings' circulation) into the run `sam`,
-e.g. to plot one snapshot of a `SysLog` with the Makie extension or to resume from it,
-reading each body's pose, a wing's among them, at its body slot and frame, as
-[`update_sys_state!`](@ref) logs them. Fields `SysState` cannot supply
-(winch forces, a rigid VSM wing's linearisation and held twist moments) are left as they
-are, a log without spring forces leaves them `NaN` and one without circulation leaves the
-wings none. The ground wind stays that of the settings: the log's `v_wind_gnd` is not
-read.
+Copy the state a `SysState` carries into the run `sam`: every column a run quantity is
+held in, at the slots and frames [`update_sys_state!`](@ref) logs them, and the wings'
+circulation, e.g. to plot one snapshot of a `SysLog` with the Makie extension or to
+resume from it. A column the log lacks reads zero, its spring forces `NaN`. Fields
+`SysState` cannot supply (winch forces, a rigid VSM wing's linearisation and held twist
+moments) are left as they are. The ground wind stays that of the settings: the log's
+`v_wind_gnd` is not read.
 
 `sam` must have been created with the same model configuration as the simulation that
 produced the log; its point count must match the parametric type `P` of `SysState{P}`.
@@ -458,87 +445,17 @@ function update_from_sysstate!(sam::SymbolicAWEModel, sys_state::SysState{P}) wh
     P == slots.total || error("$(sys.metadata.name) logs $(slots.total) positions " *
         "($(length(slots.points)) points, $(length(slots.panel_corners)) aero log " *
         "points and $(length(sys.bodies)) bodies), but the SysState has $P")
-
-    # Logs written before the velocity columns existed restart from rest.
-    has_velocity = length(sys_state.VX) == length(sys_state.X)
-    logged(column, slot) = SVec3(getfield(sys_state, column[1])[slot],
-                                 getfield(sys_state, column[2])[slot],
-                                 getfield(sys_state, column[3])[slot])
-    for i in eachindex(sys.points)
-        set_run_value!(sam, :points, i, :pos_w, logged((:X, :Y, :Z), i))
-        set_run_value!(sam, :points, i, :vel_w,
-                       has_velocity ? logged((:VX, :VY, :VZ), i) : zero(SVec3))
-    end
-
-    for b in eachindex(sys.bodies)
-        slot, frame = body_position_slot(sam, b), body_frame(sam, b)
-        set_run_value!(sam, :bodies, b, :pos_w, logged((:X, :Y, :Z), slot))
-        has_velocity && set_run_value!(sam, :bodies, b, :vel_w,
-                                       logged((:VX, :VY, :VZ), slot))
-        set_run_value!(sam, :bodies, b, :Q_b_to_w, sys_state.orients[frame])
-        frame <= length(sys_state.turn_rate_x) && set_run_value!(sam, :bodies, b, :ω_b,
-            logged((:turn_rate_x, :turn_rate_y, :turn_rate_z), frame))
-    end
-    if length(sys.wings) == 1
-        set_run_value!(sam, :wings, 1, :elevation, Float64(sys_state.elevation))
-        set_run_value!(sam, :wings, 1, :azimuth, Float64(sys_state.azimuth))
-        set_run_value!(sam, :wings, 1, :heading, Float64(sys_state.heading))
-        set_run_value!(sam, :wings, 1, :aero_force_b, sys_state.aero_force_KA)
-        set_run_value!(sam, :wings, 1, :aero_moment_b, sys_state.aero_moment_KA)
-        set_run_value!(sam, :bodies, wing_body(sam, 1), :wind_vec, sys_state.v_wind_kite)
-        set_run_value!(sam, :wings, 1, :aoa, Float64(sys_state.AoA))
-        set_run_value!(sam, :wings, 1, :course, Float64(sys_state.course))
-    end
-
-    restore_point_aero_forces!(sam, sys_state)
-
-    gamma = sam.sysstate.gamma_distribution
-    length(sys_state.gamma_distribution) == length(gamma) ?
-        copyto!(gamma, sys_state.gamma_distribution) : fill!(gamma, 0.0)
-
-    # Logs written before twist_vel existed restart the surfaces at rest.
-    has_twist_vel = length(sys_state.twist_vel) == length(sys.spanwise_stations)
-    for s in eachindex(sys.spanwise_stations)
-        s <= length(sys_state.twist_angles) || continue
-        set_run_value!(sam, :spanwise_stations, s, :twist,
-                       Float64(sys_state.twist_angles[s]))
-        set_run_value!(sam, :spanwise_stations, s, :twist_ω,
-                       has_twist_vel ? Float64(sys_state.twist_vel[s]) : 0.0)
-    end
-    for i in eachindex(sys.pulleys)
-        i > length(sys_state.pulley_len) && break
-        set_run_value!(sam, :pulleys, i, :len, Float64(sys_state.pulley_len[i]))
-        set_run_value!(sam, :pulleys, i, :vel, Float64(sys_state.pulley_vel[i]))
-    end
-
-    for (w, mode) in enumerate(sam.aero)
-        restore_aero_twist!(mode, sam, w)
-    end
-
-    for i in eachindex(sys.tethers)
-        i > length(sys_state.l_tether) && break
-        set_run_value!(sam, :tethers, i, :len, Float64(sys_state.l_tether[i]))
-    end
-    for i in eachindex(sys.winches)
-        i > length(sys_state.v_reelout) && continue
-        set_run_value!(sam, :winches, i, :vel, Float64(sys_state.v_reelout[i]))
-        set_run_value!(sam, :winches, i, :set_value, Float64(sys_state.set_torque[i]))
-    end
-
+    run = sam.sysstate
+    copy_quantity_columns!(run, sys_state, 0.0)
+    copy_column!(run.spring_force, sys_state.spring_force, NaN)
+    copy_column!(run.gamma_distribution, sys_state.gamma_distribution, 0.0)
     corner_idx = length(sys.points)
     for (w, mode) in enumerate(sam.aero)
+        restore_aero_twist!(mode, sam, w)
         corner_idx = read_aero_log_points!(mode, sam, w, sys_state, corner_idx)
         restore_flap_delta!(mode, sam, w, sys_state)
         restore_live_shape!(mode, sam, w)
     end
-
-    # Only the force is logged; a segment's length follows from its points.
-    has_spring_force = length(sys_state.spring_force) == length(sys.segments)
-    for i in eachindex(sys.segments)
-        set_run_value!(sam, :segments, i, :force,
-                       has_spring_force ? Float64(sys_state.spring_force[i]) : NaN)
-    end
-
     return nothing
 end
 

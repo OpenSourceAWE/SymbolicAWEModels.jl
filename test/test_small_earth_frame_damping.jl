@@ -241,7 +241,6 @@ end
         @test all(damping_wing(kite, i) == point_wing(kite, i)
                   for i in eachindex(sys.points) if !(i in chain))
         set_data_path(data_path_before)
-        materials = KiteGeometry.MaterialTable()
         line(damping) = system_definition("free_line", set;
             points = [KiteGeometry.Point(; name = :a, pos_ENU = KVec3(0.0, 0.0, 0.0),
                                          fixed = true),
@@ -249,13 +248,12 @@ end
                                          model = PointModel(; body_frame_damping =
                                                                 damping)),
                       KiteGeometry.Point(; name = :b, pos_ENU = KVec3(0.0, 0.0, 10.0))],
-            segments = [KiteGeometry.line_segment(:s1, (:a, :m), set, materials;
+            segments = [KiteGeometry.line_segment(:s1, (:a, :m), set;
                                                   diameter = 0.002,
                                                   model = SegmentSpring()),
-                        KiteGeometry.line_segment(:s2, (:m, :b), set, materials;
+                        KiteGeometry.line_segment(:s2, (:m, :b), set;
                                                   diameter = 0.002,
-                                                  model = SegmentSpring())],
-            materials)
+                                                  model = SegmentSpring())])
         @test all(isnothing, SymbolicAWEModel(set, line(0.0)).topology.damping_wings)
         @test_throws ErrorException SymbolicAWEModel(set, line(1.0))
     end

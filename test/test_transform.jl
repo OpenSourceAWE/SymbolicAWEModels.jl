@@ -527,40 +527,39 @@ using LinearAlgebra
                 extra_mass=k_side),
         ]
 
-        materials_c = KiteGeometry.MaterialTable()
         segments_c = KiteGeometry.Segment[
-            KiteGeometry.line_segment(:kcu_nose, (:kcu, :nose), set_c, materials_c;
+            KiteGeometry.line_segment(:kcu_nose, (:kcu, :nose), set_c;
                 rest_length=bridle_l0(:kcu, :nose),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:right_nose, (:right, :nose), set_c, materials_c;
+            KiteGeometry.line_segment(:right_nose, (:right, :nose), set_c;
                 rest_length=bridle_l0(:right, :nose),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:right_left, (:right, :left), set_c, materials_c;
+            KiteGeometry.line_segment(:right_left, (:right, :left), set_c;
                 rest_length=bridle_l0(:right, :left),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:top_right, (:top, :right), set_c, materials_c;
+            KiteGeometry.line_segment(:top_right, (:top, :right), set_c;
                 rest_length=bridle_l0(:top, :right),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:left_kcu, (:left, :kcu), set_c, materials_c;
+            KiteGeometry.line_segment(:left_kcu, (:left, :kcu), set_c;
                 rest_length=bridle_l0(:left, :kcu),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:right_kcu, (:right, :kcu), set_c, materials_c;
+            KiteGeometry.line_segment(:right_kcu, (:right, :kcu), set_c;
                 rest_length=bridle_l0(:right, :kcu),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:top_left, (:top, :left), set_c, materials_c;
+            KiteGeometry.line_segment(:top_left, (:top, :left), set_c;
                 rest_length=bridle_l0(:top, :left),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:left_nose, (:left, :nose), set_c, materials_c;
+            KiteGeometry.line_segment(:left_nose, (:left, :nose), set_c;
                 rest_length=bridle_l0(:left, :nose),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
-            KiteGeometry.line_segment(:nose_top, (:nose, :top), set_c, materials_c;
+            KiteGeometry.line_segment(:nose_top, (:nose, :top), set_c;
                 rest_length=bridle_l0(:nose, :top),
                 diameter=0.001 * set_c.d_line, model=SegmentSpring()),
         ]
 
         tethers_c = [KiteGeometry.expand_tether!(points_c, segments_c,
             fill(nothing, length(points_c)), :main_tether, :ground, :kcu,
-            set_c.segments, set_c, materials_c;
+            set_c.segments, set_c;
             init=(; init_stretched_length=set_c.l_tethers[1]),
             model=KiteGeometry.NoModel(), segment_model=SegmentSpring())]
 
@@ -599,8 +598,7 @@ using LinearAlgebra
 
         sys_c = system_definition("chained_test", set_c;
             points=points_c, spanwise_stations=stations_c,
-            segments=segments_c, materials=materials_c,
-            tethers=tethers_c, winches=winches_c,
+            segments=segments_c, tethers=tethers_c, winches=winches_c,
             wings=[wing_c], bodies=[body_c])
 
         point_idx(name) = KiteGeometry.row_index(sys_c.points, name)

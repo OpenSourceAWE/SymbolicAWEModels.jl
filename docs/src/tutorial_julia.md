@@ -90,23 +90,23 @@ or drag, go in a [`PointModel`](@ref) in the point's `model` column.
 
 Next, connect the points with segments. Each segment is a
 spring-damper element with explicit stiffness and damping per unit
-length. `KiteGeometry.line_segment` builds a `Segment` row and adds
-the material of its stiffness and density to the `materials` table;
-the damping goes in its [`SegmentSpring`](@ref) model.
+length. `KiteGeometry.line_segment` builds a `Segment` row carrying
+the material of its stiffness and density, which the definition
+lists in its `materials` block; the damping goes in its
+[`SegmentSpring`](@ref) model.
 
 ```julia
 unit_stiffness = 614600.0  # [N]
 unit_damping = 473.0       # [Ns]
 diameter = 0.002           # [m]
 
-materials = KiteGeometry.MaterialTable()
 segments = Segment[]
 
 for i in 1:n_segments
     p_i = points[i].name
     p_j = points[i+1].name
     push!(segments,
-        KiteGeometry.line_segment(Symbol("seg_$i"), (p_i, p_j), set, materials;
+        KiteGeometry.line_segment(Symbol("seg_$i"), (p_i, p_j), set;
             diameter, unit_stiffness, model=SegmentSpring(; unit_damping)))
 end
 ```
@@ -121,7 +121,7 @@ the structure where it says. Then visualize it, as a model built on it
 without settings (building one compiles nothing):
 
 ```julia
-sys = system_definition("tether", set; points, segments, materials)
+sys = system_definition("tether", set; points, segments)
 transforms = [Transform(; name=:tf, elevation=deg2rad(-80), azimuth=0.0,
     heading=0.0, base_pos=[0.0, 0.0, 50.0], base_point=1,
     rot_point=[length(points) => 1.0], points=collect(eachindex(points)))]
@@ -187,7 +187,7 @@ winches = [Winch(; name=:winch, tethers=[:main], winch_point=:anchor,
 Build and simulate with a constant torque of -20 Nm:
 
 ```julia
-sys = system_definition("winch", set; points, segments, materials, tethers, winches)
+sys = system_definition("winch", set; points, segments, tethers, winches)
 place!(sys, transforms)
 
 ```
@@ -242,14 +242,13 @@ points = [
     Point(; name=:weight, pos_ENU=[0.1, 0.0, 0.0], extra_mass=0.1),
 ]
 
-materials = KiteGeometry.MaterialTable()
 spring = SegmentSpring(; unit_damping)
 segments = [
-    KiteGeometry.line_segment(:to_left,  (:pulley, :left), set, materials;
+    KiteGeometry.line_segment(:to_left,  (:pulley, :left), set;
         diameter, unit_stiffness, model=spring),
-    KiteGeometry.line_segment(:to_right, (:pulley, :right), set, materials;
+    KiteGeometry.line_segment(:to_right, (:pulley, :right), set;
         diameter, unit_stiffness, model=spring),
-    KiteGeometry.line_segment(:hanging,  (:pulley, :weight), set, materials;
+    KiteGeometry.line_segment(:hanging,  (:pulley, :weight), set;
         diameter, unit_stiffness, model=spring),
 ]
 ```
@@ -266,7 +265,7 @@ pulleys = [Pulley(; name=:pulley, segments=(:to_left, :to_right),
 Build the system:
 
 ```julia
-sys = system_definition("pulley", set; points, segments, materials, pulleys)
+sys = system_definition("pulley", set; points, segments, pulleys)
 
 ```
 
@@ -313,7 +312,7 @@ name:
 
 ```julia
 ## Segment references points by name
-KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+KiteGeometry.line_segment(:spring, (:anchor, :mass), set;
     diameter=0.002, unit_stiffness=1000.0,
     model=SegmentSpring(; unit_damping=50.0))
 
@@ -345,7 +344,7 @@ sys.winches[:winch]       # Access winch by name
 | KiteGeometry row | Constructor | Model | Purpose |
 |------|------------|-------|---------|
 | `Point` | `Point(; name, pos_ENU, fixed, body, tube, extra_mass, model)` | [`PointModel`](@ref) | Mass node |
-| `Segment` | `KiteGeometry.line_segment(name, (p_i, p_j), set, materials; ...)` | [`SegmentSpring`](@ref) | Spring-damper |
+| `Segment` | `KiteGeometry.line_segment(name, (p_i, p_j), set; ...)` | [`SegmentSpring`](@ref) | Spring-damper |
 | `Tether` | `Tether(; name, segments, start_point, end_point, ..., model)` | [`TetherModel`](@ref) | Winch-controlled segments |
 | `Winch` | `Winch(; name, tethers, winch_point, gear_ratio, drum_radius, model)` | [`WinchModel`](@ref) | Torque-controlled motor |
 | `Pulley` | `Pulley(; name, segments, model)` | [`PulleyModel`](@ref) | Equal-tension constraint |

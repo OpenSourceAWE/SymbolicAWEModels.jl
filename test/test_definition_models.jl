@@ -175,15 +175,25 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
     @testset "a run reads a segment's compression from its row, else 0.1 and 1.0" begin
         points = [Point(; name=:a, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                   Point(; name=:b, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
-        materials = KiteGeometry.MaterialTable()
-        segment(name; columns...) = KiteGeometry.line_segment(name, (:a, :b), set,
-            materials; diameter=0.002, model=SegmentSpring(; columns...))
-        sys = system_definition("compression", set; points, materials,
+        segment(name; columns...) = KiteGeometry.line_segment(name, (:a, :b), set;
+            diameter=0.002, model=SegmentSpring(; columns...))
+        sys = system_definition("compression", set; points,
             segments=[segment(:plain), segment(:soft; compression_frac=0.2)])
         sam = SymbolicAWEModel(set, sys)
         @test run_value(sam, :segments, :plain, :compression_frac) == 0.1
         @test run_value(sam, :segments, :plain, :compression_damping_frac) == 1.0
         @test run_value(sam, :segments, :soft, :compression_frac) == 0.2
+    end
+
+    @testset "a definition lists the materials its segments carry, each once" begin
+        points = [Point(; name=:a, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
+                  Point(; name=:b, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
+        line(name, unit_stiffness) = KiteGeometry.line_segment(name, (:a, :b), set;
+            diameter=0.002, unit_stiffness, model=SegmentSpring())
+        sys = system_definition("carried_materials", set; points,
+            segments=[line(:one, 1.0e4), line(:two, 1.0e4), line(:three, 2.0e4)])
+        @test [material.name for material in sys.materials] == [:one, :three]
+        @test [segment.material for segment in sys.segments] == [1, 1, 2]
     end
 
     @testset "a run refuses a segment that gives no diameter" begin

@@ -49,10 +49,11 @@ structure and aerodynamics.
 
 The structural segments map 1:1 to VSM unrefined sections:
 
-```
-Structural points:  [LE₁, TE₁]  [LE₂, TE₂]  [LE₃, TE₃]
-                        ↓            ↓            ↓
-Unrefined sections:   Sec₁         Sec₂         Sec₃
+```mermaid
+flowchart TB
+    p1["points LE₁, TE₁"] --> s1["section 1"]
+    p2["points LE₂, TE₂"] --> s2["section 2"]
+    p3["points LE₃, TE₃"] --> s3["section 3"]
 ```
 
 Each VSM section is defined by its LE and TE point positions, taken directly
@@ -105,11 +106,13 @@ deformable stations.
 VSM still uses unrefined sections, but they don't correspond to individual
 structural points:
 
-```
-Unrefined sections: [Sec₁,  Sec₂,  Sec₃,  Sec₄,  Sec₅]
-                        ╲       ╱       ╲       ╱
-Stations:      [─ Surf₁ ─]    [─ Surf₂ ─]
-                     twist DOF θ₁    twist DOF θ₂
+```mermaid
+flowchart TB
+    st1["station 1<br/>twist θ₁"] --> s1["section 1"]
+    st1 --> s2["section 2"]
+    st1 --> s3["section 3"]
+    st2["station 2<br/>twist θ₂"] --> s4["section 4"]
+    st2 --> s5["section 5"]
 ```
 
 Multiple unrefined sections can be combined into a single station for
