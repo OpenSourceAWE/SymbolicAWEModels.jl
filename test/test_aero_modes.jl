@@ -336,6 +336,8 @@ aero_poses = [
                 solver = sam.aero[wing].vsm_solver
                 rtol, max_iterations = solver.rtol, solver.max_iterations
                 gamma = copy(SymbolicAWEModels.circulation(sam, wing))
+                mode = sam.aero[wing]
+                frozen = copy.((mode.aero_y, mode.aero_x, mode.aero_jac))
                 solver.rtol, solver.max_iterations = 0.0, 2
 
                 @test_throws VortexStepMethod.SolveFailure next_step!(
@@ -351,6 +353,7 @@ aero_poses = [
                                                record.message), logs) == 2
                 @test solver.lr.gamma_new != gamma
                 @test SymbolicAWEModels.circulation(sam, wing) == gamma
+                @test (mode.aero_y, mode.aero_x, mode.aero_jac) == frozen
 
                 solver.rtol, solver.max_iterations = rtol, max_iterations
                 next_step!(sam; dt=0.05, vsm_interval=1)
@@ -497,5 +500,41 @@ aero_poses = [
     end
 
     rm(tmpdir; recursive=true)
+end
+
+@testset "A rigid wing's baseline" begin
+    sys, set, vsm_set, transforms = load_2plate_sys("rigid_baseline";
+        geometry="rigid_structural_geometry.yaml")
+    set.v_wind = 15.0
+    """The 2plate kite as a rigid body under `mode`, initialised."""
+    function rigid_kite(mode)
+        sam = SymbolicAWEModel(set, sys; transforms, vsm_set, aero=Dict(:main_wing => mode))
+        init!(sam; prn=false)
+        return sam
+    end
+    station_moments(sam) = [run_value(sam, :spanwise_stations, i, :aero_moment)
+                            for i in eachindex(sam.definition.spanwise_stations)]
+    direct = rigid_kite(AeroDirect())
+
+    @testset "AeroDirect twists its stations as AeroLinearized does" begin
+        linearized = station_moments(rigid_kite(AeroLinearized()))
+        @test norm(linearized) > 1.0
+        @test station_moments(direct) ≈ linearized rtol=1e-3
+    end
+
+    @testset "init! without a solve keeps what the last one left" begin
+        moments, aero_y = station_moments(direct), copy(direct.aero[1].aero_y)
+        init!(direct; prn=false, lin_vsm=false)
+        @test direct.aero[1].aero_y == aero_y
+        @test station_moments(direct) ≈ moments rtol=1e-9
+    end
+
+    @testset "remaking the VSM wing with another number of panels is refused" begin
+        vsm_wing = direct.vsm_set.wings[1]
+        n_panels = vsm_wing.n_panels
+        vsm_wing.n_panels = 2n_panels
+        @test_throws "VSM panels" init!(direct; prn=false, remake_vsm=true)
+        vsm_wing.n_panels = n_panels
+    end
 end
 nothing

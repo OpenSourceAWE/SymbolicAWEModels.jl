@@ -22,92 +22,9 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: Transform, SystemDefinition, create_plate_interpolations,
-    PARTICLE_DYNAMICS
+using SymbolicAWEModels: KernelBackend, MonolithBackend, create_plate_interpolations
 using KiteUtils
 using LinearAlgebra
-
-"""
-    build_plate_kite(data_root)
-
-The kps4 flat-plate kite built programmatically: three 1-point `STATIC` twist
-surfaces (`main`, `right_tip`, `left_tip`) carrying one shared CL/CD polar set.
-Returns `(set, sys, transforms)`.
-"""
-function build_plate_kite(data_root)
-    data_path = joinpath(data_root, "kps4")
-    cp(joinpath(dirname(@__DIR__), "data", "kps4"), data_path; force=true)
-    set_data_path(data_path)
-    set = Settings("system.yaml")
-    set.upwind_dir = rad2deg(-pi / 2)
-
-    particles = KiteUtils.get_particles(set.height_k, set.h_bridle,
-        set.width, set.m_k)
-    pos_kcu, pos_nose, pos_top = particles[2], particles[3], particles[4]
-    pos_right, pos_left = particles[5], particles[6]
-
-    kite_mass = set.mass
-    k_nose = set.rel_nose_mass * kite_mass
-    k_top = set.rel_top_mass * (1.0 - set.rel_nose_mass) * kite_mass
-    k_side = 0.5 * (1.0 - set.rel_top_mass) * (1.0 - set.rel_nose_mass) * kite_mass
-    set.mass = 0.0
-
-    pos_map = Dict(:kcu => pos_kcu, :nose => pos_nose, :top => pos_top,
-        :right => pos_right, :left => pos_left)
-    bridle_l0(a, b) = norm(pos_map[b] - pos_map[a]) * 0.9975
-
-    points = KiteGeometry.Point[
-        Point(; name=:ground, pos_ENU=zeros(3), fixed=true),
-        Point(; name=:kcu, pos_ENU=pos_kcu, extra_mass=set.kcu_mass),
-        Point(; name=:nose, pos_ENU=pos_nose, extra_mass=k_nose),
-        Point(; name=:top, pos_ENU=pos_top, extra_mass=k_top),
-        Point(; name=:right, pos_ENU=pos_right, extra_mass=k_side),
-        Point(; name=:left, pos_ENU=pos_left, extra_mass=k_side),
-    ]
-    pairs = [(:kcu, :nose), (:right, :nose), (:right, :left), (:top, :right),
-             (:left, :kcu), (:right, :kcu), (:top, :left), (:left, :nose),
-             (:nose, :top)]
-    segments = KiteGeometry.Segment[
-        KiteGeometry.line_segment(Symbol(a, :_, b), (a, b), set;
-                                  rest_length=bridle_l0(a, b), diameter=0.001 * set.d_line,
-                                  model=SegmentSpring())
-        for (a, b) in pairs]
-    tethers = [KiteGeometry.expand_tether!(points, segments, fill(nothing, length(points)),
-        :main_tether, :ground, :kcu, set.segments, set;
-        init=(; init_stretched_length=set.l_tethers[1]), model=KiteGeometry.NoModel(),
-        segment_model=SegmentSpring())]
-    winches = [Winch(; name=:winch, tethers=[:main_tether], winch_point=:ground)]
-
-    rel_side = set.rel_side_area / 100.0
-    stations = [
-        SpanwiseStation(; name=:main, wing=:plate_wing, points=[:top],
-            model=StationModel(; type="STATIC", moment_frac=0.0, chord=[1.0, 0.0, 0.0],
-                               y_airf=[0.0, 1.0, 0.0], area=set.area,
-                               twist=deg2rad(set.alpha_zero))),
-        SpanwiseStation(; name=:right_tip, wing=:plate_wing, points=[:right],
-            model=StationModel(; type="STATIC", moment_frac=0.0, chord=[1.0, 0.0, 0.0],
-                               y_airf=[0.0, 0.0, -1.0], area=set.area * rel_side,
-                               twist=deg2rad(set.alpha_ztip))),
-        SpanwiseStation(; name=:left_tip, wing=:plate_wing, points=[:left],
-            model=StationModel(; type="STATIC", moment_frac=0.0, chord=[1.0, 0.0, 0.0],
-                               y_airf=[0.0, 0.0, 1.0], area=set.area * rel_side,
-                               twist=deg2rad(set.alpha_ztip))),
-    ]
-    wing = KiteGeometry.Wing(; name=:plate_wing, pos_ENU=zeros(3), body=:plate_wing,
-        model=WingModel(; aero_mode="AeroPlate", dynamics_type="PARTICLE_DYNAMICS",
-            z_ref_points=[[:right, :left], :top], y_ref_points=[:left, :right],
-            origin_idx=:kcu, drag_corr=0.93 * (1.0 - rel_side)))
-    body = Body(; name=:plate_wing, pos_ENU=zeros(3), extra_mass=0.0,
-                extra_inertia_KA=Matrix(Diagonal(ones(3))),
-                model=BodyModel(; angular_damping=0.0))
-    sys = system_definition("plate_aero_test", set; points, spanwise_stations=stations,
-        segments, tethers, winches, wings=[wing], bodies=[body])
-    transforms = [Transform(; name=:main_tf, elevation=deg2rad(set.elevation),
-        azimuth=0.0, heading=0.0, base_pos=zeros(3), base_point=1, body=1,
-        points=collect(2:length(sys.points)), bodies=[1])]
-    place!(sys, transforms)
-    return set, sys, transforms
-end
 
 """
     tip_twist!(sam, base, delta)
@@ -182,6 +99,28 @@ wing_moment(sam) = run_value(sam, :wings, 1, :aero_moment_b)
         println("  [AeroPlate] yaw: Mz(+d)=$(round(moment_pos[3]; sigdigits=3)), ",
             "Mz(-d)=$(round(moment_neg[3]; sigdigits=3)), ",
             "Mz(flat)=$(round(moment_flat[3]; sigdigits=3))")
+    end
+
+    @testset "polars of the caller's own keep the row's drag_corr and no shared plate" begin
+        polars = create_plate_interpolations(set.alpha_cl, set.cl_list, set.cd_list;
+                                             alpha_cd=set.alpha_cd)
+        aero = Dict(:plate_wing => AeroPlate(polars...))
+        first_plate, second_plate = (SymbolicAWEModel(set, sys; transforms, aero).aero[1]
+                                     for _ in 1:2)
+        @test first_plate.drag_corr == sys.wings[1].model.drag_corr
+        @test first_plate !== second_plate
+    end
+
+    @testset "a drag_corr set between steps reaches the next, $(nameof(typeof(backend)))" for
+            backend in (MonolithBackend(), KernelBackend())
+        live = SymbolicAWEModel(set, sys; transforms, backend)
+        test_init!(live; prn=false)
+        next_step!(live; dt=1e-5)
+        drag() = wind_frame_force(wing_force(live), run_value(live, :wings, 1, :va_b)).drag
+        before = drag()
+        live.aero[1].drag_corr *= 2
+        next_step!(live; dt=1e-5)
+        @test drag() > 1.2 * before
     end
 end
 nothing

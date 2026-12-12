@@ -165,9 +165,7 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
 
     column = aero_section_columns(sam, wing_idx)
     n_panels = Int(mode.vsm_wing.n_panels)
-    left = mode.section_left_strut
-    lweight = mode.section_left_weight
-    length(left) == n_panels + 1 || error(
+    length(mode.section_left_strut) == n_panels + 1 || error(
         "ContinuousAero: mesh maps not built for wing " *
         "$(sam.definition.wings[wing_idx].name).")
     spanwise = collect(SimFloat, mode.vsm_wing.spanwise_direction)
@@ -178,7 +176,7 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
 
     wagner_eqs, wagner_vars, deficiency, wagner_defaults =
         wagner_wing_eqs(sam, wing_idx, sec_va, params)
-    eqs, panel_vars, panel_force, panel_couple, curvature_couple, slots =
+    eqs, panel_vars, panel_force, _, _, slots =
         build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
             cl, cd, cm, spanwise, scale; sec_dva, deficiency)
     append!(eqs, wagner_eqs)
@@ -187,20 +185,10 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
     append!(vars, wagner_vars)
 
     point_force = [zeros(Num, 3) for _ in 1:num_points]
-    for i in 1:n_panels
-        force = collect(panel_force[:, i])
-        couple = scatter_couple(mode, slots, i, nothing)
-        force_le = 0.75 * force + couple
-        force_te = 0.25 * force - couple
-        for section in (i, i + 1), (strut, share) in
-                ((left[section], lweight[section]),
-                 (left[section] + 1, 1.0 - lweight[section]))
-            share == 0.0 && continue
-            kle = column[(strut, :LE)]
-            kte = column[(strut, :TE)]
-            point_force[kle] = point_force[kle] + (0.5 * share) * force_le
-            point_force[kte] = point_force[kte] + (0.5 * share) * force_te
-        end
+    couples = [scatter_couple(mode, slots, i, nothing) for i in 1:n_panels]
+    for (panel, k, force_weight, couple_weight) in aero_scatter_entries(mode, sam, wing_idx)
+        point_force[k] = point_force[k] .+ force_weight .* collect(panel_force[:, panel]) .+
+                         couple_weight .* couples[panel]
     end
 
     for k in 1:num_points

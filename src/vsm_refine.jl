@@ -154,9 +154,13 @@ function build_point_to_vsm_point_mapping(
     return point_to_vsm_point
 end
 
-# Distribute a panel force/moment to four corner nodes while preserving force and moment
-function compute_aerostruc_loads(panel, F_panel::SVector{3}, M_panel::SVector{3};
-    reference_point::SVector{3}=SVector(0.0, 0.0, 0.0))
+"""
+    compute_aerostruc_loads(panel, F_panel, M_panel)
+
+The forces `(le_left, le_right, te_right, te_left)` on the corners of `panel` that carry
+its force `F_panel` [N] and its moment `M_panel` about the body origin [N m].
+"""
+function compute_aerostruc_loads(panel, F_panel::SVector{3}, M_panel::SVector{3})
 
     # Approximate quad corners from aero center, chord, width, and local axes
     c_vec = panel.x_airf
@@ -174,7 +178,6 @@ function compute_aerostruc_loads(panel, F_panel::SVector{3}, M_panel::SVector{3}
     te_left = r_te_mid - half_span
 
     nodes = (le_left, le_right, te_right, te_left)
-    r_ref = reference_point
 
     # Midpoints of LE/TE edges
     r_le_mid = 0.5 * (nodes[1] + nodes[2])
@@ -190,21 +193,21 @@ function compute_aerostruc_loads(panel, F_panel::SVector{3}, M_panel::SVector{3}
         F_le = 0.5 * F_panel
         F_te = 0.5 * F_panel
     else
-        # Minimum-norm split that preserves moment about r_ref
+        # Minimum-norm split that preserves the moment about the origin
         w_le = clamp(-dot(r_te_rel, chord_dir) / chord_norm_sq, 0.0, 1.0)
         r_weighted = w_le * r_le_rel + (1 - w_le) * r_te_rel
-        M_cp = M_panel - cross(r_ac - r_ref, F_panel)
+        M_cp = M_panel - cross(r_ac, F_panel)
         M_target = M_cp - cross(r_weighted, F_panel)
         ΔF = cross(M_target, chord_dir) / chord_norm_sq
         F_le = w_le * F_panel + ΔF
         F_te = (1 - w_le) * F_panel - ΔF
     end
 
-    # Spanwise split preserving moment about r_ref
+    # Spanwise split preserving the moment about the origin
     span_split = function (F::SVector{3}, r_mid::SVector{3}, r_left::SVector{3}, r_right::SVector{3})
-        left_moment = cross(r_left - r_ref, F)
-        right_moment = cross(r_right - r_ref, F)
-        m_target = cross(r_mid - r_ref, F)
+        left_moment = cross(r_left, F)
+        right_moment = cross(r_right, F)
+        m_target = cross(r_mid, F)
         moment_diff = left_moment - right_moment
         denom = dot(moment_diff, moment_diff)
         split_weight = denom < 1e-14 ? 0.5 :
@@ -216,7 +219,7 @@ function compute_aerostruc_loads(panel, F_panel::SVector{3}, M_panel::SVector{3}
     # nodes[3] = TE right, nodes[4] = TE left → pass left/right accordingly
     F_te_left, F_te_right = span_split(F_te, r_te_mid, nodes[4], nodes[3])
 
-    return (F_le_left, F_le_right, F_te_right, F_te_left, nodes)
+    return (F_le_left, F_le_right, F_te_right, F_te_left)
 end
 
 """
@@ -240,7 +243,7 @@ end
 Distribute the VSM forces of `PARTICLE_DYNAMICS` wing `wing_idx` of `sam` to its
 structural points' `aero_force`, from the refined panel forces of its solved aero
 `mode`. Each refined panel's body-frame force/moment is split into corner-node forces
-([`compute_aerostruc_loads`](@ref), moment-preserving about the chosen reference) and
+([`compute_aerostruc_loads`](@ref), moment-preserving about the body origin) and
 accumulated on the structural LE/TE points of its parent section, which
 `refined_panel_mapping` names (1:1); the wing's other nodes get none.
 """
@@ -262,7 +265,7 @@ function distribute_panel_forces_to_points!(mode, sam, wing_idx)
         (haskey(to_struct, le_key) && haskey(to_struct, te_key)) || continue
         panel_force = scale .* SVector{3}(sol.f_body_3D[:, panel_idx])
         panel_moment = scale .* SVector{3}(sol.m_body_3D[:, panel_idx])
-        F_le_left, F_le_right, F_te_right, F_te_left, _ =
+        F_le_left, F_le_right, F_te_right, F_te_left =
             compute_aerostruc_loads(panel, panel_force, panel_moment)
         le_idx, te_idx = to_struct[le_key], to_struct[te_key]
         forces[le_idx] = get(forces, le_idx, zero(SVec3)) +
