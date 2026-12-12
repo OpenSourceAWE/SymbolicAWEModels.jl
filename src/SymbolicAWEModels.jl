@@ -104,7 +104,7 @@ export WindMode, ProfileWind, PerPointWind, per_point_wind
 export sim!, sim_reposition!
 
 # --- Low-Level Simulation Functions ---
-export find_steady_state!, find_equilibrium!
+export find_steady_state!, find_equilibrium!, steer!
 export linearize!
 export set_world_frame_damping
 export set_body_frame_damping

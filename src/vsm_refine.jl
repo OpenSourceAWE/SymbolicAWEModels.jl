@@ -277,15 +277,16 @@ function distribute_panel_forces_to_points!(mode, sam, wing_idx)
 end
 
 """
-    update_vsm_wing_from_structure!(mode, sam, wing_idx)
+    update_vsm_wing_from_structure!(mode, sam, wing_idx; undeformed=false)
 
 Update the VSM section points (LE/TE) of the aero `mode` of `PARTICLE_DYNAMICS` wing
 `wing_idx` of `sam` from the positions of its structural points, closing the two-way
 coupling structural deformation → VSM sections → aero forces. Each structural wing node
 maps 1:1 onto a VSM section point through the engine's `point_to_vsm_point`, and writes
-it its position in the wing's body frame, `R_b_to_w' * (pos_w - origin)`.
+it its position in the wing's body frame, `R_b_to_w' * (pos_w - origin)`; `undeformed`,
+its position in the wing as defined instead ([`point_undeformed_b`](@ref)).
 """
-function update_vsm_wing_from_structure!(mode, sam, wing_idx)
+function update_vsm_wing_from_structure!(mode, sam, wing_idx; undeformed=false)
     body_idx = wing_body(sam, wing_idx)
     @assert(body_dynamics_type(sam, body_idx) == PARTICLE_DYNAMICS,
             "Can only update wing geometry for PARTICLE_DYNAMICS wings")
@@ -294,7 +295,8 @@ function update_vsm_wing_from_structure!(mode, sam, wing_idx)
     isnothing(point_to_vsm_point) && error(
         "PARTICLE_DYNAMICS wing $wing_idx missing point_to_vsm_point mapping")
     for (point_idx, (section_idx, le_or_te)) in point_to_vsm_point
-        pos_b = point_position_b(sam, body_idx, point_idx)
+        pos_b = undeformed ? point_undeformed_b(sam, point_idx) :
+            point_position_b(sam, body_idx, point_idx)
         section = mode.vsm_wing.unrefined_sections[section_idx]
         le_or_te == :LE ? (section.LE_point .= pos_b) : (section.TE_point .= pos_b)
     end

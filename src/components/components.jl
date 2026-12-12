@@ -215,10 +215,10 @@ end
     point_particle_params(params, idx)
 
 The shared DYNAMIC-particle parameters read from `params.points[idx]` — mass, drag,
-area and world-frame damping as the point's run values — plus the registered
-gravity `g_earth` and the point's [`point_wind_source`](@ref). Returns a named tuple
-consumed by [`dynamic_point_dynamics`](@ref); each read registers the parameter on
-`params`, so gravity stays settable after construction.
+area, world-frame damping and external world force as the point's run values — plus
+the registered gravity `g_earth` and the point's [`point_wind_source`](@ref). Returns a
+named tuple consumed by [`dynamic_point_dynamics`](@ref); each read registers the
+parameter on `params`, so gravity stays settable after construction.
 """
 function point_particle_params(params, idx)
     point = params.points[idx]
@@ -226,7 +226,7 @@ function point_particle_params(params, idx)
             drag_coeff = point.drag_coeff,
             area = point.area, world_damping = point.world_frame_damping,
             fix_sphere = point.fix_sphere, fix_static = point.fix_static,
-            g_earth = params.set.g_earth,
+            ext_force_w = point.ext_force_w, g_earth = params.set.g_earth,
             wind_source = point_wind_source(params, idx))
 end
 
@@ -253,14 +253,14 @@ end
 
 Shared body of the DYNAMIC point/pulley vertices: `D(pos)=vel`,
 `D(vel)=point_acceleration(...)` from the shared kernel less `frame_damping`, and the
-point's observed `net_force`, reading its drag/damping/wind parameters `pars` (a
-[`point_particle_params`](@ref) named tuple).
+point's observed `net_force`, reading its drag/damping/wind parameters and external
+force `pars` (a [`point_particle_params`](@ref) named tuple).
 """
 function dynamic_point_dynamics(s, pos, vel, force, mass, pars, net_force;
                                 frame_damping=zeros(3))
-    motion = point_acceleration(s, collect(pos), collect(vel), collect(force),
-        mass, pars.drag_coeff, pars.area, collect(pars.world_damping),
-        pars.wind_source, pars.g_earth; pars.apparent_mass)
+    motion = point_acceleration(s, collect(pos), collect(vel),
+        collect(force) .+ collect(pars.ext_force_w), mass, pars.drag_coeff, pars.area,
+        collect(pars.world_damping), pars.wind_source, pars.g_earth; pars.apparent_mass)
     velocity, acceleration = confined_derivatives(pos, vel,
                                                   motion.accel .- frame_damping, pars)
     return [D.(collect(pos)) .~ velocity; D.(collect(vel)) .~ acceleration;

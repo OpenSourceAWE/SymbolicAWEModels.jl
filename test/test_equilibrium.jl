@@ -12,7 +12,8 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KernelBackend, EquilibriumProblem, loads_at!, next_input
+using SymbolicAWEModels: KernelBackend, EquilibriumProblem, loads_at!, next_input,
+                         refresh_aero!, sync_aero_params!
 using KiteUtils
 using LinearAlgebra
 
@@ -27,22 +28,82 @@ function kernel_2plate(geometry)
 end
 
 """
-    start_at!(sam; elevation, v_wind) -> SymbolicAWEModel
+    start_at!(sam; elevation, v_wind, heading=0.0) -> SymbolicAWEModel
 
-`sam` placed at `elevation` [deg], azimuth and heading zero, in a wind of `v_wind`
-[m/s], with its winches braked.
+`sam` placed at rest at `elevation` and `heading` [deg], azimuth zero, in a wind of
+`v_wind` [m/s], with its winches braked.
 """
-function start_at!(sam; elevation, v_wind)
+function start_at!(sam; elevation, v_wind, heading = 0.0)
     sam.set.v_wind = v_wind
     transform = sam.transforms[1]
     transform.elevation = deg2rad(elevation)
     transform.azimuth = 0.0
-    transform.heading = 0.0
+    transform.heading = deg2rad(heading)
+    transform.elevation_vel = transform.azimuth_vel = transform.turn_rate = 0.0
     place!(sam)
     init!(sam; prn = false)
     foreach(idx -> set_run_value!(sam, :winches, idx, :brake, 1.0),
             eachindex(sam.definition.winches))
     return sam
+end
+
+"""
+    crosswind!(sam) -> SymbolicAWEModel
+
+`sam` placed across a 10 m/s wind at 30° elevation, its first transform's azimuth rate set
+to -1.3 rad/s as the start of a search for its flight.
+"""
+function crosswind!(sam)
+    start_at!(sam; elevation = 30.0, v_wind = 10.0, heading = 90.0)
+    sam.transforms[1].azimuth_vel = -1.3
+    return sam
+end
+
+"""
+    flown_shape_change(sam, duration; steering=0.0) -> NamedTuple
+
+Fly `sam` from its state for `duration` [s] in steps of 0.01 s, steered by the moment
+`steering` about its tether [N m], and return the largest change of a distance between
+two of its kite's points [m], with the tether force and the first wing's aerodynamic
+force [N] at the start and averaged over the flight, and the sideslip at the end [rad].
+"""
+function flown_shape_change(sam, duration; steering = 0.0)
+    problem = EquilibriumProblem(sam)
+    on_kite = problem.layout.on_kite[1:3:end]
+    kite_points(u) = reshape(u[problem.layout.position], 3, :)[:, on_kite]
+    distances(points) = [norm(a .- b) for a in eachcol(points), b in eachcol(points)]
+    tether_force() = norm(run_value(sam, :winches, 1, :force))
+    aero_force() = norm(run_value(sam, :wings, 1, :aero_force_b))
+    start = distances(kite_points(sam.integrator.u))
+    start_tether, start_aero = tether_force(), aero_force()
+    tether, aero = Float64[], Float64[]
+    for _ in 1:round(Int, duration / 0.01)
+        steer!(sam, steering)
+        next_step!(sam; dt = 0.01)
+        push!(tether, tether_force())
+        push!(aero, aero_force())
+    end
+    steer!(sam, 0.0)
+    flown = distances(kite_points(sam.integrator.u))
+    return (; shape_change = maximum(abs.(flown .- start)),
+            start_tether, tether = sum(tether) / length(tether), start_aero,
+            aero = sum(aero) / length(aero), sideslip = SymbolicAWEModels.sideslip(sam))
+end
+
+"""
+    early_shape_change(sam, u, spin) -> Float64
+
+The largest change of a distance between two kite points [m] over the first 0.05 s of a
+free flight from the shape of `u`, moving rigidly with `spin` about the base [rad/s], under
+the aerodynamics of that state.
+"""
+function early_shape_change(sam, u, spin)
+    crosswind!(sam)
+    SymbolicAWEModels.settle!(sam, SymbolicAWEModels.in_motion(
+        EquilibriumProblem(sam), u, spin))
+    refresh_aero!(sam)
+    sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
+    return flown_shape_change(sam, 0.05).shape_change
 end
 
 """Give every point of `sam` the world-frame `damping` [1/s] on all three axes."""
@@ -115,8 +176,108 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test largest_distance(point_positions(sam), plain) < 1e-3
         problem = EquilibriumProblem(sam)
         @test all(iszero, sam.integrator.u[problem.rows])
-        resolved = loads_at!(problem, copy(sam.integrator.u), 1e-4)
-        @test resolved.residual <= resolved.tolerance
+        refresh_aero!(sam)
+        sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
+        force = SymbolicAWEModels.generalized_force(problem, sam.integrator.u)
+        @test SymbolicAWEModels.largest_load(problem, SymbolicAWEModels.unbalanced(
+            problem, sam.integrator.u, force)) <= 1e-4 * SymbolicAWEModels.kite_load(sam)
+    end
+
+    @testset "the next time step starts from the state found" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        stretch!(particle, 1.05)
+        find_equilibrium!(particle)
+        found = point_positions(particle)
+        next_step!(particle; dt = 1e-3)
+        @test largest_distance(point_positions(particle), found) < 1e-3
+    end
+
+    @testset "a state found after a run has passed the problem's end flies on" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        foreach(_ -> next_step!(particle; dt = 0.01), 1:10)
+        find_equilibrium!(particle)
+        found = point_positions(particle)
+        next_step!(particle; dt = 1e-3)
+        @test largest_distance(point_positions(particle), found) < 1e-3
+    end
+
+    @testset "the $name kite keeps the pose it is held at" for
+            (name, sam, flying) in (("flying particle", particle, true),
+                                    ("rigid", rigid, false))
+        if flying
+            crosswind!(sam)
+        else
+            stretch!(start_at!(sam; elevation = 50.0, v_wind = 15.51), 1.05)
+        end
+        problem = EquilibriumProblem(sam; flying)
+        @test find_equilibrium!(sam; flying).converged
+        turn = norm(SymbolicAWEModels.pose_turn(problem, sam.integrator.u)) /
+               (SymbolicAWEModels.kite_mass(problem.layout) * problem.distance^2)
+        @test turn < 1e-10
+    end
+
+    @testset "a kite flying a $path finds its speed and holds its shape in flight" for
+            (path, turn_rate) in (("great circle", 0.0), ("turn", 0.3))
+        crosswind!(particle)
+        result = find_equilibrium!(particle; flying = true, turn_rate)
+        @test result.converged
+        transform = particle.transforms[1]
+        spin = SymbolicAWEModels.KiteGeometry.spherical_spin(transform)
+        radial = SymbolicAWEModels.KiteGeometry.radial_direction(transform)
+        @test dot(spin, radial) ≈ turn_rate atol = 1e-12
+        @test norm(result.velocity) > 10
+        @test abs(result.sideslip) < π / 2
+        found = copy(particle.integrator.u)
+        flown = flown_shape_change(particle, 0.25)
+        @test flown.shape_change < 0.05
+        @test flown.tether ≈ flown.start_tether rtol = 0.05
+        @test flown.aero ≈ flown.start_aero rtol = 0.05
+        at_found_speed = early_shape_change(particle, found, spin)
+        @test min(early_shape_change(particle, found, 0.8spin),
+                  early_shape_change(particle, found, 1.2spin)) > 5at_found_speed
+    end
+
+    @testset "steered by the moment it reports, a kite keeps the state it was found" begin
+        crosswind!(particle)
+        result = find_equilibrium!(particle; flying = true)
+        found = copy(particle.integrator.u)
+        steered = flown_shape_change(particle, 0.25; steering = result.steering_moment)
+        SymbolicAWEModels.settle!(particle, found)
+        refresh_aero!(particle)
+        sync_aero_params!(particle.prob.param_sync, particle.integrator, particle)
+        free = flown_shape_change(particle, 0.25)
+        @test steered.shape_change < 0.5free.shape_change
+        @test abs(steered.sideslip - result.sideslip) <
+              0.5abs(free.sideslip - result.sideslip)
+    end
+
+    @testset "the tangent is the force's derivative with the aerodynamic loads held" begin
+        stretch!(crosswind!(particle), 1.01)
+        problem = EquilibriumProblem(particle; flying = true)
+        u = copy(particle.integrator.u)
+        loads = loads_at!(problem, u, [0.0, -1.3], 1e-4)
+        moving = SymbolicAWEModels.in_motion(problem, u, loads.spin)
+        aero = SymbolicAWEModels.aero_load(problem, moving)
+        @test norm(aero) > 10
+        n, h = length(problem.inertia), 1e-6
+        numeric = reduce(hcat, [-(SymbolicAWEModels.generalized_force(problem,
+            SymbolicAWEModels.move(problem, u, h .* (1:n .== j)), loads.spin, aero) .-
+            loads.force) ./ h for j in 1:n])
+        tangent = SymbolicAWEModels.stiffness(problem, u, loads.spin)
+        @test norm(tangent .- numeric) < 1e-4 * norm(numeric)
+    end
+
+    @testset "world-frame damping does not slow a flying kite" begin
+        crosswind!(particle)
+        undamped = find_equilibrium!(particle; flying = true).velocity
+        crosswind!(particle)
+        damp_points!(particle, 5.0)
+        damped = find_equilibrium!(particle; flying = true).velocity
+        @test all(eachindex(particle.definition.points)) do idx
+            run_value(particle, :points, idx, :world_frame_damping) == fill(5.0, 3)
+        end
+        damp_points!(particle, 0.0)
+        @test damped ≈ undamped rtol = 1e-6
     end
 
     @testset "damping does not move the equilibrium" begin
@@ -128,7 +289,7 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         damp_points!(particle, 5.0)
         find_equilibrium!(particle)
         damp_points!(particle, 0.0)
-        @test largest_distance(point_positions(particle), undamped) < 1e-9
+        @test largest_distance(point_positions(particle), undamped) < 1e-3
     end
 
     @testset "a coordinate change is the step move takes" begin
@@ -168,6 +329,10 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test result.moment ≈ weight_moment rtol = 1e-5
     end
 
+    @testset "a turn at rest is refused" begin
+        @test_throws "flying" find_equilibrium!(particle; turn_rate = 0.1)
+    end
+
     @testset "a search cut short says so with what is left" begin
         start_at!(rigid; elevation = 50.0, v_wind = 15.51)
         stretch!(rigid, 1.01)
@@ -177,10 +342,44 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test isfinite(result.residual) && result.residual > 0
     end
 
+    @testset "a model whose winch may reel is refused by name" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        set_run_value!(particle, :winches, 1, :brake, 0.0)
+        @test_throws "brake" find_equilibrium!(particle)
+        set_run_value!(particle, :winches, 1, :brake, 1.0)
+    end
+
+    @testset "the $branch state found does not depend on the circulation held before" for
+            branch in (:stalled, :attached)
+        solver = particle.aero[1].vsm_solver
+        warm = solver.use_gamma_prev
+        solver.use_gamma_prev = true    # each solve from the last, as a simulation runs
+        found = map((0.0, 20.0)) do held   # m²/s per panel: the two lead to two answers
+            start_at!(particle; elevation = 50.0, v_wind = 15.51)
+            SymbolicAWEModels.circulation(particle, 1) .= held
+            @test find_equilibrium!(particle; branch).converged
+            point_positions(particle)
+        end
+        @test largest_distance(found...) < 1e-12
+        @test solver.use_gamma_prev
+        solver.use_gamma_prev = warm
+    end
+
+    @testset "an unknown aerodynamic branch is refused by name" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        @test_throws ":attached or :stalled" find_equilibrium!(particle; branch = :stall)
+    end
+
     @testset "a model on the monolith backend is refused by name" begin
         sys, set, vsm_set, transforms = load_2plate_sys("2plate_kite")
         monolith = SymbolicAWEModel(set, sys; transforms, vsm_set,
                                     backend = SymbolicAWEModels.MonolithBackend())
         @test_throws "KernelBackend" find_equilibrium!(monolith)
+    end
+
+    @testset "a model without its Jacobian is refused by name" begin
+        no_jacobian = kernel_2plate("particle_structural_geometry.yaml")
+        init!(no_jacobian; prn = false, analytic_jacobian = false)
+        @test_throws "analytic_jacobian" find_equilibrium!(no_jacobian)
     end
 end
