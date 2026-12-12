@@ -207,8 +207,18 @@ struct KernelParameter
     elements::Vector{Int}
 end
 
+"""
+    KernelCallable(targets)
+
+A callable parameter of the [`KernelBackend`](@ref)'s integrator: every
+[`CallableSlot`](@ref) standing for it.
+"""
+struct KernelCallable
+    targets::Vector{Any}
+end
+
 """Access to a parameter of a run's integrator, `nothing` for one it does not hold."""
-const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter}
+const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter, KernelCallable}
 
 """
     mutable struct SymbolicAWEModel <: AbstractKiteModel

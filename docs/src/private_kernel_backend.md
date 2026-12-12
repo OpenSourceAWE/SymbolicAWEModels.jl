@@ -48,6 +48,7 @@ SymbolicAWEModels.KernelCodegen._resolved_reads
 
 ```@docs
 SymbolicAWEModels.KernelParameter
+SymbolicAWEModels.KernelCallable
 SymbolicAWEModels.SlotMap
 SymbolicAWEModels.group_name
 SymbolicAWEModels.slots
@@ -79,12 +80,14 @@ SymbolicAWEModels.expand_reach!
 SymbolicAWEModels.collect_reach!
 SymbolicAWEModels.global_mass_matrix
 SymbolicAWEModels.CallableSlot
+SymbolicAWEModels.read_callable
 SymbolicAWEModels.write_callable!
 SymbolicAWEModels.CallableGroup
 SymbolicAWEModels.group_callables
 SymbolicAWEModels.sync_callables!
 SymbolicAWEModels.KernelParamSync
 SymbolicAWEModels.reader_class
+SymbolicAWEModels.is_run_row
 SymbolicAWEModels.path_element
 SymbolicAWEModels.KernelInitialSync
 SymbolicAWEModels.KernelBuffers

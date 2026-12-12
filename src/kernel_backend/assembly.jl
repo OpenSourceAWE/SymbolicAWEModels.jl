@@ -1269,6 +1269,9 @@ function reader_class(reader)
     return isnothing(inner) ? :run : sync_class(inner.path)
 end
 
+"""Whether `reader` fills a parameter only a run writes, read from a row of its own."""
+is_run_row(reader) = !isnothing(path_reader(reader)) && reader_class(reader) === :run
+
 """
     bind_params(system, sam, bindings, segment_roles, segment_instances)
 
@@ -1304,8 +1307,11 @@ function bind_params(system, sam, bindings, segment_roles, segment_instances)
     bind_segment_winds!(slots, readers, system, sam, segment_instances)
     classes = map(reader_class, readers)
     of(class) = group_readers(slots[classes .=== class], readers[classes .=== class])
+    held = map(is_run_row, callable_readers)
+    callables_of(chosen) = group_callables(callable_targets[chosen],
+                                           callable_readers[chosen])
     sync = KernelParamSync(of(:live), of(:aero), of(:run),
-                           group_callables(callable_targets, callable_readers))
+                           callables_of(.!held), callables_of(held))
     return numeric, callables, sync
 end
 

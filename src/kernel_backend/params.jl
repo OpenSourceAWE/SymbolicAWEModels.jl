@@ -27,6 +27,9 @@ struct CallableSlot{S}
     slot::Int
 end
 
+"""The callable in the slot `target` addresses."""
+read_callable(target::CallableSlot) = target.store[target.position][target.slot]
+
 """Put `value` in the slot `target` addresses."""
 function write_callable!(target::CallableSlot, value)
     target.store[target.position] =
@@ -78,20 +81,21 @@ function group_callables(targets, readers)
 end
 
 """
-    KernelParamSync(live_groups, aero_groups, run_groups, callable_groups)
+    KernelParamSync(live_groups, aero_groups, run_groups, aero_callables, run_callables)
 
 Copies the parameters of a run into the model: the [`ReaderGroup`](@ref)s of each sync
 class (see [`sync_class`](@ref)) into the problem's numeric buffer, the
-[`CallableGroup`](@ref)s, which an aerodynamic refresh changes, into the
-[`callable_store`](@ref) the right-hand side holds. The [`KernelBackend`](@ref)'s
-counterpart of [`ParamSync`](@ref), grouped by type to stay allocation-free on the hot
-path.
+[`CallableGroup`](@ref)s into the [`callable_store`](@ref) the right-hand side holds:
+`run_callables`, which only a run writes, where a run starts, the rest with every
+aerodynamic refresh. The [`KernelBackend`](@ref)'s counterpart of [`ParamSync`](@ref),
+grouped by type to stay allocation-free on the hot path.
 """
 struct KernelParamSync
     live_groups::Vector{ReaderGroup}
     aero_groups::Vector{ReaderGroup}
     run_groups::Vector{ReaderGroup}
-    callable_groups::Vector{CallableGroup}
+    aero_callables::Vector{CallableGroup}
+    run_callables::Vector{CallableGroup}
 end
 
 function sync_params!(sync::KernelParamSync, target, sam)
@@ -106,7 +110,7 @@ function sync_aero_params!(sync::KernelParamSync, target, sam)
     for group in sync.aero_groups
         sync_readers!(group, target.p, sam)
     end
-    for group in sync.callable_groups
+    for group in sync.aero_callables
         sync_callables!(group, sam)
     end
     return sync_params!(sync, target, sam)
@@ -115,6 +119,9 @@ end
 function sync_run_params!(sync::KernelParamSync, target, sam)
     for group in sync.run_groups
         sync_readers!(group, target.p, sam)
+    end
+    for group in sync.run_callables
+        sync_callables!(group, sam)
     end
     return sync_aero_params!(sync, target, sam)
 end
@@ -313,11 +320,10 @@ function path_element(reader_path, path)
 end
 
 """
-    build_parameter_access(sync::KernelParamSync, prob, path) -> KernelParameter
+    build_parameter_access(sync::KernelParamSync, prob, path)
 
-The slots of the numeric buffer of an integrator of `prob` that `sync` fills from
-`path`, and the element of the value each holds; `nothing` where none is read from
-`path`.
+The [`KernelParameter`](@ref) `sync` fills from `path` in an integrator of `prob`, else
+the [`KernelCallable`](@ref); `nothing` where nothing is read from `path`.
 """
 function build_parameter_access(sync::KernelParamSync, prob, path)
     slots, elements = Int[], Int[]
@@ -331,7 +337,15 @@ function build_parameter_access(sync::KernelParamSync, prob, path)
             push!(elements, reader isa ElementReader ? reader.index : element)
         end
     end
-    return isempty(slots) ? nothing : KernelParameter(slots, elements)
+    isempty(slots) || return KernelParameter(slots, elements)
+    targets = CallableSlot[]
+    for group in Iterators.flatten((sync.aero_callables, sync.run_callables))
+        for (target, reader) in zip(group.targets, group.readers)
+            inner = path_reader(reader)
+            isnothing(inner) || inner.path != path || push!(targets, target)
+        end
+    end
+    return isempty(targets) ? nothing : KernelCallable(targets)
 end
 
 """The value of the parameter `access` stands for in `integrator`: its first slot when
@@ -343,12 +357,20 @@ function read_parameter(access::KernelParameter, integrator)
             for k in 1:maximum(access.elements)]
 end
 
+read_parameter(access::KernelCallable, integrator) = read_callable(first(access.targets))
+
 """Write `value` to every slot `access` stands for in `integrator`: all of it, or the
 element the slot holds."""
 function write_parameter!(access::KernelParameter, integrator, value)
     numeric = integrator.p
     for (slot, element) in zip(access.slots, access.elements)
         numeric[slot] = element == 0 ? value : value[element]
+    end
+    return nothing
+end
+function write_parameter!(access::KernelCallable, integrator, value)
+    for target in access.targets
+        write_callable!(target, value)
     end
     return nothing
 end
