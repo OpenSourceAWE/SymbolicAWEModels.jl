@@ -166,12 +166,16 @@ group_means(groups, values) =
             # reading a compiled model, whose variable names are codegen
             # artefacts and which the KernelBackend does not expose at all.
             #
-            # The frozen `mode.v_ind` is the reference circulation because VSM
-            # builds its forces from the one its last iteration was handed;
-            # `solver.lr.gamma_new` is already a step past it. The rest of what is
-            # frozen VSM takes from `gamma_new`, so it is frozen again from this solve.
+            # The reference circulation is the one VSM's last iteration was handed, since it
+            # builds its forces from it; `solver.lr.gamma_new` is already a step past it.
+            # Without the viscosity, which every solve starts from zero, a second solve
+            # stops on its first iteration, so it is handed what the first one left.
             @testset "per-panel equations reproduce VSM" begin
                 solver = mode.vsm_solver
+                gamma = copy(solver.sol.gamma_distribution)
+                solver.is_with_artificial_viscosity = false
+                VortexStepMethod.solve!(solver, mode.vsm_aero)
+                freeze_panel_loads!(mode)
                 v_ind_reference = copy(mode.v_ind)
                 VortexStepMethod.solve!(solver, mode.vsm_aero)
                 freeze_panel_loads!(mode)
@@ -229,13 +233,14 @@ group_means(groups, values) =
                 @test worst[:q_dyn] < 1e-13
                 @test worst[:force] < 1e-13
                 @test worst[:couple] < 1e-13
+                solver.is_with_artificial_viscosity = true
+                solver.sol.gamma_distribution .= gamma
             end
 
             @testset "solve-point parity with full VSM" begin
                 # Reference: full nonlinear solve + calc_forces! on the same panel
                 # apparent wind the refresh used. Remaining differences: the
-                # per-panel va assignment (nearest strut vs interpolated) and the
-                # corrected-AoA direction triad.
+                # per-panel va assignment (nearest strut vs interpolated).
                 VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero)
                 force_reference = vec(sum(mode.vsm_solver.sol.f_body_3D, dims=2))
                 @test all(isfinite, force_symbolic)

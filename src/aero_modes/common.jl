@@ -2055,7 +2055,7 @@ vsm_solve_objects(mode, ::Type{Float64}, shadow_ref) =
 
 function vsm_solve_objects(mode, ::Type{T}, shadow_ref) where {T}
     shadow = shadow_ref[]
-    if shadow === nothing || eltype(shadow[1]._va) !== T
+    if shadow === nothing || eltype(shadow[1].va_vec) !== T
         shadow = VortexStepMethod.make_dual_shadow(mode.vsm_solver, mode.vsm_aero, T)
         shadow[2].use_gamma_prev = true
         shadow_ref[] = shadow

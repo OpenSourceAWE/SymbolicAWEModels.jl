@@ -102,7 +102,7 @@ function coeffs_at_perturbation(d::AbstractVector{T},
         wing_c = vsm_wing
     else
         sh = shadow_ref[]
-        if sh === nothing || eltype(sh[1]._va) !== T
+        if sh === nothing || eltype(sh[1].va_vec) !== T
             shadow_ref[] = VortexStepMethod.make_dual_shadow(
                 solver, body_aero, T)
             sh = shadow_ref[]
