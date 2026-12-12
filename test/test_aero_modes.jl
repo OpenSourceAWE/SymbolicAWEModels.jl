@@ -70,14 +70,16 @@ model_force_moment(sam, wing) =
 """
     vsm_reference_force_moment(sam, wing)
 
-Full nonlinear VSM `solve!` on the wing's current panel geometry; returns the
+Full nonlinear VSM `solve!` on the wing's current panel geometry, at the separation
+its lag holds where it has one; returns the
 total body-frame force and moment about the reference point (= body origin),
 each pre-scaled by `particle_force_scale` so it is directly comparable to the
 model output.
 """
 function vsm_reference_force_moment(sam, wing)
     mode = sam.aero[wing]
-    VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero)
+    VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero;
+        separation=panel_separation(sam, wing))
     scale = particle_force_scale(sam, wing)
     sol = mode.vsm_solver.sol
     return scale .* Vector(sol.force), scale .* Vector(sol.moment)
@@ -199,6 +201,27 @@ aero_poses = [
             force_rtol=0.006, moment_rtol=0.06, moment_lever=0.04,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.08, motion_drag_rtol=0.002),
+        # The lags at their steady start add nothing the panels' frozen solve lacks:
+        # the VSM reference holds each panel at its unit's separation too. In motion
+        # they do: the Wagner lag shifts the angle the polars are read at, which a
+        # steady VSM solve has no term for, so under-motion parity does not apply
+        # (`motion_rtol=nothing`); test_unsteady_aero.jl tests the lags themselves.
+        (name="continuous particle, lags per wing",
+            make=() -> ContinuousAero(; unsteady=UnsteadyAero(; wagner=WING_LAG,
+                                                             separation=WING_LAG)),
+            yaml=particle_yaml, data=data_path, vsm_set=vsm_set_billow,
+            dynamics=PARTICLE_DYNAMICS, reference=:vsm,
+            force_rtol=0.006, moment_rtol=0.06, moment_lever=0.04,
+            drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
+            yaw_rtol=0.08, motion_rtol=nothing, motion_drag_rtol=nothing),
+        (name="continuous particle, lags per section",
+            make=() -> ContinuousAero(; unsteady=UnsteadyAero(; wagner=SECTION_LAG,
+                                                             separation=SECTION_LAG)),
+            yaml=particle_yaml, data=data_path, vsm_set=vsm_set_billow,
+            dynamics=PARTICLE_DYNAMICS, reference=:vsm,
+            force_rtol=0.006, moment_rtol=0.06, moment_lever=0.04,
+            drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
+            yaw_rtol=0.08, motion_rtol=nothing, motion_drag_rtol=nothing),
         # Twice the particle moment budget because AeroPressure anchors the force
         # to VSM but no couple: the moment follows the Cp distribution, and this
         # fixture's synthetic Cp implies a load centre ~0.13 chord from the Cm in
@@ -211,6 +234,14 @@ aero_poses = [
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.005, motion_drag_rtol=0.005),
+        (name="pressure particle, lags per section",
+            make=() -> AeroPressure(; unsteady=UnsteadyAero(; wagner=SECTION_LAG,
+                                                           separation=SECTION_LAG)),
+            yaml=particle_yaml, data=data_path, vsm_set=vsm_set,
+            dynamics=PARTICLE_DYNAMICS, reference=:vsm,
+            force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
+            drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
+            yaw_rtol=0.08, motion_rtol=nothing, motion_drag_rtol=nothing),
         (name="linearized rigid", make=() -> AeroLinearized(), yaml=rigid_yaml,
             data=data_path, vsm_set=vsm_set, dynamics=RIGID_DYNAMICS,
             reference=:vsm,
@@ -474,6 +505,7 @@ aero_poses = [
             # zero-velocity wing; this is the driver that exercises the frozen
             # state, which is where a 14% AeroPressure error once hid behind a
             # green 0.6% budget.
+            isnothing(case.motion_rtol) ||
             @testset "under-motion parity" begin
                 apply_pose!(sam, set, aero_poses[1])
                 settle_aero!(sam)

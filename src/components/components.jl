@@ -2373,30 +2373,6 @@ function AeroInflow(; name)
 end
 
 """
-    WagnerLag(s, params, wing_idx; name)
-
-The wing's two-state Wagner lift lag as one component, holding the states the whole
-wing shares and handing every panel the angle-of-attack deficiency to subtract. Its
-`va_in` is the wing's mean body-frame apparent wind, gathered over the wing's nodes
-by the [`Wiring`](@ref) exactly as [`AeroInflow`](@ref) gathers a panel group's. The
-physics is the shared [`wagner_lag_eqs`](@ref), so this emits what a whole-wing
-system emits.
-"""
-function WagnerLag(s, params, wing_idx; name)
-    io = @variables begin
-        va_in(t)[1:3], [input = true]
-        deficiency(t), [output = true]
-    end
-    x_ref, z_ref, chord_ref = wagner_reference_frame(s, wing_idx)
-    eqs, vars, lag, defaults = wagner_lag_eqs(
-        wagner_gain_params(params, wing_idx), wagner_rate_params(params, wing_idx),
-        collect(io[1]), x_ref, z_ref, chord_ref)
-    push!(eqs, io[2] ~ lag)
-    return System(eqs, t, [io; vars], param_unknowns(params);
-                  name, initial_conditions=defaults)
-end
-
-"""
     AeroPanel(s, params, wing_idx, panel_idx; name, with_flap)
 
 One refined VSM panel's aerodynamic load: its two sections' leading and trailing edges
@@ -2408,8 +2384,6 @@ whole-wing system emits for this panel. `with_flap` selects the `(α, δ)` polar
 
 A wing with [`flow_curvature_enabled`](@ref) takes two more inputs, its sections'
 trailing minus leading edge apparent wind, gathered at [`strut_pitch_weights`](@ref).
-A wing with [`wagner_enabled`](@ref) takes one more, the lag deficiency its
-[`WagnerLag`](@ref) hands to every panel.
 """
 function AeroPanel(s, params, wing_idx, panel_idx; name, with_flap)
     mode = s.aero[wing_idx]
@@ -2429,7 +2403,6 @@ function AeroPanel(s, params, wing_idx, panel_idx; name, with_flap)
     dva = flow_curvature_enabled(mode) ?
         (vector_input(:dva_a, 3), vector_input(:dva_b, 3)) : (nothing, nothing)
     delta = with_flap ? scalar_input(:flap_delta) : nothing
-    lag = wagner_enabled(mode) ? scalar_input(:wagner_deficiency) : nothing
     spanwise = collect(SimFloat, mode.vsm_wing.spanwise_direction)
     scale = 1.0 + mode.aero_scale_chord
     slots = panel_force_slots(1)
@@ -2442,15 +2415,13 @@ function AeroPanel(s, params, wing_idx, panel_idx; name, with_flap)
             dva[2] === nothing ? nothing : collect(dva[2]))
     eqs = panel_force_eqs(slots, 1, sections, flow,
                           (panel.cl, panel.cd, panel.cm),
-                          spanwise, scale, panel.chord_weight, delta,
-                          lag === nothing ? 0.0 : lag)
+                          spanwise, scale, panel.chord_weight, delta)
     couple = scatter_couple(mode, slots, 1, panel)
     append!(eqs, collect(io[9]) .~ collect(slots.panel_force[:, 1]))
     append!(eqs, collect(io[10]) .~ couple)
     vars = [io; panel_force_vars(slots)]
     dva[1] === nothing || append!(vars, dva)
     delta === nothing || push!(vars, delta)
-    lag === nothing || push!(vars, lag)
     return System(eqs, t, vars, param_unknowns(params); name)
 end
 

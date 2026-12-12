@@ -29,6 +29,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
     # Per-mode structural validation (e.g. VSM particle point↔panel mapping)
     for (wing_idx, mode) in enumerate(s.aero)
         validate_aero_structure(mode, s, wing_idx; prn)
+        validate_lags(mode, s, wing_idx)
     end
 
     # Flattened-parameter registry + build-time `params` view (see flat_params.jl).

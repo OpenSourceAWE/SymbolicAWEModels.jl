@@ -64,6 +64,7 @@ SymbolicAWEModels.body_apparent_wind
 SymbolicAWEModels.model_aero
 SymbolicAWEModels.model_vsm_set
 SymbolicAWEModels.copy_unsteady
+SymbolicAWEModels.own_copy
 SymbolicAWEModels.point_apparent_wind
 SymbolicAWEModels.point_segments
 SymbolicAWEModels.point_wings

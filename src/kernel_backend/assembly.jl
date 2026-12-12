@@ -45,9 +45,6 @@ const AERO_INFLOW_OUTPUTS = [:va, :rho]
 const AERO_PANEL_INPUTS = [:le_a, :te_a, :le_b, :te_b,
                            :va_a, :va_b, :rho_a, :rho_b]
 const AERO_PANEL_PITCH_INPUTS = [:dva_a, :dva_b]
-const AERO_PANEL_WAGNER_INPUTS = [:wagner_deficiency]
-const WAGNER_LAG_INPUTS = [:va_in]
-const WAGNER_LAG_OUTPUTS = [:deficiency]
 const AERO_PANEL_OUTPUTS = [:force_out, :couple_out]
 const AERO_POINT_FORCE_INPUTS = [:pos_b, :wing_frame, :force_b_in]
 const AERO_POINT_FORCE_OUTPUTS = [:force, :force_b, :moment_b]
@@ -454,14 +451,16 @@ wrench to its body ([`add_rigid_wing_aero!`](@ref)).
 
 Either way the aero is a component of its own, not a term inside the points or the
 body: nothing about it is a cycle, so the schedule runs the structure, then the wing
-frame, then the aero, then the derivatives.
+frame, then the aero, then the derivatives. A particle wing whose mode
+[`panel_decomposed`](@ref) is built from small components instead
+([`add_panel_wing_aero!`](@ref)).
 """
 function add_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, points, flaps,
                         twists, wrenches, inflow_instances, aero_force_outputs)
     wing_dynamics_type(sam.definition.wings[wing_idx]) == PARTICLE_DYNAMICS ||
         return add_rigid_wing_aero!(builder, table, bindings, sam, wing_idx, bodies,
                                     twists)
-    supports_panel_decomposition(sam.aero[wing_idx]) && return add_panel_wing_aero!(
+    panel_decomposed(sam.aero[wing_idx]) && return add_panel_wing_aero!(
         builder, table, bindings, sam, wing_idx, bodies, points, flaps, wrenches,
         inflow_instances, aero_force_outputs)
     nodes = wing_points(sam, wing_idx)
@@ -494,6 +493,16 @@ function add_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, points,
     end
     return instance
 end
+
+"""
+    panel_decomposed(mode) -> Bool
+
+Whether the kernel backend builds a particle wing flown with aero `mode` one panel per
+component: a mode that [`supports_panel_decomposition`](@ref) and carries no unsteady
+lag, whose states a lag unit shares across panels.
+"""
+panel_decomposed(mode) = supports_panel_decomposition(mode) && !wagner_enabled(mode) &&
+    !separation_enabled(mode)
 
 """
     add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, points,
@@ -530,11 +539,8 @@ function add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, bodies, p
     else
         nothing
     end
-    wagner = wagner_enabled(mode) ?
-        add_wagner_lag!(builder, table, bindings, sam, wing_idx, inflow_points) :
-        nothing
     panels = add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points,
-                              inflows, pitches, section_group, flaps, wagner)
+                              inflows, pitches, section_group, flaps)
     forces = add_aero_point_forces!(builder, table, bindings, sam, wing_idx, nodes,
                                     inflow_points, body, points, wrenches)
     for (node, instance) in zip(nodes, forces)
@@ -606,7 +612,7 @@ end
 
 """
     add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points, inflows,
-                     pitches, section_group, flaps, wagner=nothing) -> Vector{Int}
+                     pitches, section_group, flaps) -> Vector{Int}
 
 One [`AeroPanel`](@ref) per refined panel of wing `wing_idx`, reading its two
 sections' corners from the strut interpolation ([`aero_geometry_entries`](@ref)),
@@ -614,16 +620,14 @@ their inflow from the group they belong to, and its flap deflection from the sta
 it deflects with. Every panel of a wing shares one kernel.
 
 `pitches` are the [`aero_pitch_groups`](@ref) gathers, or `nothing` on a wing without
-[`flow_curvature_enabled`](@ref), which then has no such inputs to connect. `wagner`
-is the wing's [`add_wagner_lag!`](@ref) instance, or `nothing` in the same way.
+[`flow_curvature_enabled`](@ref), which then has no such inputs to connect.
 """
 function add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points,
-                          inflows, pitches, section_group, flaps, wagner=nothing)
+                          inflows, pitches, section_group, flaps)
     mode = sam.aero[wing_idx]
     with_flap = !isempty(wing_flap_surfaces(sam, wing_idx))
     inputs = isnothing(pitches) ? AERO_PANEL_INPUTS :
         [AERO_PANEL_INPUTS; AERO_PANEL_PITCH_INPUTS]
-    isnothing(wagner) || (inputs = [inputs; AERO_PANEL_WAGNER_INPUTS])
     with_flap && (inputs = [inputs; :flap_delta])
     instances = Int[]
     key = Symbol(:aero_panel_, wing_idx)
@@ -641,8 +645,6 @@ function add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points
             isnothing(pitches) || connect!(builder, pitches[section_group[section]],
                                            :va, instance, Symbol(:dva_, side))
         end
-        isnothing(wagner) || connect!(builder, wagner, :deficiency, instance,
-                                      :wagner_deficiency)
         push!(instances, instance)
     end
     for (panel, corner, node, weight) in aero_geometry_entries(mode, sam, wing_idx)
@@ -650,27 +652,6 @@ function add_aero_panels!(builder, table, bindings, sam, wing_idx, inflow_points
     end
     with_flap && wire_panel_flaps!(builder, mode, instances, flaps)
     return instances
-end
-
-"""
-    add_wagner_lag!(builder, table, bindings, sam, wing_idx, inflow_points) -> Int
-
-The one [`WagnerLag`](@ref) instance of wing `wing_idx`, its `va_in` gathered at equal
-weight over every node of the wing so the lag rides the wing's mean apparent wind.
-Returns the instance the panels read their deficiency from.
-"""
-function add_wagner_lag!(builder, table, bindings, sam, wing_idx, inflow_points)
-    key = Symbol(:wagner_lag_, wing_idx)
-    entry = kernel!(builder, table, sam, key, 0,
-                    params -> WagnerLag(sam, params, wing_idx; name = key),
-                    WAGNER_LAG_INPUTS, WAGNER_LAG_OUTPUTS)
-    instance = add_instance!(builder, entry.index)
-    push!(bindings, (instance, entry, Dict{Symbol, Int}()))
-    weight = 1.0 / length(inflow_points)
-    for point in inflow_points
-        connect!(builder, point, :va_b, instance, :va_in; weight)
-    end
-    return instance
 end
 
 """

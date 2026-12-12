@@ -107,36 +107,53 @@ documentation for a worked example with a live-updating field.
 abstract type AbstractAeroModel end
 
 """
-    UnsteadyAero(; apparent_mass=0.0, wagner=false, wagner_gains=(0.165, 0.335),
-                 wagner_rates=(0.0455, 0.3))
+    LagScope
+
+Which panels of a wing share an unsteady lag's states: `NO_LAG` adds none, `WING_LAG`
+one set for the whole wing, `SECTION_LAG` one set per unrefined section, read by the
+refined panels inside it.
+"""
+@enum LagScope NO_LAG WING_LAG SECTION_LAG
+
+"""
+    UnsteadyAero(; apparent_mass=0.0, wagner=NO_LAG, wagner_gains=(0.165, 0.335),
+                 wagner_rates=(0.0455, 0.3), separation=NO_LAG, separation_chords=4.0,
+                 separation_start=1.0)
 
 Unsteady corrections a wing adds on top of its frozen-circulation VSM forces, held
 by the wing's [`VSMEngine`](@ref) and off by default. `apparent_mass` scales the
 entrained-air inertia [`apply_apparent_mass!`](@ref) puts on the wing nodes, `1`
-being the thin-plate value and `0` disabling it. `wagner` enables the two-state
-Wagner lift lag, whose indicial response is `1 - A1·exp(-b1·s) - A2·exp(-b2·s)` in
-semi-chords travelled, with gains `(A1, A2)` and rates `(b1, b2)`; the defaults are
-R. T. Jones' fit to Wagner's function. The four lag constants are registered
-parameters, so retuning them is a sync and not a rebuild; only `wagner` itself is
-structural, because it is what adds or removes the two states.
+being the thin-plate value and `0` disabling it. `wagner` places the two-state
+Wagner lift lag ([`wagner_lag_eqs`](@ref)) and `separation` the Øye separation lag
+([`separation_lag_eqs`](@ref)), each with a [`LagScope`](@ref). Their constants are
+registered parameters, so retuning them is a sync and not a rebuild; only the two
+scopes are structural, because they add or remove states.
 
 $(TYPEDFIELDS)
 """
 mutable struct UnsteadyAero
     "Scale on the thin-plate entrained-air mass; 0 leaves the nodes' inertia alone."
     apparent_mass::SimFloat
-    "Whether the wing carries the two-state Wagner lift lag."
-    wagner::Bool
+    "Which panels share a set of the two Wagner lag states."
+    wagner::LagScope
     "Wagner indicial gains `(A1, A2)`, the share of lift each lag state withholds."
     wagner_gains::KVec2
     "Wagner indicial rates `(b1, b2)`, per semi-chord travelled."
     wagner_rates::KVec2
+    "Which panels share a separation lag state."
+    separation::LagScope
+    "Separation time constant in chords travelled: `τ = separation_chords·c/V`."
+    separation_chords::SimFloat
+    "Separation each lag state starts from, 1 attached and 0 fully separated."
+    separation_start::SimFloat
 end
 
-UnsteadyAero(; apparent_mass=0.0, wagner=false,
-             wagner_gains=(0.165, 0.335), wagner_rates=(0.0455, 0.3)) =
-    UnsteadyAero(SimFloat(apparent_mass), wagner,
-                 KVec2(wagner_gains...), KVec2(wagner_rates...))
+UnsteadyAero(; apparent_mass=0.0, wagner=NO_LAG, wagner_gains=(0.165, 0.335),
+             wagner_rates=(0.0455, 0.3), separation=NO_LAG, separation_chords=4.0,
+             separation_start=1.0) =
+    UnsteadyAero(SimFloat(apparent_mass), wagner, KVec2(wagner_gains...),
+                 KVec2(wagner_rates...), separation, SimFloat(separation_chords),
+                 SimFloat(separation_start))
 
 """
     mutable struct VSMEngine{BA, W, SL}
@@ -247,8 +264,12 @@ end
 
 """A new [`UnsteadyAero`](@ref) with the values of `unsteady`, so a model's engine shares
 none with another's."""
-copy_unsteady(unsteady::UnsteadyAero) =
-    UnsteadyAero((copy(getfield(unsteady, name)) for name in fieldnames(UnsteadyAero))...)
+copy_unsteady(unsteady::UnsteadyAero) = UnsteadyAero(
+    (own_copy(getfield(unsteady, name)) for name in fieldnames(UnsteadyAero))...)
+
+"""An array's copy, or any other value itself."""
+own_copy(value::AbstractArray) = copy(value)
+own_copy(value) = value
 
 """The aero mode wing row `wing` is flown with: the one `aero` gives under its name, else
 the one its `aero_mode` column names, else `AeroLinearized` for a rigid wing and

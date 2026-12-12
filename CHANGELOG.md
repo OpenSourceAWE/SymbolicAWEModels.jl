@@ -13,9 +13,12 @@
 - A log carries each VSM panel's circulation, in the `SysState`'s `gamma_distribution`, and `update_from_sysstate!` restores it, so a run resumed from a logged state gets the same aerodynamics.
 - The Breukels functions take their constants as an optional last argument, `breukels_constants(parameters)`, by default KiteGeometry's.
 - The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
+- `UnsteadyAero(; separation)` adds Øye's separation lag: each lag unit's separation relaxes toward its static value with time constant `separation_chords·c/V`, and the panels read their lift between attached and separated flow, using VortexStepMethod's split polars. `separation_start` picks the stall branch `init!` settles the wing on, and `panel_separation(sam, wing_idx)` returns each panel's separation, 1 attached and 0 separated. The Unsteady aerodynamics page shows the stall branches of the 2plate wing, lagged sweeps through stall, and how a gust and a steering input near stall depend on the time constant.
+- `section_lag_model` and `section_lift_loop` pitch a single section through the lags of an `UnsteadyAero`. The Unsteady aerodynamics page validates them against Jones's and Theodorsen's frequency response and the NACA 0012 pitch oscillations of the University of Glasgow dynamic stall database, and cites the source of every model and constant.
 
 ### Fixed
 
+- A wing's Wagner lag starts from steady flow at the run's state: on the `KernelBackend` its states started at zero, and `init!` with `reset_integrator=false` kept the states the problem was built with.
 - `SysState.turn_rates` holds the wing's angular velocity in its body frame, as KiteUtils defines it, instead of in the view frame; the `plot_turn_rates` panel and the heading-rate panel's yaw rate are labelled `ω_b`. The linear-simulation log writes the body-frame yaw rate to `turn_rates[3]`, where it threw a `BoundsError`.
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before. Runs that reposition, such as `sim_reposition!`, give different results.
@@ -29,6 +32,7 @@
 
 ### Changed
 
+- BREAKING: `UnsteadyAero(; wagner)` takes a `LagScope` (`NO_LAG`, `WING_LAG`, `SECTION_LAG`) instead of a `Bool`: `wagner=true` is `wagner=WING_LAG`, and `SECTION_LAG` gives each unrefined section its own lag. The separation lag takes the same scopes.
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |
