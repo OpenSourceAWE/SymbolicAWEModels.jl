@@ -26,10 +26,8 @@ seg_stiffness = 614_600.0  # EA [N]
 seg_damping   = 473.0      # [N·s]
 seg_diameter  = 0.004      # [m]
 
-# Every segment names its material in this table
-materials = KiteGeometry.MaterialTable()
 dyneema(name, ends; rest_length=0.0) = KiteGeometry.line_segment(
-    name, ends, set, materials; rest_length, diameter=seg_diameter,
+    name, ends, set; rest_length, diameter=seg_diameter,
     unit_stiffness=seg_stiffness, model=SegmentSpring(; unit_damping=seg_damping))
 
 # --- STEP 1: Tether ---
@@ -50,7 +48,7 @@ transforms = [
               rot_point=[length(points) => 1.0], points=collect(eachindex(points))),
 ]
 
-sys = system_definition("tether", set; points, segments, materials)
+sys = system_definition("tether", set; points, segments)
 place!(sys, transforms)
 sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam; remake=false)
@@ -67,7 +65,7 @@ n_seg = length(segments)
 tethers = [Tether(; name=:main, segments=collect(1:n_seg))]
 winches = [Winch(; name=:winch, tethers=[:main], winch_point=1)]
 
-sys = system_definition("winch", set; points, segments, materials, tethers, winches)
+sys = system_definition("winch", set; points, segments, tethers, winches)
 place!(sys, transforms)
 sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam; remake=false)
@@ -91,7 +89,7 @@ transforms = [
 ]
 
 sys = system_definition("pulley", set;
-    points, segments, materials, tethers, winches, pulleys)
+    points, segments, tethers, winches, pulleys)
 place!(sys, transforms)
 sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam; remake=false)
@@ -133,7 +131,7 @@ transforms = [
 ]
 
 sys = system_definition("wing", set;
-    points, spanwise_stations=stations, segments, materials, tethers, winches, pulleys,
+    points, spanwise_stations=stations, segments, tethers, winches, pulleys,
     wings, bodies)
 place!(sys, transforms)
 sam = SymbolicAWEModel(set, sys; transforms, vsm_set)

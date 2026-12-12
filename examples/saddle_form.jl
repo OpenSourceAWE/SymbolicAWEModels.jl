@@ -19,7 +19,7 @@ import SymbolicAWEModels: Point  # resolve ambiguity with GLMakie
 using LinearAlgebra
 using YAML
 
-function load_saddle(yaml_file, set, materials;
+function load_saddle(yaml_file, set;
                      unit_stiffness, unit_damping, diameter,
                      rest_length, world_frame_damping,
                      compression_frac)
@@ -46,7 +46,7 @@ function load_saddle(yaml_file, set, materials;
             pi_idx += 1; pj_idx += 1
         end
         push!(segments, KiteGeometry.line_segment(
-            Symbol(sid), (pi_idx, pj_idx), set, materials;
+            Symbol(sid), (pi_idx, pj_idx), set;
             rest_length, diameter, unit_stiffness,
             model=SegmentSpring(; unit_damping, compression_frac)))
     end
@@ -64,15 +64,14 @@ function run_saddle(; yaml_file)
     set.l_tether = 10
     n_steps = 100
 
-    materials = KiteGeometry.MaterialTable()
-    points, segments = load_saddle(yaml_file, set, materials;
+    points, segments = load_saddle(yaml_file, set;
         unit_stiffness=24.0, unit_damping=1.0,
         diameter=0.002, rest_length=0.01,
         world_frame_damping=1.0,
         compression_frac=1.0)
 
     sys = system_definition("saddle_form", set;
-                          points, segments, materials)
+                          points, segments)
     sam = SymbolicAWEModel(set, sys)
     init!(sam; remake=false)
 

@@ -291,7 +291,6 @@ SymbolicAWEModels.wing_aero_readouts
 SymbolicAWEModels.station_readouts
 SymbolicAWEModels.observed_slots
 SymbolicAWEModels.drag_source
-SymbolicAWEModels.copy_slots!
 SymbolicAWEModels.KernelControlSetter
 SymbolicAWEModels.segment_load_terms
 SymbolicAWEModels.segment_nonlinear_force

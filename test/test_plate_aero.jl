@@ -67,14 +67,13 @@ function build_plate_kite(data_root)
     pairs = [(:kcu, :nose), (:right, :nose), (:right, :left), (:top, :right),
              (:left, :kcu), (:right, :kcu), (:top, :left), (:left, :nose),
              (:nose, :top)]
-    materials = KiteGeometry.MaterialTable()
     segments = KiteGeometry.Segment[
-        KiteGeometry.line_segment(Symbol(a, :_, b), (a, b), set, materials;
+        KiteGeometry.line_segment(Symbol(a, :_, b), (a, b), set;
                                   rest_length=bridle_l0(a, b), diameter=0.001 * set.d_line,
                                   model=SegmentSpring())
         for (a, b) in pairs]
     tethers = [KiteGeometry.expand_tether!(points, segments, fill(nothing, length(points)),
-        :main_tether, :ground, :kcu, set.segments, set, materials;
+        :main_tether, :ground, :kcu, set.segments, set;
         init=(; init_stretched_length=set.l_tethers[1]), model=KiteGeometry.NoModel(),
         segment_model=SegmentSpring())]
     winches = [Winch(; name=:winch, tethers=[:main_tether], winch_point=:ground)]
@@ -102,7 +101,7 @@ function build_plate_kite(data_root)
                 extra_inertia_KA=Matrix(Diagonal(ones(3))),
                 model=BodyModel(; angular_damping=0.0))
     sys = system_definition("plate_aero_test", set; points, spanwise_stations=stations,
-        segments, materials, tethers, winches, wings=[wing], bodies=[body])
+        segments, tethers, winches, wings=[wing], bodies=[body])
     transforms = [Transform(; name=:main_tf, elevation=deg2rad(set.elevation),
         azimuth=0.0, heading=0.0, base_pos=zeros(3), base_point=1, body=1,
         points=collect(2:length(sys.points)), bodies=[1])]
