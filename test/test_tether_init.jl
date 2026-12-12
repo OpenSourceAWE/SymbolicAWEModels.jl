@@ -5,7 +5,7 @@
 #
 # Tests the Tether.init_stretched_length feature: scaling pos_w before transforms.
 # Uses Route 2 (auto-generated) tethers and YAML-specified init_stretched_length.
-# All tests use reinit! directly on a SystemDefinition (no ODE compilation).
+# Most tests call place! on a SystemDefinition; the last ones build and step models.
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -329,7 +329,7 @@ body_origin(sys, body) = SymbolicAWEModels.origin_ENU(SymbolicAWEModel(nothing, 
     end
 
     # ================================================================
-    # Test 5: Idempotency — repeated reinit! gives same result
+    # Test 5: Idempotency — repeated place! gives same result
     # ================================================================
     @testset "Idempotency" begin
         yaml_path = joinpath(tmpdir, "r2_yaml.yaml")
@@ -742,7 +742,7 @@ winches:
         @test sum(run_value(sam, :segments, idx, :len)
                   for idx in sys.tethers[:main_tether].segments) ≈ 200.0
 
-        # `reinit!` re-places the structure, so it derives `len` afresh.
+        # `place!` re-places the structure, so it derives `len` afresh.
         place!(sys)
         @test run_value(SymbolicAWEModel(set, sys), :tethers, :main_tether, :len) ≈ 200.0
 

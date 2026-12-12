@@ -21,7 +21,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3
+using SymbolicAWEModels: KVec3, KernelBackend, MonolithBackend
 using KiteUtils
 using LinearAlgebra
 
@@ -168,6 +168,21 @@ system:
         end
 
         println("\n  ====== Profile law 0 (CONST): All probes see 10.0 m/s wind ======\n")
+    end
+
+    @testset "a law set between steps reaches the next, $(nameof(typeof(backend)))" for
+            backend in (MonolithBackend(), KernelBackend())
+        set.profile_law = 0
+        set.v_wind = 10.0
+        sys, transforms = load_authoring(yaml_path; name="profile_law_live", set)
+        sam = SymbolicAWEModel(set, sys; transforms, backend)
+        test_init!(sam; prn=false)
+        next_step!(sam; dt=0.001)
+        @test get_wind_speed_at_point(sam, :probe_200m) ≈ 10.0
+        set.profile_law = 1
+        next_step!(sam; dt=0.001)
+        @test get_wind_speed_at_point(sam, :probe_200m) ≈ 10.0 * (200 / set.h_ref)^set.alpha
+        set.profile_law = 0
     end
 
     # ========================================================================
