@@ -65,16 +65,15 @@ set = Settings("system.yaml")
 set.v_wind = 0.0
 
 # Define components as KiteGeometry rows using symbolic names
-materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
     Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),
 ]
-segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set;
     diameter=0.004, unit_stiffness=614600.0, model=SegmentSpring(; unit_damping=473.0))]
 
 # Assemble and compile
-sys = system_definition("pendulum", set; points, segments, materials)
+sys = system_definition("pendulum", set; points, segments)
 sam = SymbolicAWEModel(set, sys)
 init!(sam)
 

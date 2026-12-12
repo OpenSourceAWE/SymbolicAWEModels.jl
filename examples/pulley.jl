@@ -24,7 +24,6 @@ set.v_wind = 10.0
 set.abs_tol = 1e-3
 set.rel_tol = 1e-3
 
-materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor1, pos_ENU=[0, 0, 2], fixed=true),
     Point(; name=:anchor2, pos_ENU=[2, 0, 2], fixed=true),
@@ -32,7 +31,7 @@ points = [
     Point(; name=:mass, pos_ENU=[0.1, 0, 0], extra_mass=0.1),
 ]
 # Rope segments: EA = 500 N, 50 N·s damping, 4 mm diameter
-rope(name, ends) = KiteGeometry.line_segment(name, ends, set, materials;
+rope(name, ends) = KiteGeometry.line_segment(name, ends, set;
     diameter=0.004, unit_stiffness=500.0, model=SegmentSpring(; unit_damping=50.0))
 segments = [
     rope(:seg1, (:pulley_pt, :anchor1)),
@@ -42,7 +41,7 @@ segments = [
 pulleys = [Pulley(; name=:pulley, segments=(:seg1, :seg2),
                   model=PulleyModel(; type="DYNAMIC"))]
 sys = system_definition("pulley", set;
-                      points, segments, materials, pulleys)
+                      points, segments, pulleys)
 sam = SymbolicAWEModel(set, sys)
 init!(sam; remake=false)
 

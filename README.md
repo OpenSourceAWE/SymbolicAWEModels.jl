@@ -91,16 +91,15 @@ set = Settings("system.yaml")
 set.v_wind = 0.0
 
 # Define components as KiteGeometry rows using symbolic names
-materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
     Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),
 ]
-segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set;
     diameter=0.004, unit_stiffness=614600.0, model=SegmentSpring(; unit_damping=473.0))]
 
 # Assemble, place by a KiteGeometry transform (indices into the points), and compile
-sys = system_definition("pendulum", set; points, segments, materials)
+sys = system_definition("pendulum", set; points, segments)
 transforms = [Transform(; name=:tf, elevation=deg2rad(-70), azimuth=0.0, heading=0.0,
     base_pos=[0, 0, 50], base_point=1, rot_point=[2 => 1.0], points=[1, 2])]
 place!(sys, transforms)

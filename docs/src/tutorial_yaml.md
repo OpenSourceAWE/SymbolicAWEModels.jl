@@ -465,7 +465,7 @@ rebuild with `init!(sam; remake=true)`.
 |--------|------|--------------------|
 | **Best for** | Complex models, data from CAD/measurements | Simple models, programmatic generation |
 | **Readability** | Easy to scan geometry at a glance | Better for computed geometry (loops, formulas) |
-| **Material refs** | Built-in: reference by name | `KiteGeometry.line_segment` adds a segment's material to a `MaterialTable` |
+| **Material refs** | Built-in: reference by name | `KiteGeometry.line_segment` gives a segment its own material, which the definition collects |
 | **Version control** | Clean diffs for parameter changes | Code diffs mix logic and parameters |
 
 Both paths produce the same `SystemDefinition` type and are equally

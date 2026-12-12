@@ -504,9 +504,6 @@ winches:
     @testset "Placement moves a rigid body (BODY_STATIC anchor)" begin
         seg_len = 1.0
         inertia = [0.01, 0.1, 0.1]
-        materials = KiteGeometry.MaterialTable()
-        push!(materials.rows, Material(; name=:breukels2011, law="breukels2011",
-            parameters=KiteGeometry.tube_law_parameters(:breukels2011)))
         bodies = [
             Body(; name=:root, pos_ENU=[0.5seg_len, 0.0, 0.0], extra_mass=1.0,
                 extra_inertia_KA=Matrix(Diagonal(inertia)), fixed=true),
@@ -514,7 +511,8 @@ winches:
                 extra_inertia_KA=Matrix(Diagonal(inertia))),
         ]
         tubes = [Tube(; name=:j, bodies=(:root, :tip), diameter=0.1, pressure=3e4,
-            material=:breukels2011,
+            material=Material(; name=:breukels2011, law="breukels2011",
+                parameters=KiteGeometry.tube_law_parameters(:breukels2011)),
             model=ElasticTubeModel(; stiffness_axial=1e4, stiffness_shear=1e4,
                                    stiffness_torsion=1e3, stiffness_bending=1e3,
                                    damping=0.05, anchor_a=[seg_len/2, 0.0, 0.0],
@@ -525,14 +523,14 @@ winches:
             Point(; name=:tip_anchor, pos_ENU=[2.0seg_len, 0.0, 0.0], body=:tip,
                   model=PointModel(; anchor_b=[seg_len/2, 0.0, 0.0])),
         ]
-        segments = [KiteGeometry.line_segment(:tether_seg, (:ground, :tip_anchor), set,
-            materials; rest_length=5.0, diameter=0.01, unit_stiffness=1e4,
+        segments = [KiteGeometry.line_segment(:tether_seg, (:ground, :tip_anchor), set;
+            rest_length=5.0, diameter=0.01, unit_stiffness=1e4,
             model=SegmentSpring(; unit_damping=10.0))]
         tethers = [Tether(; name=:tether, segments=[:tether_seg],
                           init_stretched_length=6.0)]
         winches = [Winch(; name=:winch, tethers=[:tether], winch_point=:ground)]
         sys = system_definition("init_stretched_length_body", set; points,
-            segments, materials, tethers, winches, bodies=bodies, tubes)
+            segments, tethers, winches, bodies=bodies, tubes)
 
         place!(sys)
 
@@ -635,14 +633,13 @@ winches:
     riding the first tube, with a tail off a point riding the second."""
     function tube_rider_beam(name)
         inertia = [0.01, 0.01, 0.01]
-        materials = KiteGeometry.MaterialTable()
-        push!(materials.rows, Material(; name=:breukels2011, law="breukels2011",
-            parameters=KiteGeometry.tube_law_parameters(:breukels2011)))
+        breukels = Material(; name=:breukels2011, law="breukels2011",
+            parameters=KiteGeometry.tube_law_parameters(:breukels2011))
         bodies = [Body(; name=Symbol(:node, i), pos_ENU=[Float64(i - 1), 0.0, 0.0],
                        extra_mass=1.0, extra_inertia_KA=Matrix(Diagonal(inertia)))
                   for i in 1:4]
         tubes = [Tube(; name=Symbol(:j, i), bodies=(Symbol(:node, i), Symbol(:node, i + 1)),
-                      diameter=0.1, pressure=3e4, material=:breukels2011,
+                      diameter=0.1, pressure=3e4, material=breukels,
                       model=TimoshenkoTubeModel(; EA=1.0e4, GA=1500.0, GJ=50.0,
                                                 EIy=100.0, EIz=100.0, shear_coeff=5/6,
                                                 damping=0.05)) for i in 1:3]
@@ -652,15 +649,15 @@ winches:
             Point(; name=:tip_anchor, pos_ENU=[1.5, 0.0, 0.0], tube=:j2),
             Point(; name=:tail, pos_ENU=[1.5, 0.0, -1.0], extra_mass=1.0),
         ]
-        line(name, ends, rest_length) = KiteGeometry.line_segment(name, ends, set,
-            materials; rest_length, diameter=0.01, unit_stiffness=1e4,
+        line(name, ends, rest_length) = KiteGeometry.line_segment(name, ends, set;
+            rest_length, diameter=0.01, unit_stiffness=1e4,
             model=SegmentSpring(; unit_damping=10.0))
         segments = [line(:tether_seg, (:ground, :beam_anchor), 5.0),
                     line(:tail_seg, (:tip_anchor, :tail), 1.0)]
         tethers = [Tether(; name=:tether, segments=[:tether_seg],
                           init_stretched_length=6.0)]
         winches = [Winch(; name=:winch, tethers=[:tether], winch_point=:ground)]
-        return system_definition(name, set; points, segments, materials, tethers,
+        return system_definition(name, set; points, segments, tethers,
                                winches, bodies, tubes)
     end
 
@@ -754,16 +751,15 @@ winches:
     end
 
     @testset "a tether without a winch builds on the kernel backend" begin
-        materials = KiteGeometry.MaterialTable()
         points = [Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                   Point(; name=:middle, pos_ENU=[0.0, 0.0, -5.0], extra_mass=0.5),
                   Point(; name=:mass, pos_ENU=[0.0, 0.0, -10.0], extra_mass=1.0)]
-        line(name, ends) = KiteGeometry.line_segment(name, ends, set, materials;
+        line(name, ends) = KiteGeometry.line_segment(name, ends, set;
             rest_length=5.0, diameter=0.01, unit_stiffness=1e4,
             model=SegmentSpring(; unit_damping=10.0))
         segments = [line(:s1, (:ground, :middle)), line(:s2, (:middle, :mass))]
         tethers = [Tether(; name=:line, segments=[:s1, :s2])]
-        sys = system_definition("unwinched_tether", set; points, segments, materials,
+        sys = system_definition("unwinched_tether", set; points, segments,
                                 tethers)
         sam = SymbolicAWEModel(set, sys; backend=KernelBackend())
         init!(sam; prn=false)
