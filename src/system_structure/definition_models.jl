@@ -360,6 +360,20 @@ KiteGeometry.wing_spec(model::WingModel) = KiteGeometry.WingSpec(;
     z_ref_points=model.z_ref_points, y_ref_points=model.y_ref_points, com=model.com,
     unit_inertia=unit_inertia_tensor(model.unit_inertia))
 
+"""What frames and weighs the body of a wing whose row carries `model`, a rigid wing taking
+the centre and unit inertia its row leaves unset from the `.obj` mesh `set.model` names in
+the data path, where there is one."""
+function KiteGeometry.wing_spec(model::WingModel, set::Settings)
+    spec = KiteGeometry.wing_spec(model)
+    obj_path = joinpath(get_data_path(), set.model)
+    (spec.particle || !isfile(obj_path) ||
+     !isnothing(spec.com) && !isnothing(spec.unit_inertia)) && return spec
+    com, unit_inertia = unit_inertia_from_obj(obj_path)
+    return KiteGeometry.WingSpec(spec.particle, spec.origin, spec.frame,
+                                 something(spec.com, com),
+                                 something(spec.unit_inertia, unit_inertia))
+end
+
 """Per-unit-mass inertia [m²] as a 3×3 matrix, given as its three rows or as `[Ixx, Iyy,
 Izz, Ixy, Ixz, Iyz]`; `nothing` for none."""
 unit_inertia_tensor(::Nothing) = nothing

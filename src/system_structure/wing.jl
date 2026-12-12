@@ -40,6 +40,37 @@ function create_vsm_wing(set::Settings, vsm_set::VortexStepMethod.VSMSettings;
 end
 
 """
+    unit_inertia_from_obj(obj_path) -> (com, unit_inertia)
+
+The centre [m] and the per-unit-mass inertia [m²] about it of the triangulated `.obj`
+surface at `obj_path`, its mass spread evenly over its area, in the mesh's own frame.
+"""
+function unit_inertia_from_obj(obj_path)
+    vertices, faces = VortexStepMethod.ObjAdapter.read_faces(obj_path)
+    triangles = [mesh_triangle(vertices, face, obj_path) for face in faces]
+    areas = [norm(cross(b - a, c - a)) / 2 for (a, b, c) in triangles]
+    com = sum(area * sum(triangle) / 3 for (area, triangle) in zip(areas, triangles)) /
+          sum(areas)
+    second_moment = sum(triangle_second_moment(area, triangle .- Ref(com))
+                        for (area, triangle) in zip(areas, triangles))
+    return com, (tr(second_moment) * I(3) - second_moment) / sum(areas)
+end
+
+"""The second moment ∫ r r' dA [m⁴] of a triangle of `area` [m²] whose corners lie at
+`corners` [m] from the reference."""
+triangle_second_moment(area, corners) =
+    area / 12 * (sum(r * r' for r in corners) + sum(corners) * sum(corners)')
+
+"""The corners of the face `face` of the mesh at `obj_path`, refusing one that is not a
+triangle."""
+function mesh_triangle(vertices, face, obj_path)
+    length(face) == 3 ||
+        throw(ArgumentError("$obj_path has a face of $(length(face)) corners; " *
+                            "triangulate it first"))
+    return Tuple(vertices[face])
+end
+
+"""
     build_vsm_solver(vsm_aero, vsm_set, dynamics_type, n_stations)
 
 Build the VortexStepMethod `Solver` with `vsm_set`'s solver settings, sized for the

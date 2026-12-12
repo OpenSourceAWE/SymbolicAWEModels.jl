@@ -29,7 +29,7 @@
 
 ### Changed
 
-- BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
+- BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8.1. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |
   | --- | --- |
@@ -48,7 +48,9 @@
   | `apply_tether_init_stretched_lens!`, `update_segment_lengths!`, `apply_tether_init_forces!`, `init_pulley_lengths!`, `relax_segments!` | `place!` |
   | `init_sys_struct!`, `update_mass_properties!`, `init_rest_geometry!`, `init_derived_properties!` | none: what they filled in is computed when read |
   | `AbstractTubeModel`, `SegmentType` (`POWER_LINE`, `STEERING_LINE`, `BRIDLE`) | none |
-  | `ObjAdapter`, `center_of_mass`, `calculate_inertia_tensor`, `unit_inertia_from_obj`, `unit_inertia_matrix`, `unit_inertia_vector` | none |
+  | `ObjAdapter.unit_inertia_from_obj(path)` | `unit_inertia_from_obj(path)`, the mesh's centre and its per-unit-mass inertia tensor |
+  | `ObjAdapter.center_of_mass`, `ObjAdapter.calculate_inertia_tensor` | `unit_inertia_from_obj(path)`, which returns both |
+  | `ObjAdapter.unit_inertia_matrix`, `ObjAdapter.unit_inertia_vector` | none: a wing's `unit_inertia` takes `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix |
   | `sam.sys_struct` | `sam.definition`, which a run never writes |
   | `sys.stations` | `sys.spanwise_stations` |
   | `sys.name` | `sys.metadata.name` |
