@@ -95,18 +95,15 @@ struct KinematicWingReadout
 end
 
 """
-    StationReadout(surface, angle, rate, tether_force, tether_moment, aero_moment)
+    StationReadout(surface, angle, rate, aero_moment)
 
 Where one station's results live: its twist and rate in the output buffer, and
-the bridle couple and aerodynamic hinge moment in the observable buffer. A surface
-whose twist is prescribed reports the same names, with the couple bound to zero.
+its aerodynamic hinge moment in the observable buffer.
 """
 struct StationReadout
     surface::Int
     angle::Int
     rate::Int
-    tether_force::Int
-    tether_moment::Int
     aero_moment::Int
 end
 
@@ -246,8 +243,7 @@ function station_readouts(model::KernelModel)
         output(name) = only(buffer_slots(model.system, instance, :outputs, name))
         observed(name) = only(buffer_slots(model.system, instance, :observables, name))
         push!(readouts, StationReadout(station_idx, output(:twist_angle),
-            output(:twist_vel), observed(:tether_force), observed(:tether_moment),
-            observed(:aero_moment)))
+            output(:twist_vel), observed(:aero_moment)))
     end
     return readouts
 end
@@ -283,7 +279,7 @@ drag_source(model::KernelModel, i) =
     model.wrench_instances[i] == 0 ? model.point_instances[i] : model.wrench_instances[i]
 
 """The output slots of point `i`'s world aerodynamic force, or none when it has no
-[`AeroPointForce`](@ref) — a point outside a panel-decomposed wing."""
+aero component loading it."""
 function aero_force_slots(model::KernelModel, i)
     instance, output = model.aero_force_outputs[i]
     instance == 0 && return Int[]

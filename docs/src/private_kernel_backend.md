@@ -187,7 +187,6 @@ SymbolicAWEModels.WingAeroSum
 SymbolicAWEModels.WingAero
 SymbolicAWEModels.StationDOF
 SymbolicAWEModels.twist_variables
-SymbolicAWEModels.station_diagnostics
 SymbolicAWEModels.PrescribedTwist
 SymbolicAWEModels.TwistNodePoint
 SymbolicAWEModels.station_twist
