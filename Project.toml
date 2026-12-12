@@ -56,6 +56,9 @@ MakieControlPlots = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
 [extensions]
 SymbolicAWEModelsMakieExt = ["GeometryBasics", "MakieControlPlots"]
 
+[sources]
+VortexStepMethod = {url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl", rev = "agent/410-vortexstepmethod-jl-has-drifted-from-the"}
+
 [compat]
 ADTypes = "1"
 AtmosphericModels = "0.3.13"
@@ -71,7 +74,7 @@ LaTeXStrings = "1.4.0"
 LinearAlgebra = "1"
 LinearSolve = "2, 3, 4, 5"
 Logging = "1"
-MakieControlPlots = "0.1.5"
+MakieControlPlots = "0.1.28"
 ModelingToolkit = "11"
 NonlinearSolve = "4.14, 5, 6"
 NonlinearSolveQuasiNewton = "1.12, 2"
@@ -98,6 +101,6 @@ Symbolics = "7, 8"
 TOML = "1"
 Timers = "0.1.5"
 UnPack = "1.0.2"
-VortexStepMethod = "6.1"
+VortexStepMethod = "6.3.1"
 YAML = "0.4"
 julia = "1.12, 1.13"
