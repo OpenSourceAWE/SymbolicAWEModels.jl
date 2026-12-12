@@ -10,7 +10,8 @@
 # 1. It matches forward mode entry for entry
 # 2. Every entry it writes is inside the declared sparsity pattern
 # 3. It refreshes: a second state gives a different, still correct, matrix
-# 4. `analytic_jacobian=false` leaves the solver to differentiate itself
+# 4. `analytic_jacobian=false` leaves the solver to differentiate itself, in chunks of
+#    the width its right-hand side is wrapped for
 # 5. It stays finite on a `ContinuousAero` wing, whose `aero_panel` kernel is the
 #    widest one the composition differentiates
 # 6. A plan that is not finite errors instead of reaching the solver
@@ -172,6 +173,14 @@ function continuous_wing_model()
     return sam
 end
 
+"""The argument types a solver's function wrapper `f` is compiled for."""
+wrapped_signatures(f) =
+    [wrapper.parameters[2] for wrapper in fieldtype(typeof(f), 1).parameters]
+
+"""The forward-mode choice inside the solver's `autodiff`, sparse or not."""
+solver_forward_mode(autodiff) =
+    hasproperty(autodiff, :dense_ad) ? autodiff.dense_ad : autodiff
+
 """The composed Jacobian `sam`'s problem holds, out of its function wrapper."""
 composed_jacobian(sam) = SciMLBase.unwrapped_f(sam.prob.prob.f.jac)
 
@@ -234,6 +243,16 @@ end
         plain = jacobian_test_model(; analytic_jacobian=false)
         @test isnothing(plain.prob.prob.f.jac)
         @test plain.integrator.t > 0.0
+    end
+
+    @testset "Left to the solver, is differentiated in chunks its wrapper takes" begin
+        plain = jacobian_test_model(; analytic_jacobian=false)
+        forward = solver_forward_mode(plain.integrator.alg.autodiff)
+        chunk = typeof(forward).parameters[1]
+        @test chunk == SymbolicAWEModels.KERNEL_JACOBIAN_CHUNK > 1
+        dual = ForwardDiff.Dual{typeof(forward.tag), Float64, chunk}
+        @test Tuple{Vector{dual}, Vector{dual}, Vector{Float64}, Float64} in
+              wrapped_signatures(plain.integrator.f.f)
     end
 
     @testset "Reaches the solver behind a wrapper, with its Jacobian" begin

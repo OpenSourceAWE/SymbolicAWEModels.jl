@@ -17,7 +17,8 @@ Jacobian is dense, as the monolith's is. `analytic_jacobian` hands it a
 numerically, unless [`build_jacobian`](@ref) declines to plan one; the plan is
 evaluated once at the synchronised initial state and has to be finite there
 ([`check_jacobian_finite`](@ref)). The right-hand side and the Jacobian go into the
-problem behind function wrappers, so the problem's type is the same for every model.
+problem behind function wrappers, so the problem's type is the same for every model; the
+right-hand side's takes duals of [`KERNEL_JACOBIAN_CHUNK`](@ref) partials.
 """
 function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = true,
                      prn = true)
@@ -38,7 +39,7 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
     arguments = (model.u0, model.u0, model.params, zero(step))
     problem = ODEProblem(
         ODEFunction{true, SciMLBase.FunctionWrapperSpecialize}(
-            SciMLBase.wrapfun_iip(rhs, arguments);
+            SciMLBase.wrapfun_iip(rhs, arguments, Val(KERNEL_JACOBIAN_CHUNK));
             mass_matrix = model.system.mass_matrix, jac_prototype = prototype,
             jac = wrap_jacobian(jacobian, prototype, arguments)),
         model.u0, (zero(step), step), model.params)
