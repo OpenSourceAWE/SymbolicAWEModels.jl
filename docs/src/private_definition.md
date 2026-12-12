@@ -63,7 +63,6 @@ KiteGeometry.document_cell(::SymbolicAWEModels.AbstractWinchModel)
 ## Segments, tubes and a run's reads
 
 ```@docs
-SymbolicAWEModels.body_apparent_wind
 SymbolicAWEModels.model_aero
 SymbolicAWEModels.model_vsm_set
 SymbolicAWEModels.copy_unsteady
@@ -81,6 +80,9 @@ SymbolicAWEModels.segment_diameter
 SymbolicAWEModels.segment_unit_damping
 SymbolicAWEModels.station_aero_moment
 SymbolicAWEModels.hold_station_moments!
+SymbolicAWEModels.direct_station_moment
+SymbolicAWEModels.held_station_moment
+SymbolicAWEModels.wing_force_scale
 SymbolicAWEModels.point_anchor_b
 SymbolicAWEModels.pulley_sum_len
 SymbolicAWEModels.winch_setting
@@ -93,6 +95,7 @@ SymbolicAWEModels.point_extra_mass
 SymbolicAWEModels.station_tether_load
 SymbolicAWEModels.winch_force_vector
 SymbolicAWEModels.wing_rates
+SymbolicAWEModels.wing_scalars
 ```
 
 ## Run quantities and topology
@@ -181,8 +184,10 @@ SymbolicAWEModels.tube_rest
 SymbolicAWEModels.tube_rest_value
 SymbolicAWEModels.tube_rigidity
 SymbolicAWEModels.check_tube_rigidities
+SymbolicAWEModels.check_settable
 SymbolicAWEModels.update_run_state!
 SymbolicAWEModels.validate_run
+SymbolicAWEModels.validate_point_carriers
 SymbolicAWEModels.vsm_point_to_struct
 SymbolicAWEModels.wing_apparent_wind
 SymbolicAWEModels.wing_body
