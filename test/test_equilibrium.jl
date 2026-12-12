@@ -28,12 +28,12 @@ function kernel_2plate(geometry)
 end
 
 """
-    start_at!(sam; elevation, v_wind, heading=0.0) -> SymbolicAWEModel
+    start_at!(sam; elevation, v_wind, heading=0.0, sparse=true) -> SymbolicAWEModel
 
 `sam` placed at rest at `elevation` and `heading` [deg], azimuth zero, in a wind of
-`v_wind` [m/s], with its winches braked.
+`v_wind` [m/s], with its winches braked and its Jacobian `sparse` or dense.
 """
-function start_at!(sam; elevation, v_wind, heading = 0.0)
+function start_at!(sam; elevation, v_wind, heading = 0.0, sparse = true)
     sam.set.v_wind = v_wind
     transform = sam.transforms[1]
     transform.elevation = deg2rad(elevation)
@@ -41,7 +41,7 @@ function start_at!(sam; elevation, v_wind, heading = 0.0)
     transform.heading = deg2rad(heading)
     transform.elevation_vel = transform.azimuth_vel = transform.turn_rate = 0.0
     place!(sam)
-    init!(sam; prn = false)
+    init!(sam; prn = false, sparse)
     foreach(idx -> set_run_value!(sam, :winches, idx, :brake, 1.0),
             eachindex(sam.definition.winches))
     return sam
@@ -181,6 +181,15 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         force = SymbolicAWEModels.generalized_force(problem, sam.integrator.u)
         @test SymbolicAWEModels.largest_load(problem, SymbolicAWEModels.unbalanced(
             problem, sam.integrator.u, force)) <= 1e-4 * SymbolicAWEModels.kite_load(sam)
+    end
+
+    @testset "a dense Jacobian finds the state a sparse one does" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        find_equilibrium!(particle)
+        dense = start_at!(kernel_2plate("particle_structural_geometry.yaml");
+                          elevation = 50.0, v_wind = 15.51, sparse = false)
+        @test find_equilibrium!(dense).converged
+        @test largest_distance(point_positions(dense), point_positions(particle)) < 1e-6
     end
 
     @testset "the next time step starts from the state found" begin

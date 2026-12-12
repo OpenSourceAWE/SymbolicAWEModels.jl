@@ -169,13 +169,6 @@ quaternion_turn(q) =
     reduce(hcat, [quaternion_product(q, [0.0; 0.5 .* axis]) for axis in eachcol(I(3))])
 
 """
-    skew(r) -> Matrix
-
-The matrix that takes `x` to `r × x`.
-"""
-skew(r) = [0 -r[3] r[2]; r[3] 0 -r[1]; -r[2] r[1] 0]
-
-"""
     coordinate_ranges(layout) -> (; translation, rotation, scalar)
 
 Where the translational, rotational and scalar coordinates of `layout` sit in a
@@ -333,7 +326,7 @@ are left out.
 function pose_rows(problem::EquilibriumProblem, u)
     (; layout, base) = problem
     translational = [layout.mass[first(slots)] * layout.on_kite[first(slots)] .*
-                     skew(u[layout.position[slots]] .- base)
+                     cross_matrix(u[layout.position[slots]] .- base)
                      for slots in triples(coordinate_ranges(layout).translation)]
     rotational = [quaternion_to_rotation_matrix(u[quat]) * Diagonal(inertia)
                   for (quat, inertia) in zip(eachcol(layout.quaternion),
@@ -431,6 +424,20 @@ function aero_load(problem::EquilibriumProblem, moving)
 end
 
 """
+    dense_jacobian(f, u, p, t)
+
+The Jacobian `f.jac` writes at `(u, p, t)`, filled into `f`'s Jacobian prototype, or a
+dense matrix where it has none, and returned dense.
+"""
+function dense_jacobian(f, u, p, t)
+    prototype = f.jac_prototype
+    filled = isnothing(prototype) ? zeros(length(u), length(u)) :
+             fill!(similar(prototype), 0)
+    f.jac(filled, u, p, t)
+    return Matrix(filled)
+end
+
+"""
     stiffness(problem, u, spin) -> Matrix
 
 Minus the derivative of [`generalized_force`](@ref) with respect to the coordinates, each
@@ -442,19 +449,16 @@ function stiffness(problem::EquilibriumProblem, u, spin)
     (; layout, rows, inertia) = problem
     integrator = problem.sam.integrator
     moving = in_motion(problem, u, spin)
-    jacobian = similar(integrator.f.jac_prototype, Float64)
-    integrator.f.jac(jacobian, moving, integrator.p, integrator.t)
-    rates = jacobian[rows, :]
-    circling = kron(I(length(layout.position) ÷ 3), skew(spin))
-    translations = Matrix(rates[:, layout.position]) .+
-                   Matrix(rates[:, layout.velocity]) * circling
+    rates = dense_jacobian(integrator.f, moving, integrator.p, integrator.t)[rows, :]
+    circling = kron(I(length(layout.position) ÷ 3), cross_matrix(spin))
+    translations = rates[:, layout.position] .+ rates[:, layout.velocity] * circling
     translations[1:length(layout.position), :] .-= circling * circling
-    turns = [Matrix(rates[:, quat]) * quaternion_turn(moving[quat]) .+
-             Matrix(rates[:, body_spin]) * skew(moving[body_spin])
+    turns = [rates[:, quat] * quaternion_turn(moving[quat]) .+
+             rates[:, body_spin] * cross_matrix(moving[body_spin])
              for (quat, body_spin) in zip(eachcol(layout.quaternion),
                                           eachcol(layout.spin))]
     bodies = reduce(hcat, turns; init = zeros(length(rows), 0))
-    return -inertia .* [translations bodies Matrix(rates[:, layout.scalar])] .+
+    return -inertia .* [translations bodies rates[:, layout.scalar]] .+
            aero_stiffness(problem, u, spin)
 end
 

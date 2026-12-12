@@ -15,7 +15,6 @@ SymbolicAWEModels.twist_inertia
 SymbolicAWEModels.aero_output
 SymbolicAWEModels.quaternion_product
 SymbolicAWEModels.quaternion_turn
-SymbolicAWEModels.skew
 SymbolicAWEModels.coordinate_ranges
 SymbolicAWEModels.triples
 SymbolicAWEModels.largest_norm
@@ -29,6 +28,7 @@ SymbolicAWEModels.fly!
 SymbolicAWEModels.in_motion
 SymbolicAWEModels.generalized_force
 SymbolicAWEModels.aero_load
+SymbolicAWEModels.dense_jacobian
 SymbolicAWEModels.stiffness
 SymbolicAWEModels.aero_stiffness
 SymbolicAWEModels.move
