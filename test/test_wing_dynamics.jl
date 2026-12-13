@@ -19,7 +19,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3, VortexStepMethod, KiteGeometry
+using SymbolicAWEModels: KVec3, VortexStepMethod, KiteGeometry, MonolithBackend
 using KiteUtils
 using LinearAlgebra
 using Statistics: mean
@@ -188,12 +188,12 @@ end
 # ==================== TESTS ==================== #
 
 """
-    winged_mass(set; fixed) -> SymbolicAWEModel
+    winged_mass(set; fixed, kwargs...) -> SymbolicAWEModel
 
 A free mass beside a wing without aerodynamics on the second of two bodies, `fixed` in the
-world or free.
+world or free; `kwargs` go to the model.
 """
-function winged_mass(set; fixed)
+function winged_mass(set; fixed, kwargs...)
     body(name, x; kwargs...) = Body(; name, pos_ENU=[x, 0.0, 10.0], extra_mass=1.0,
                                     extra_inertia_KA=Matrix(1.0I, 3, 3), kwargs...)
     wing = KiteGeometry.Wing(; name=:wing, pos_ENU=[5.0, 0.0, 10.0], body=:winged,
@@ -201,7 +201,7 @@ function winged_mass(set; fixed)
     sys = system_definition("winged_mass", set; wings=[wing],
         points=[Point(; name=:mass, pos_ENU=[0.0, 5.0, 10.0], extra_mass=1.0)],
         bodies=[body(:spare, 0.0), body(:winged, 5.0; fixed)])
-    return SymbolicAWEModel(set, sys)
+    return SymbolicAWEModel(set, sys; kwargs...)
 end
 
 @testset "Wing Dynamics" begin
@@ -353,7 +353,7 @@ end
     end
 
     @testset "a linear model's yaw rate is logged from the wing's own body" begin
-        free = winged_mass(set; fixed=false)
+        free = winged_mass(set; fixed=false, backend=MonolithBackend())
         test_init!(free; prn=false)
         logged = SysState(free)
         free.outputs = [free.prob.sys.body_ω_b[3, 2]]

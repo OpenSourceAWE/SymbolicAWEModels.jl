@@ -114,11 +114,8 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
     end
 
     @testset "a point's damping of two numbers is refused" begin
-        points = [Point(; name=:free, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0,
-                        model=PointModel(; body_frame_damping=[1.0, 2.0]))]
-        sys = system_definition("two_dampings", set; points)
-        @test_throws Exception run_value(SymbolicAWEModel(nothing, sys), :points, :free,
-                                         :body_frame_damping)
+        points = [Point(; name=:free, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
+        @test_throws DimensionMismatch set_body_frame_damping(points, [1.0, 2.0])
     end
 
     @testset "a tube reads into the model it names, a point into its anchor" begin

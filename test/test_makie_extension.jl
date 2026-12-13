@@ -249,15 +249,16 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
             GLMakie.to_color.([:red, :blue])
     end
 
-    @testset "a kite without a wing plots its default panels" begin
-        @test MakieControlPlots.plot([run1], [lg1]) isa GLMakie.Figure
+    @testset "a kite without a wing plots the panels that need none" begin
+        figure = MakieControlPlots.plot([run1], [lg1]; plot_wind=true)
+        @test count(block -> block isa GLMakie.Axis, figure.content) == 1
     end
 
     @testset "a flat-plate wing is drawn, its log plotted within the limits given" begin
         plate_set, plate_sys, plate_transforms = build_plate_kite(mktempdir())
         plate = SymbolicAWEModel(plate_set, plate_sys; transforms=plate_transforms)
         test_init!(plate)
-        @test length(GLMakie.plot!(GLMakie.Scene(), plate)[:vsm]) == 1
+        @test length(GLMakie.plot!(GLMakie.Scene(), plate; plot_vsm=true)[:vsm]) == 1
 
         plate_log = build_test_syslog(plate, plate_sys, 5, 0.05)
         panel(; kwargs...) = only(filter(block -> block isa GLMakie.Axis,
@@ -268,8 +269,9 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
 
         cone_lines = panel(; plot_cone_angle=true).scene.plots
         wind = plate_log.syslog.v_wind_gnd[1]
-        position = [plate_log.syslog.X[1][1], plate_log.syslog.Y[1][1],
-                    plate_log.syslog.Z[1][1]]
+        kcu = findfirst(point -> point.name == :kcu, plate_sys.points)
+        position = [plate_log.syslog.X[1][kcu], plate_log.syslog.Y[1][kcu],
+                    plate_log.syslog.Z[1][kcu]]
         angle = acosd(dot(normalize(wind), normalize(position)))
         @test any(line -> line isa GLMakie.Lines &&
                   isapprox(line[1][][1][2], angle; atol=2.0), cone_lines)
