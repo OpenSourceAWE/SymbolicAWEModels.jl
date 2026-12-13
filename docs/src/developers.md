@@ -300,6 +300,8 @@ The prompt `(ProjectName) pkg>` always tells you which project you're modifying.
 
 ### Building documentation locally
 
+The pages are the Markdown files in `docs/src`, except the Julia tutorial: edit `docs/src/literate/tutorial_julia.jl`, from which each build writes `tutorial_julia.md`.
+
 To preview documentation changes as you work:
 
 #### Using LiveServer (recommended)
