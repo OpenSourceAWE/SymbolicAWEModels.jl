@@ -54,14 +54,13 @@ sort!(wing_pts; by=p -> p.pos_ENU[2], rev=true)
 
 # Identify LE/TE pairs (LE has smaller x in CAD frame)
 n_sections = length(wing_pts) ÷ 2
-pairs = Vector{Tuple{typeof(wing_pts[1]),
-                      typeof(wing_pts[1])}}()
+section_edges = Vector{Tuple{typeof(wing_pts[1]), typeof(wing_pts[1])}}()
 for i in 1:2:length(wing_pts)
     p1, p2 = wing_pts[i], wing_pts[i+1]
     if p1.pos_ENU[1] < p2.pos_ENU[1]
-        push!(pairs, (p1, p2))  # (LE, TE)
+        push!(section_edges, (p1, p2))  # (LE, TE)
     else
-        push!(pairs, (p2, p1))
+        push!(section_edges, (p2, p1))
     end
 end
 
@@ -82,7 +81,7 @@ println()
 
     for i in 1:n
         sec = vsm_wing.unrefined_sections[i]
-        le_pt, te_pt = pairs[i]
+        le_pt, te_pt = section_edges[i]
 
         # Body-frame positions of structural points
         le_body = R' * (le_pt.pos_ENU - com)
@@ -119,8 +118,8 @@ println()
     T_bw = origin_ENU(sam, body_idx)
     panels = wing.vsm_aero.panels
 
-    for i in 1:length(pairs)
-        le_pt, te_pt = pairs[i]
+    for i in 1:length(section_edges)
+        le_pt, te_pt = section_edges[i]
 
         # Structural points in world frame (set by
         # reinit! via transforms)
@@ -206,7 +205,7 @@ end
 
     for i in 1:n
         sec = vsm_wing.unrefined_sections[i]
-        le_pt, te_pt = pairs[i]
+        le_pt, te_pt = section_edges[i]
 
         # Section LE/TE → world
         sec_le_w = R_bw * Vector(sec.LE_point) + T_bw

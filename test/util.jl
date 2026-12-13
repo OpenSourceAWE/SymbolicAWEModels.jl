@@ -371,3 +371,13 @@ function dense_jacobian(f, u, p, t)
     f.jac(filled, u, p, t)
     return Matrix(filled)
 end
+
+"""
+    replaced_base_names()
+
+The names exported by `Base` that a global of `Main` now holds something else under. Every
+test file is included in `Main`, so each one would change what later files call.
+"""
+replaced_base_names() = filter(intersect(names(Main; all=true), names(Base))) do name
+    getglobal(Main, name) !== getglobal(Base, name)
+end

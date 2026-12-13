@@ -79,5 +79,8 @@ end
         println("--> $f")
         include(f)
     end
+    @testset "no test file replaces a name of Base" begin
+        @test isempty(Base.invokelatest(replaced_base_names))
+    end
 end
 nothing
