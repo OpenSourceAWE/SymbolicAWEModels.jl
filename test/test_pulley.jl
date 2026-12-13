@@ -578,7 +578,7 @@ system:
         path = (:pulleys, 1, :damping)
         set_pulley!(:damping, 3.0)
         access = SymbolicAWEModels.parameter_access(sam, path)
-        reinit!(sam, sam.integrator; prn=false)
+        SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
         @test SymbolicAWEModels.parameter_access(sam, path) === access
         @test pulley(:damping) == row.damping
         set_pulley!(:damping, 7.0)
