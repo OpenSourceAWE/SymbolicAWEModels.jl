@@ -441,7 +441,7 @@ system:
 
         sam = SymbolicAWEModel(set, sys; transforms)
         test_init!(sam)
-        @test start_value(sys, :total_mass) == 2.3
+        @test run_value(sam, :points, :test_point, :total_mass) == 2.3
 
         # Verify point properties are preserved after init
         point(quantity) = run_value(sam, :points, :test_point, quantity)
@@ -578,8 +578,8 @@ end
     end
 
     # The KCU carries no body-frame damping, so its physics is unchanged by this.
-    @testset "free point with no wing builds and flies" begin
-        sys, transforms = load_authoring(geometry_with_wing(:kcu, "~");
+    @testset "free point with wing_idx $no_wing builds and flies" for no_wing in ("~", "0")
+        sys, transforms = load_authoring(geometry_with_wing(:kcu, no_wing);
             name="point_no_wing", set)
         free = SymbolicAWEModel(nothing, sys)
         @test isnothing(run_value(free, :points, :kcu, :owning_wing))

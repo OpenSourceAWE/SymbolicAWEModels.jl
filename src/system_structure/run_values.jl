@@ -92,7 +92,8 @@ const STATION_QUANTITIES = (
     tether_force = Derived((sam, i) -> station_tether_load(sam, i).force),
     tether_moment = Derived((sam, i) -> station_tether_load(sam, i).moment),
     aero_moment = Derived((sam, i) -> station_aero_moment(sam, i)),
-    held_aero_moment = Parameter((sam, i) -> 0.0),
+    held_aero_moment = Parameter((sam, i) ->
+        something(station_vsm(sam, i, :station_moment), 0.0)),
     moment_frac = Parameter(Authored(:moment_frac, 0.0)),
     damping = Parameter(Authored(:damping, 50.0)),
     stiffness = Parameter(Authored(:stiffness, 0.0)),
@@ -182,7 +183,6 @@ const BODY_QUANTITIES = (
         run_value(sam, Val(:bodies), body_idx, Val(:ω_b))),
     com_w = Derived((sam, body_idx) -> body_com_w(sam, body_idx)),
     com_vel = Derived((sam, body_idx) -> body_com_vel(sam, body_idx)),
-    va_b = Derived((sam, body_idx) -> body_apparent_wind(sam, body_idx)),
     total_mass = Derived((sam, body_idx) -> body_mass_properties(sam, body_idx).total_mass),
     total_com_offset_b = Derived((sam, body_idx) ->
         body_mass_properties(sam, body_idx).com_offset_b),
@@ -218,6 +218,7 @@ const BODY_QUANTITIES = (
 
 """The run's quantities of each wing that are not its body's, by name."""
 const WING_QUANTITIES = (
+    va_b = Derived((sam, wing_idx) -> wing_apparent_wind(sam, wing_idx)),
     aero = Derived((sam, wing_idx) -> sam.aero[wing_idx]),
     aero_x = Derived((sam, wing_idx) -> sam.aero[wing_idx].aero_x),
     aero_y = Derived((sam, wing_idx) -> sam.aero[wing_idx].aero_y),
@@ -438,11 +439,19 @@ function set_spec_value!(::Parameter, sam, ::Val{C}, i, ::Val{Q}, value) where {
     integrator = getfield(sam, :integrator)
     isnothing(integrator) && error("$C $i: $Q is a parameter of a run's integrator, " *
         "which init! builds; set it on the definition before init!")
+    check_settable(sam, Val(C), i, Val(Q))
     access = parameter_access(sam, (C, i, Q))
     isnothing(access) && error("$C $i: $Q is not a parameter of this model")
     write_parameter!(access, integrator, value)
     return value
 end
+
+"""Error where writing the parameter `quantity` of item `i` of `collection` of `sam` would
+leave the run inconsistent: the mass of a point whose body holds it."""
+check_settable(sam, collection, i, quantity) = nothing
+check_settable(sam, ::Val{:points}, i, ::Val{:extra_mass}) =
+    carrier_body_idx(sam, i) == 0 || error("points $i: its extra_mass is part of the " *
+        "mass and inertia its body starts a run with; set it on the definition before init!")
 
 """
     parameter_value(sam, path, default)
@@ -735,11 +744,14 @@ function body_com_vel(sam, body_idx)
               R * body_mass_properties(sam, body_idx).com_offset_b)
 end
 
-"""The apparent wind on body `body_idx` of `sam` in its body frame [m/s]."""
-body_apparent_wind(sam, body_idx) = SVector{3}(body_rotation(sam, body_idx)' *
-    (run_value(sam, Val(:bodies), body_idx, Val(:wind_vec)) -
-     run_value(sam, Val(:bodies), body_idx, Val(:vel_w)) +
-     run_value(sam, Val(:bodies), body_idx, Val(:wind_disturb))))
+"""The apparent wind on wing `wing_idx` of `sam` in its body frame [m/s]."""
+function wing_apparent_wind(sam, wing_idx)
+    body_idx = wing_body(sam, wing_idx)
+    return SVector{3}(body_rotation(sam, body_idx)' *
+        (run_value(sam, Val(:bodies), body_idx, Val(:wind_vec)) -
+         run_value(sam, Val(:bodies), body_idx, Val(:vel_w)) +
+         run_value(sam, Val(:bodies), body_idx, Val(:wind_disturb))))
+end
 
 """Reference points of the origin of wing `wing_idx` of `sam`, pairs of point index and
 weight, `nothing` for its body's position."""
@@ -831,8 +843,10 @@ end
 The mass of body `body_idx` of `sam` with the points it carries ([`carrier_body_idx`](@ref))
 as point masses of their `total_mass` at their anchors: `(; total_mass, com_offset_b,
 inertia_principal, R_b_to_p)`, its centre of mass from its origin and its principal inertia
-about it. The body of a particle wing has the mass of the wing's free points and of the
-bodies sharing a tube with its structure (KiteGeometry's `particle_wing_parts`).
+about it. An integrator keeps the ones its run started with, while these follow the mass of
+a tether reeled in or out on a carried point. The body of a particle wing has the mass of
+the wing's free points and of the bodies sharing a tube with its structure
+(KiteGeometry's `particle_wing_parts`).
 """
 function body_mass_properties(sam, body_idx)
     if body_type(sam, body_idx) == KINEMATIC
@@ -1131,7 +1145,8 @@ function flap_rest_delta(sam, station_idx)
         fore, hinge, aft = station.flap_points
         return point_flap_angle(sam, station_idx, positions[fore], positions[hinge],
                                 positions[aft],
-                                initial_rotation(sam.definition.wings[station.wing]))
+                                initial_rotation(sam.definition.bodies[
+                                    wing_body(sam, station.wing)]))
     end
     has_body_flap(station) || return 0.0
     bodies = sam.definition.bodies
@@ -1277,10 +1292,19 @@ end
 
 """The turn rate and the rates of elevation and azimuth of wing `wing_idx` of `sam`, from
 its body's pose and motion and its base point."""
-function wing_rates(sam, wing_idx)
+wing_rates(sam, wing_idx) = wing_scalars(sam, wing_idx;
+    base_point=transform_base_point(sam.transforms, wing_body(sam, wing_idx)))
+
+"""
+    wing_scalars(sam, wing_idx; base_point=0, alpha_b=zeros(3), twist_offset=0.0)
+
+The [`wing_scalar_kinematics`](@ref) of wing `wing_idx` of `sam` at the pose and motion of
+its body, about the point `base_point`, 0 for the origin, with the body-frame angular
+acceleration `alpha_b` and the twist `twist_offset` of its middle section.
+"""
+function wing_scalars(sam, wing_idx; base_point=0, alpha_b=zeros(3), twist_offset=0.0)
     body_idx = wing_body(sam, wing_idx)
     body(quantity) = collect(run_value(sam, Val(:bodies), body_idx, Val(quantity)))
-    base_point = transform_base_point(sam.transforms, body_idx)
     rel_pos = base_point == 0 ? body(:pos_w) :
         body(:pos_w) .- collect(run_value(sam, Val(:points), base_point, Val(:pos_w)))
     R_b_to_w = collect(body_rotation(sam, body_idx))
@@ -1288,8 +1312,8 @@ function wing_rates(sam, wing_idx)
     return wing_scalar_kinematics(; rel_pos, e_x,
         R_t_to_w = KiteGeometry.calc_R_t_to_w(rel_pos),
         R_v_to_w = calc_R_v_to_w(rel_pos, e_x), R_b_to_w, vel = body(:vel_w),
-        acc = body(:acc_w), omega_b = body(:ω_b), alpha_b = zeros(3),
-        va_b = collect(body_apparent_wind(sam, body_idx)), twist_offset = 0.0)
+        acc = body(:acc_w), omega_b = body(:ω_b), alpha_b = collect(alpha_b),
+        va_b = collect(wing_apparent_wind(sam, wing_idx)), twist_offset)
 end
 
 # ==================== STATE VECTOR ==================== #
