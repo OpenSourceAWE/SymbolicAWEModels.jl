@@ -176,9 +176,11 @@ function panel_contents(figure)
     end
 end
 
-# Per panel option: the y-label, the label and value of each trace, and for a panel that
-# takes one its setpoint's key, value in the panel's unit, label and final error. Values
-# follow `constant_syslog`; a straight path has no turn radius.
+"""
+Each panel option as `(option, ylabel, traces, setpoint)`: what it shows for
+`constant_syslog`, where a straight path has no turn radius, as `label => value` traces
+and a setpoint whose `value` is in the panel's unit.
+"""
 LOG_PANELS = [
     (:plot_yaw_rate, raw"$\omega \; [°/s]$",
      [raw"$\dot{\psi}$" => 0, raw"$\omega_{b,z}$" => 3], nothing),
@@ -187,30 +189,30 @@ LOG_PANELS = [
     (:plot_turn_radius, "turn radius [m]", ["r_turn" => NaN], nothing),
     (:plot_reelout, raw"$v_{ro} \; [m/s]$", [raw"$v_{ro,1}$" => 1.5], nothing),
     (:plot_tether, raw"$l_t \; [m]$", [raw"$l_t$" => 50],
-     (:l_tether, 40, "l_tether ref", "Δ=10.00 (25.0%)")),
+     (key=:l_tether, value=40, label="l_tether ref", error="Δ=10.00 (25.0%)")),
     (:plot_tether_actual, "actual tether length [m]", ["l_tether_actual" => 5], nothing),
     (:plot_aero_force, raw"$F_{a,z} \; [N]$", [raw"$F_{aero,z}$" => 100], nothing),
     (:plot_aero_moment, raw"$M_{a,z} \; [Nm]$", [raw"$M_{aero,z}$" => 7], nothing),
     (:plot_twist, raw"$\beta \; [°]$",
      [raw"$\beta_1$" => 1, raw"$\beta_2$" => 2, raw"$\beta_3$" => 3], nothing),
     (:plot_v_app, raw"$v_a \; [m/s]$", [raw"$v_a$" => 20],
-     (:v_app, 25, "v_app ref", "Δ=-5.00 (-20.0%)")),
+     (key=:v_app, value=25, label="v_app ref", error="Δ=-5.00 (-20.0%)")),
     (:plot_kite_vel, raw"$v_k \; [m/s]$", [raw"$v_k$" => 5],
-     (:v_kite, 0, "|v_kite| ref", "Δ=5.00 (N/A)")),
+     (key=:v_kite, value=0, label="|v_kite| ref", error="Δ=5.00 (N/A)")),
     (:plot_aoa, raw"$\alpha \; [°]$", [raw"$\alpha$" => 10],
-     (:aoa, 8, raw"$\alpha_{ref}$", "Δ=2.00 (25.0%)")),
+     (key=:aoa, value=8, label=raw"$\alpha_{ref}$", error="Δ=2.00 (25.0%)")),
     (:plot_sideslip, raw"$\beta \; [°]$", [raw"$\beta$" => 5], nothing),
     (:plot_heading, raw"$\psi, \chi \; [°]$", [raw"$\psi$" => 90, raw"$\chi$" => 45],
-     (:heading, 120, raw"$\psi_{ref}$", "Δ=-30.00 (-25.0%)")),
+     (key=:heading, value=120, label=raw"$\psi_{ref}$", error="Δ=-30.00 (-25.0%)")),
     (:plot_distance, raw"$r \; [m]$", [raw"$r$" => 5], nothing),
     (:plot_cone_angle, raw"$\theta_c \; [°]$", [raw"$\theta_c$" => acosd(0.6)], nothing),
     (:plot_elevation, raw"$\gamma \; [°]$", [raw"$\gamma$" => 60],
-     (:elevation, 50, raw"$\gamma_{ref}$", "Δ=10.00 (20.0%)")),
+     (key=:elevation, value=50, label=raw"$\gamma_{ref}$", error="Δ=10.00 (20.0%)")),
     (:plot_azimuth, raw"$\phi \; [°]$", [raw"$\phi$" => -20],
-     (:azimuth, -10, raw"$\phi_{ref}$", "Δ=-10.00 (-100.0%)")),
+     (key=:azimuth, value=-10, label=raw"$\phi_{ref}$", error="Δ=-10.00 (-100.0%)")),
     (:plot_wind, raw"$v_w \; [m/s]$", [raw"$v_w$" => 8], nothing),
     (:plot_winch_force, raw"$F_t \; [N]$", [raw"$F_{t,1}$" => 300],
-     (:winch_force, 200, "F_winch ref", "Δ=100.00 (50.0%)")),
+     (key=:winch_force, value=200, label="F_winch ref", error="Δ=100.00 (50.0%)")),
     (:plot_set_values, raw"$\tau \; [Nm]$", [raw"$\tau_1$" => -4], nothing),
 ]
 
@@ -381,9 +383,9 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
         constant_log = constant_syslog(Returns(nothing), plate, 4, "makie_constant_log")
         options = (; (option => true for (option, _...) in LOG_PANELS)...)
         setpoints = Dict(
-            key => fill(occursin("°", ylabel) ? deg2rad(value) : value, 4)
-            for (_, ylabel, _, setpoint) in LOG_PANELS if !isnothing(setpoint)
-            for (key, value) in [setpoint])
+            setpoint.key =>
+                fill(occursin("°", ylabel) ? deg2rad(setpoint.value) : setpoint.value, 4)
+            for (_, ylabel, _, setpoint) in LOG_PANELS if !isnothing(setpoint))
         @testset "$(length(names)) logs, setpoints $with_setpoints" for
                 names in ([nothing], ["a", "b"]), with_setpoints in (false, true)
             figure = MakieControlPlots.plot(plate, fill(constant_log, length(names));
@@ -393,8 +395,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
             for (panel, (_, ylabel, traces, setpoint)) in zip(panels, LOG_PANELS)
                 shown = with_setpoints ? setpoint : nothing
                 expected = [(label, false, value) for (label, value) in traces]
-                isnothing(shown) ||
-                    push!(expected, (shown[3], true, shown[2]))
+                isnothing(shown) || push!(expected, (shown.label, true, shown.value))
                 @test panel.ylabel == ylabel
                 @test [line[1:2] for line in panel.lines] ==
                     [(log_label(label, name), dashed)
@@ -402,7 +403,7 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
                 @test [line[3] for line in panel.lines] ≈
                     repeat(last.(expected), length(names)) nans=true rtol=1e-6
                 @test panel.texts ==
-                    (isnothing(shown) ? [] : [join(fill(shown[4], length(names)), "\n")])
+                    (isnothing(shown) ? [] : [join(fill(shown.error, length(names)), "\n")])
             end
         end
     end

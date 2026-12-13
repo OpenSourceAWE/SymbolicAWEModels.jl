@@ -1258,32 +1258,46 @@ Create a multi-panel plot of key simulation results from a `SysLog`.
 - `lg::SysLog`: The simulation log data to be plotted.
 
 # Keyword Arguments
-- `plot_default::Bool=true`: The default of the panels below marked `plot_default`; the aero force, angle of attack and heading panels need a wing and stay off without one.
-- `plot_turn_rates::Bool=false`: Show the panel with the wing's body-frame angular velocities (ω_x, ω_y, ω_z).
-- `plot_turn_radius::Bool=false`: Show signed turn radius derived from velocity and acceleration.
-- `plot_reelout::Bool=plot_default`: Show the panel with the reel-out velocities of the steering winches.
-- `plot_aero_force::Bool=plot_default`: Show the panel with the z-component of aerodynamic force.
+- `plot_default::Bool=true`: The default of the panels below marked `plot_default`; the aero
+  force, angle of attack and heading panels need a wing and stay off without one.
+- `plot_turn_rates::Bool=false`: Show the panel with the wing's body-frame angular
+  velocities (ω_x, ω_y, ω_z).
+- `plot_turn_radius::Bool=false`: Show signed turn radius derived from velocity and
+  acceleration.
+- `plot_reelout::Bool=plot_default`: Show the panel with the reel-out velocities of the
+  steering winches.
+- `plot_aero_force::Bool=plot_default`: Show the panel with the z-component of aerodynamic
+  force.
 - `plot_aero_moment::Bool=false`: Show the panel with the z-component of aerodynamic moment.
 - `plot_tether::Bool=false`: Show the panel with winched tether length.
-- `plot_tether_actual::Bool=false`: Show the panel with actual tether length from nodal positions.
+- `plot_tether_actual::Bool=false`: Show the panel with actual tether length from nodal
+  positions.
 - `plot_twist::Bool=false`: Show the panel with the twist angles for each wing group.
 - `plot_v_app::Bool=false`: Show the panel with the apparent wind speed at the wing.
 - `plot_kite_vel::Bool=false`: Show the panel with the kite's speed.
 - `plot_aoa::Bool=plot_default`: Show the panel with the angle of attack.
 - `plot_sideslip::Bool=false`: Show the panel with the sideslip angle.
-- `plot_heading::Bool=plot_default`: Show the panel with the kite's heading and course angles.
+- `plot_heading::Bool=plot_default`: Show the panel with the kite's heading and course
+  angles.
 - `plot_course::Bool=true`: Show the course in the heading panel.
 - `plot_elevation::Bool=false`: Show the panel with the kite's elevation angle.
 - `plot_azimuth::Bool=false`: Show the panel with the kite's azimuth angle.
-- `plot_distance::Bool=false`: Show the panel with the kite distance from origin (norm of position).
-- `plot_yaw_rate::Bool=false`: Show yaw rate `dψ/dt` derived from the wind-referenced heading.
-- `turn_radius_ylims::Union{Nothing,Tuple}=(0.0, 70.0)`: Y-axis limits for the turn-radius panel (`nothing` leaves autoscaling).
-- `plot_cone_angle::Bool=false`: Show the panel with the cone angle (angle between wind vector and normalized kite position).
+- `plot_distance::Bool=false`: Show the panel with the kite distance from origin (norm of
+  position).
+- `plot_yaw_rate::Bool=false`: Show yaw rate `dψ/dt` derived from the wind-referenced
+  heading.
+- `turn_radius_ylims::Union{Nothing,Tuple}=(0.0, 70.0)`: Y-axis limits for the turn-radius
+  panel (`nothing` leaves autoscaling).
+- `plot_cone_angle::Bool=false`: Show the panel with the cone angle (angle between wind
+  vector and normalized kite position).
 - `plot_wind::Bool=false`: Show the panel with the ground wind speed.
 - `plot_winch_force::Bool=plot_default`: Show the panel with the winch forces.
 - `plot_set_values::Bool=false`: Show the panel with the set torque values.
-- `setpoints::Union{Nothing,Dict}=nothing`: Setpoint series, one value per log sample, drawn dashed with the final error, under the keys `:l_tether`, `:v_app`, `:v_kite`, `:winch_force`, and in radians `:aoa`, `:heading`, `:elevation`, `:azimuth`.
-- `ylims::Union{Nothing,Dict}=nothing`: Y-axis limits `(min, max)` under the keys `:v_app`, `:aoa`, `:heading`, `:winch_force`.
+- `setpoints::Union{Nothing,Dict}=nothing`: Setpoint series, one value per log sample, drawn
+  dashed with the final error, under the keys `:l_tether`, `:v_app`, `:v_kite`,
+  `:winch_force`, and in radians `:aoa`, `:heading`, `:elevation`, `:azimuth`.
+- `ylims::Union{Nothing,Dict}=nothing`: Y-axis limits `(min, max)` under the keys `:v_app`,
+  `:aoa`, `:heading`, `:winch_force`.
 - `suffixes::Vector{String}`: One label suffix per log; defaults to the system names.
 - `size::Tuple=(1200, 800)`: Figure size in pixels.
 - `label_fontsize::Int=16`: Axis (x/y) label font size.
@@ -1365,7 +1379,7 @@ end
 
 Add to `panels` the panel showing, for each `(sam, syslog, suffix)` of `runs`, the
 `label => values` pairs `traces(sam, syslog)` returns, where `values` start at the log's
-first sample. Beside each log that has any, the `setpoint` is drawn dashed, and the panel
+first sample. For each log with traces, the `setpoint` is drawn dashed, and the panel
 states how far that log's first trace ends from it. A panel without traces is left out.
 """
 function add_panel!(traces, panels, runs, ylabel; ylim=nothing, setpoint=nothing,
@@ -1535,8 +1549,8 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
     names = something(suffixes, [sam.definition.metadata.name for sam in sams])
     log_suffixes = length(logs) == 1 ? [""] : [" ($name)" for name in names]
     runs = [(sams[i], logs[i].syslog, log_suffixes[i]) for i in eachindex(logs)]
-    setpoint(key) = isnothing(setpoints) ? nothing : get(setpoints, key, nothing)
-    ylim(key) = isnothing(ylims) ? nothing : get(ylims, key, nothing)
+    setpoint(key) = get(something(setpoints, Dict()), key, nothing)
+    ylim(key) = get(something(ylims, Dict()), key, nothing)
 
     panels = []
     if plot_yaw_rate
