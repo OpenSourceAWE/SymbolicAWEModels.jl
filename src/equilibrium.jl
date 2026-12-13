@@ -192,6 +192,8 @@ struct EquilibriumProblem{S}
     rows::Vector{Int}
     "ground-station position the pose turns about [m]"
     base::Vector{Float64}
+    "the ODE state whose pose is held"
+    start::Vector{Float64}
 end
 
 function EquilibriumProblem(sam::SymbolicAWEModel)
@@ -201,7 +203,7 @@ function EquilibriumProblem(sam::SymbolicAWEModel)
                                               first(transforms)))
     rows = [layout.velocity; vec(layout.spin); layout.scalar_rate]
     inertia = [layout.mass; vec(layout.inertia); layout.scalar_inertia]
-    return EquilibriumProblem(sam, layout, inertia, rows, base)
+    return EquilibriumProblem(sam, layout, inertia, rows, base, copy(sam.integrator.u))
 end
 
 """
@@ -221,6 +223,41 @@ function pose_rows(problem::EquilibriumProblem, u)
                                              eachcol(layout.inertia))]
     return [reduce(hcat, translational; init = zeros(3, 0)) reduce(hcat, rotational;
             init = zeros(3, 0)) zeros(3, length(layout.scalar))]
+end
+
+"""
+    pose_turn(problem, u) -> Vector
+
+The mass-weighted rotation [kg m²] that takes the kite from `problem.start`, moved along
+its tether to the distance it has at `u`, to `u`: zero where the pose is held.
+"""
+function pose_turn(problem::EquilibriumProblem, u)
+    (; layout, start) = problem
+    change = coordinate_change(problem, start, u)
+    change[coordinate_ranges(layout).translation] .*=
+        kite_distance(problem, u) / kite_distance(problem, start)
+    return pose_rows(problem, start) * change
+end
+
+"""
+    kite_distance(problem, u) -> Float64
+
+The mass-weighted distance of the kite from the base at `u` [√kg m], tethers left out.
+"""
+kite_distance(problem::EquilibriumProblem, u) =
+    norm(sqrt.(problem.layout.mass .* problem.layout.on_kite) .*
+         vec(reshape(u[problem.layout.position], 3, :) .- problem.base))
+
+"""
+    hold_pose(problem, u) -> Vector
+
+`u` turned back towards the pose held at `problem.start` by the smallest step, weighted
+by each coordinate's inertia, that cancels its [`pose_turn`](@ref) to first order.
+"""
+function hold_pose(problem::EquilibriumProblem, u)
+    pose = pose_rows(problem, u)
+    mobility = pose' ./ problem.inertia
+    return move(problem, u, -mobility * ((pose * mobility) \ pose_turn(problem, u)))
 end
 
 """
@@ -440,7 +477,8 @@ function balance_rounds!(problem::EquilibriumProblem, reference; rtol, max_round
         if rounds > 0
             push!(outputs, coordinate_change(problem, reference, u))
             length(inputs) > 5 && (popfirst!(inputs); popfirst!(outputs))
-            predicted = move(problem, reference, next_input(inputs, outputs))
+            predicted = hold_pose(problem, move(problem, reference,
+                                                next_input(inputs, outputs)))
             u, loads = loads_towards!(problem, solved, predicted, rtol)
             loads.solved && (solved = u)
         end
@@ -517,7 +555,7 @@ function settle_structure(problem::EquilibriumProblem, u, force, tolerance;
         (; step, damping, smallest) = descent_step(problem, u, force, damping)
         step = limit_step(problem, step, move_limit, turn_limit)
         α = line_search(problem, u, step, -dot(force, step))
-        u = move(problem, u, α .* step)
+        u = hold_pose(problem, move(problem, u, α .* step))
         force = generalized_force(problem, u)
         residual = largest_load(problem, unbalanced(problem, u, force))
         damping = α < 0.25 ? max(4damping, smallest) : α == 1 ? damping / 2 : damping

@@ -117,7 +117,7 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         stretch!(sam, 1.05)
         result = find_equilibrium!(sam)
         @test result.converged
-        @test largest_distance(point_positions(sam), plain) < 1e-3
+        @test largest_distance(point_positions(sam), plain) < 2e-4
         problem = EquilibriumProblem(sam)
         @test all(iszero, sam.integrator.u[problem.rows])
         resolved = loads_at!(problem, copy(sam.integrator.u), 1e-4)
