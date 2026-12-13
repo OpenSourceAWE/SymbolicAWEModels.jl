@@ -57,7 +57,7 @@ MakieControlPlots = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
 SymbolicAWEModelsMakieExt = ["GeometryBasics", "MakieControlPlots"]
 
 [sources]
-VortexStepMethod = {url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl", rev = "agent/410-vortexstepmethod-jl-has-drifted-from-the"}
+VortexStepMethod = {url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl", rev = "agent/SymbolicAWEModels.jl-514"}
 
 [compat]
 ADTypes = "1"

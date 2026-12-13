@@ -3365,8 +3365,8 @@ version = "1.29.0"
 
 [[deps.VortexStepMethod]]
 deps = ["Arrow", "Colors", "DefaultApplication", "DelimitedFiles", "DifferentiationInterface", "FiniteDiff", "ForwardDiff", "Interpolations", "LaTeXStrings", "LinearAlgebra", "Logging", "Measures", "NPZ", "NonlinearSolve", "Parameters", "Pkg", "PreallocationTools", "PrecompileTools", "Printf", "RecursiveArrayTools", "SciMLBase", "Serialization", "StaticArrays", "Statistics", "StructMapping", "Timers", "Xfoil", "YAML"]
-git-tree-sha1 = "c2f01eaa109160c5a046a4fadc78d7cdd1f762e4"
-repo-rev = "agent/410-vortexstepmethod-jl-has-drifted-from-the"
+git-tree-sha1 = "a12a7eb3912e8a5d0ee44c966bf305112ca2e3fa"
+repo-rev = "agent/SymbolicAWEModels.jl-514"
 repo-url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl"
 uuid = "ed3cd733-9f0f-46a9-93e0-89b8d4998dd9"
 version = "6.3.1"
