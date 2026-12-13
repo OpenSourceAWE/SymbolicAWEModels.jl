@@ -282,6 +282,8 @@ wing keeps the forces of its last converged solve. `vsm_interval` is untouched, 
 the next scheduled update solves again. `next_step!(sam; vsm_warn_on_fail=false)`
 throws instead, as does a wing none of whose solves has converged yet.
 [`find_equilibrium!`](@ref) goes only part of the way to a shape whose solve misses.
+With the artificial viscosity on it searches without it first, which settles from stalled
+starts the viscosity alone does not, and then settles the state found with it.
 The assertions on an already corrupted frozen state — a non-finite point force
 or traction pattern — are `AssertionError` and stay fatal.
 

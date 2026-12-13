@@ -43,6 +43,40 @@ parameter sync.
 """
 has_vsm_wing(sam) = any(has_vsm_engine, sam.aero)
 
+"""
+    vsm_solvers(sam) -> Vector
+
+The VSM solver of each wing of the run `sam` whose aero mode has one.
+"""
+vsm_solvers(sam) = [mode.vsm_solver for mode in sam.aero if has_vsm_engine(mode)]
+
+"""
+    has_artificial_viscosity(sam) -> Bool
+
+Whether any VSM solver of `sam` solves with its artificial viscosity on.
+"""
+has_artificial_viscosity(sam) =
+    any(solver -> solver.is_with_artificial_viscosity, vsm_solvers(sam))
+
+"""
+    without_artificial_viscosity(action, sam)
+
+Call `action()` with the artificial viscosity of every VSM solver of `sam` off, put each
+back as it was and return what `action` did.
+"""
+function without_artificial_viscosity(action, sam)
+    solvers = vsm_solvers(sam)
+    settings = [solver.is_with_artificial_viscosity for solver in solvers]
+    foreach(solver -> solver.is_with_artificial_viscosity = false, solvers)
+    try
+        return action()
+    finally
+        foreach(solvers, settings) do solver, setting
+            solver.is_with_artificial_viscosity = setting
+        end
+    end
+end
+
 # ==================== interface: diagnostics ==================== #
 
 """

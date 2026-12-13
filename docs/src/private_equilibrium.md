@@ -33,6 +33,7 @@ SymbolicAWEModels.line_search
 SymbolicAWEModels.limit_step
 SymbolicAWEModels.descent_step
 SymbolicAWEModels.loads_at!
+SymbolicAWEModels.balance_rounds!
 SymbolicAWEModels.loads_towards!
 SymbolicAWEModels.in_equilibrium
 SymbolicAWEModels.settle_structure

@@ -12,6 +12,7 @@
 - `plot(SymbolicAWEModel(nothing, sys))` draws a definition at the pose a run of it starts from.
 - A log carries each VSM panel's circulation, in the `SysState`'s `gamma_distribution`, and `update_from_sysstate!` restores it, so a run resumed from a logged state gets the same aerodynamics.
 - The Breukels functions take their constants as an optional last argument, `breukels_constants(parameters)`, by default KiteGeometry's.
+- `find_equilibrium!(sam)` moves a run on the `KernelBackend` to its quasi-steady state at rest, its pose held, with the aerodynamics solved on its own shape. It goes only part of the way to a shape whose solve misses, never reports such a shape as converged, and returns the count as `vsm_misses`. With VortexStepMethod's artificial viscosity on, it searches without it first and then settles with it.
 - The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 
 ### Fixed
@@ -33,7 +34,7 @@
 
 ### Changed
 
-- `next_step!` flies on through a VSM solve that does not converge, on the circulation and forces of the last one that did, with a warning and the miss counted in `sam.vsm_misses`. It threw a `SolveFailure`, which `vsm_warn_on_fail=false` still gives, as does a failure before any solve converged. `find_equilibrium!` goes only part of the way to a shape whose solve misses, never reports such a shape as converged, and returns the count as `vsm_misses`.
+- `next_step!` flies on through a VSM solve that does not converge, on the circulation and forces of the last one that did, with a warning and the miss counted in `sam.vsm_misses`. It threw a `SolveFailure`, which `vsm_warn_on_fail=false` still gives, as does a failure before any solve converged.
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8.1. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |

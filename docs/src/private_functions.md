@@ -272,6 +272,9 @@ SymbolicAWEModels.AeroSpec
 SymbolicAWEModels.setup_model_aero!
 SymbolicAWEModels.couples_to_sections
 SymbolicAWEModels.has_vsm_wing
+SymbolicAWEModels.vsm_solvers
+SymbolicAWEModels.has_artificial_viscosity
+SymbolicAWEModels.without_artificial_viscosity
 SymbolicAWEModels.calc_side_slip
 SymbolicAWEModels.validate_aero_component
 SymbolicAWEModels.validate_aero_structure

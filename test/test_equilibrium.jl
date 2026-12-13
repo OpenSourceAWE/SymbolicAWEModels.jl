@@ -12,7 +12,8 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KernelBackend, EquilibriumProblem, loads_at!, next_input
+using SymbolicAWEModels: KernelBackend, EquilibriumProblem, generalized_force,
+    largest_load, loads_at!, next_input, sync_aero_params!, unbalanced
 using KiteUtils
 using LinearAlgebra
 using Base.CoreLogging: NullLogger, with_logger
@@ -103,9 +104,12 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test largest_distance(equilibrium, start) > 0.1
     end
 
-    @testset "a $name kite in wind settles under the aerodynamics of its own shape" for
-            (name, sam) in (("particle", particle), ("rigid", rigid))
-        start_at!(sam; elevation = 50.0, v_wind = 15.51)
+    # At both elevations the rigid kite starts stalled.
+    @testset "a $name kite in wind at $(elevation)° settles under the aerodynamics of its \
+              own shape" for (name, sam) in (("particle", particle), ("rigid", rigid)),
+            elevation in (50.0, 44.0)
+        @test sam.aero[1].vsm_solver.is_with_artificial_viscosity
+        start_at!(sam; elevation, v_wind = 15.51)
         start = copy(sam.integrator.u)
         @test find_equilibrium!(sam).converged
         plain = point_positions(sam)
@@ -116,8 +120,12 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test largest_distance(point_positions(sam), plain) < 1e-3
         problem = EquilibriumProblem(sam)
         @test all(iszero, sam.integrator.u[problem.rows])
-        resolved = loads_at!(problem, copy(sam.integrator.u), 1e-4)
+        u = copy(sam.integrator.u)
+        resolved = loads_at!(problem, u, 1e-4)
         @test resolved.residual <= resolved.tolerance
+        sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
+        carried = unbalanced(problem, u, generalized_force(problem, u))
+        @test largest_load(problem, carried) <= resolved.tolerance
     end
 
     @testset "a shape the aerodynamics miss is approached in part" begin
@@ -164,9 +172,12 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
     @testset "damping does not move the equilibrium" begin
         start_at!(particle; elevation = 50.0, v_wind = 15.51)
         start = copy(particle.integrator.u)
+        gamma = SymbolicAWEModels.circulation(particle, 1)
+        start_gamma = copy(gamma)
         find_equilibrium!(particle)
         undamped = point_positions(particle)
         SymbolicAWEModels.settle!(particle, start)
+        copyto!(gamma, start_gamma)
         damp_points!(particle, 5.0)
         find_equilibrium!(particle)
         damp_points!(particle, 0.0)
