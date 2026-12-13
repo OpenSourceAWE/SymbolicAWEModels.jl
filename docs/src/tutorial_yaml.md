@@ -103,7 +103,7 @@ set.v_wind = 0.0
 
 sys, transforms = load_authoring("simple_tether.yaml";
     name="simple_tether", set=set)
-sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
+sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam)
 
 for _ in 1:100
@@ -221,14 +221,14 @@ points:
 | `body` | Ref/nothing | nothing | `BODY_STATIC`: body the point rides |
 | `tube` | Ref/nothing | nothing | `BODY_STATIC`: Timoshenko tube the point rides |
 | `extra_mass` | Float | 0.0 | Additional mass [kg] |
-| `body_frame_damping` | Float | 0.0 | Damping in body frame [Ns/m] |
-| `world_frame_damping` | Float | 0.0 | Damping in world frame [Ns/m] |
+| `body_frame_damping` | Float | 0.0 | Damping per unit mass against its wing's frame [1/s] |
+| `world_frame_damping` | Float | 0.0 | Damping per unit mass in the world frame [1/s] |
 | `area` | Float | 0.0 | Cross-sectional area for drag [m^2] |
 | `drag_coeff` | Float | 0.0 | Drag coefficient |
 | `fix_sphere` | Bool | false | Constrain the point to a sphere |
 | `fix_static` | Bool | false | Dynamically freeze the point position |
 
-A `BODY_STATIC` point rides a rigid body (`body:`, or `wing:` for a wing body)
+A `BODY_STATIC` point rides a rigid body (`body:`, or `wing_idx:` for a wing's body)
 or a Timoshenko tube (`tube:`); its body-frame offset is derived from its initial pose.
 
 ### Segments

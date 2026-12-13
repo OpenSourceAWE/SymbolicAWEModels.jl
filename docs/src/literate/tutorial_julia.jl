@@ -18,8 +18,8 @@
 # The construction workflow has four steps:
 #
 # 1. **Define components** — create KiteGeometry `Point` and `Segment`
-#    rows, the `Material` table the segments name, a KiteGeometry
-#    `Transform`, and optionally `Tether`, `Winch` and `Pulley` rows
+#    rows, a KiteGeometry `Transform`, and optionally `Tether`, `Winch`
+#    and `Pulley` rows
 # 2. **Assemble** — pass the rows to [`system_definition`](@ref), which
 #    builds and places the `SystemDefinition`
 # 3. **Run** — wrap it in a [`SymbolicAWEModel`](@ref), the run of the
@@ -334,7 +334,7 @@ SymbolicAWEModels.record(lg, sam,                                 #hide
 # |------|------------|-------|---------|
 # | `Point` | `Point(; name, pos_ENU, fixed, body, tube, extra_mass, model)` | [`PointModel`](@ref) | Mass node |
 # | `Segment` | `KiteGeometry.line_segment(name, (p_i, p_j), set; ...)` | [`SegmentSpring`](@ref) | Spring-damper |
-# | `Tether` | `Tether(; name, segments, start_point, end_point, ...)` | — | Winch-controlled segments |
+# | `Tether` | `Tether(; name, segments, start_point, end_point, ..., model)` | [`TetherModel`](@ref) | Winch-controlled segments |
 # | `Winch` | `Winch(; name, tethers, winch_point, gear_ratio, drum_radius, model)` | [`WinchModel`](@ref) | Torque-controlled motor |
 # | `Pulley` | `Pulley(; name, segments, model)` | [`PulleyModel`](@ref) | Equal-tension constraint |
 # | `SpanwiseStation` | `SpanwiseStation(; name, wing, points, model)` | [`StationModel`](@ref) | Wing twist section |

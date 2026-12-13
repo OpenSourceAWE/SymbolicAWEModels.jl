@@ -18,7 +18,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3
+using SymbolicAWEModels: KVec3, KiteGeometry
 using KiteUtils
 using LinearAlgebra
 
@@ -136,18 +136,19 @@ environment:
         sam2 = SymbolicAWEModel(set, sys2)
         test_init!(sam2)
         rb(quantity) = run_value(sam2, :bodies, :body2, quantity)
-        # identity orientation: com_w = pos_w + offset
-        @test rb(:com_w) ≈ rb(:pos_w) .+ offset atol=1e-6
+        @test rb(:com_w) ≈ [1.5, 2.0, 5.0] atol=1e-6
+        t_before = sam2.integrator.t
         for _ in 1:10
             next_step!(sam2; dt=0.01, vsm_interval=0)
         end
-        R_b_to_w = SymbolicAWEModels.quaternion_to_rotation_matrix(rb(:Q_b_to_w))
-        @test rb(:com_w) ≈ rb(:pos_w) .+ R_b_to_w * offset atol=1e-5
+        fall = 9.81 * (sam2.integrator.t - t_before)^2 / 2
+        @test rb(:com_w) ≈ [1.5, 2.0, 5.0 - fall] atol=1e-4
+        @test rb(:pos_w) ≈ [1.0, 2.0, 5.0 - fall] atol=1e-4
         @test norm(rb(:ω_b)) < 1e-6
     end
 
     # A transform must reposition AND reorient a rigid body, like a wing.
-    # Tested at the SystemDefinition level (reinit!), no ODE compilation.
+    # Tested at the SystemDefinition level (place!), no ODE compilation.
     @testset "Transform repositions and rotates a rigid body" begin
         ground = Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true)
         body3 = Body(; name=:body3, pos_ENU=[100.0, 0.0, 0.0], extra_mass=1.0,
@@ -171,7 +172,7 @@ environment:
         @test R_b_to_w[:, 1] ≈ normalize(KVec3(1.0, 0.0, 1.0)) atol=1e-6
         # the body-anchored point rides the rotated body
         @test sys3.points[:tip].pos_ENU ≈ origin(sys3) atol=1e-6
-        # idempotent across a second reinit!
+        # idempotent across a second place!
         place!(sys3, [tf])
         @test origin(sys3) ≈ KVec3(r, 0.0, r) atol=1e-6
     end
@@ -195,7 +196,7 @@ environment:
         sam4 = SymbolicAWEModel(set, sys4)
         test_init!(sam4)
         rb(quantity) = run_value(sam4, :bodies, :carrier, quantity)
-        @test rb(:com_w) ≈ rb(:pos_w) .+ [1/3, 0.0, 0.0] atol=1e-6
+        @test rb(:com_w) ≈ [1/3, 0.0, 10.0] atol=1e-6
         vel_before = rb(:com_vel)
         t_before = sam4.integrator.t
         for _ in 1:10
@@ -204,6 +205,43 @@ environment:
         acc = (rb(:com_vel) - vel_before) / (sam4.integrator.t - t_before)
         @test acc ≈ [0.0, 0.0, -9.81] atol=0.1
         @test norm(rb(:ω_b)) < 1e-6
+    end
+
+    @testset "a point's carrier is one body or one Timoshenko tube" begin
+        carrier(name, x) = Body(; name, pos_ENU=[x, 0.0, 10.0], extra_mass=2.0,
+                                extra_inertia_KA=Matrix(Diagonal(inertia)))
+        both = Point(; name=:both, pos_ENU=[0.0, 0.0, 10.0], body=:root, fixed=true)
+        fixed_rider = system_definition("fixed_rider", set; points=[both],
+                                        bodies=[carrier(:root, 0.0)])
+        @test_throws "Point both is fixed in the world and rides body" init!(
+            SymbolicAWEModel(set, fixed_rider); prn=false)
+
+        hinge = Tube(; name=:hinge, bodies=(:root, :tip), diameter=0.1, pressure=3e4,
+            material=:breukels2011,
+            model=ElasticTubeModel(; stiffness_axial=1.0, stiffness_shear=1.0,
+                                   stiffness_torsion=1.0, stiffness_bending=1.0))
+        materials = [Material(; name=:breukels2011, law="breukels2011",
+            parameters=KiteGeometry.tube_law_parameters(:breukels2011))]
+        rider = Point(; name=:rider, pos_ENU=[0.5, 0.0, 10.0], tube=:hinge)
+        tube_rider = system_definition("tube_rider", set; points=[rider], materials,
+            bodies=[carrier(:root, 0.0), carrier(:tip, 1.0)], tubes=[hinge])
+        @test_throws "Point rider rides tube hinge" init!(
+            SymbolicAWEModel(set, tube_rider); prn=false)
+    end
+
+    @testset "the mass of a riding point is set before the run starts" begin
+        carrier = Body(; name=:carrier, pos_ENU=[0.0, 0.0, 10.0], extra_mass=2.0,
+                       extra_inertia_KA=Matrix(Diagonal(inertia)))
+        rider = Point(; name=:rider, pos_ENU=[1.0, 0.0, 10.0], body=:carrier,
+                      extra_mass=1.0)
+        free = Point(; name=:free, pos_ENU=[5.0, 0.0, 10.0], extra_mass=1.0)
+        mixed = SymbolicAWEModel(set, system_definition("rider_mass", set;
+            points=[rider, free], bodies=[carrier]))
+        test_init!(mixed; prn=false)
+        @test_throws "set it on the definition" set_run_value!(mixed, :points, :rider,
+                                                               :extra_mass, 3.0)
+        set_run_value!(mixed, :points, :free, :extra_mass, 3.0)
+        @test run_value(mixed, :points, :free, :total_mass) ≈ 3.0
     end
 
     rm(tmpdir; recursive=true)

@@ -113,6 +113,11 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
         @test point.model.world_frame_damping === 4.0
     end
 
+    @testset "a point's damping of two numbers is refused" begin
+        points = [Point(; name=:free, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
+        @test_throws DimensionMismatch set_body_frame_damping(points, [1.0, 2.0])
+    end
+
     @testset "a tube reads into the model it names, a point into its anchor" begin
         beam(tubes) = """
             bodies:
