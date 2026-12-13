@@ -348,7 +348,7 @@ wings:
       aero_z_offset: 0.0              # [m] shift of the aero panels along body z
 ```
 
-Set `aero_z_offset` when a `RIGID_DYNAMICS` kite is unstable in pitch: a positive value moves the aerodynamic force away from the tether, further from the body's centre of mass, which stabilises it, and a negative value does the opposite. Start at `1.0` and lower it to the smallest value that keeps the kite stable, since the longer arm adds a pitching moment the real kite does not have and shifts the angle of attack it settles at.
+Set `aero_z_offset` when a `RIGID_DYNAMICS` kite is unstable in pitch. A positive value stabilises: it shifts the aerodynamic force along body `+z`, away from the tether, which gives it a longer arm about the centre of mass. Start at `1.0` and lower it to the smallest value that still works, since the longer arm also adds a pitching moment the real kite does not have and so moves the angle of attack it settles at. A `PARTICLE_DYNAMICS` wing ignores it.
 
 Mass properties (`extra_mass`, `com`, `unit_inertia`) are optional columns; `com`
 and `unit_inertia` are computed from the wing's `.obj` mesh when omitted, if one is
