@@ -93,24 +93,37 @@ include("pitching_wing.jl")
     end
 
     @testset "lift error of the separation lag and the stall delay on every section" begin
-        # Error over all runs of a set: the polar without lags, both lags, both lags with
-        # the stall delay. The constants come from the first set alone.
-        expected = (; glasgow_naca0012=(0.507, 0.300, 0.135),
-                    glasgow_naca0015=(0.379, 0.221, 0.107),
-                    ames_slow=(0.583, 0.362, 0.258),
-                    ames_fast=(0.407, 0.247, 0.308),
-                    piziali_naca0015=(0.372, 0.249, 0.127),
-                    glasgow_naca0021=(0.279, 0.180, 0.108),
-                    osu_s809=(0.240, 0.163, 0.138))
+        # Error over all runs of a set: the polar without lags, both lags, both lags at the
+        # time constant fitted on the first set, both lags with the stall delay fitted on
+        # it, and the separation free at every sample.
+        expected = (; glasgow_naca0012=(0.507, 0.300, 0.256, 0.135, 0.060),
+                    glasgow_naca0015=(0.379, 0.221, 0.207, 0.107, 0.049),
+                    ames_slow=(0.583, 0.362, 0.352, 0.258, 0.120),
+                    ames_fast=(0.407, 0.247, 0.303, 0.308, 0.091),
+                    piziali_naca0015=(0.372, 0.249, 0.214, 0.127, 0.041),
+                    glasgow_naca0021=(0.279, 0.180, 0.175, 0.108, 0.017),
+                    osu_s809=(0.240, 0.163, 0.158, 0.138, 0.032))
         lags = (; wagner=WING_LAG, separation=WING_LAG)
         choices = (UnsteadyAero(), UnsteadyAero(; lags...),
+                   UnsteadyAero(; lags..., separation_chords=8),
                    UnsteadyAero(; lags..., stall_delay=true))
         for (name, set) in pairs(LOOP_SETS)
             panel = static_panel(set)
             errors = [shared_error(loop_errors(section_lag_model(panel, unsteady), set)[1])
                       for unsteady in choices]
+            push!(errors, shared_error(free_separation_errors(panel, set)))
             @test errors ≈ collect(expected[name]) atol = 0.003
         end
+    end
+
+    @testset "only the thinner section's static stall depends on the way it is reached" begin
+        # Lift on the way up less that on the way down, in quarter degrees.
+        hysteresis = static_hysteresis(LOOP_SETS.glasgow_naca0012)
+        band = hysteresis.alpha[hysteresis.excess .> 0.2]
+        @test extrema(band) == (14.0, 15.75)
+        @test length(band) == 8
+        @test maximum(hysteresis.excess) ≈ 0.51 atol = 0.01
+        @test maximum(static_hysteresis(LOOP_SETS.glasgow_naca0021).excess) < 0.2
     end
 
     @testset "a polar without a zero-lift angle is refused" begin

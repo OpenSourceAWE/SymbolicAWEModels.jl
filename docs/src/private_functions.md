@@ -342,6 +342,7 @@ SymbolicAWEModels.evaluate_polar
 SymbolicAWEModels.flow_curvature_enabled
 SymbolicAWEModels.wagner_enabled
 SymbolicAWEModels.separation_enabled
+SymbolicAWEModels.stall_delay_enabled
 SymbolicAWEModels.validate_lags
 SymbolicAWEModels.lag_units
 SymbolicAWEModels.lag_unit_sections
@@ -357,12 +358,17 @@ SymbolicAWEModels.separation_wing_eqs
 SymbolicAWEModels.panel_mean
 SymbolicAWEModels.separation_polars
 SymbolicAWEModels.separation_lag_eqs
+SymbolicAWEModels.stall_delay_eqs
+SymbolicAWEModels.stall_angle_shift
+SymbolicAWEModels.STALL_RATE_CHORDS
+SymbolicAWEModels.STALL_SHIFT_LIMIT
 SymbolicAWEModels.separation_slots
 SymbolicAWEModels.separation_panel_eqs
 SymbolicAWEModels.panel_lift
 SymbolicAWEModels.set_continuous_polars!
 SymbolicAWEModels.seed_lag_states!
 SymbolicAWEModels.settle_lags!
+SymbolicAWEModels.settle_stall_delay!
 SymbolicAWEModels.LagSlots
 SymbolicAWEModels.monolith_lag_slots
 SymbolicAWEModels.panel_chord_width

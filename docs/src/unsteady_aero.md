@@ -9,12 +9,14 @@ flies the wing with:
 ```julia
 unsteady = UnsteadyAero(; apparent_mass=1.0,     # thin-plate value
                         wagner=WING_LAG,         # circulation lag, one for the wing
-                        separation=SECTION_LAG)  # stall lag, one per section
+                        separation=SECTION_LAG,  # stall lag, one per section
+                        stall_delay=true)        # stall and reattachment come later
 sam = SymbolicAWEModel(set, sys; transforms,
                         aero=Dict(:main_wing => ContinuousAero(; unsteady)))
 ```
 
-They are independent — any of them can be used alone. The two lags carry states and
+They are independent — any of them can be used alone, except that `stall_delay` refines
+the separation lag and needs it. The two lags carry states and
 take a `LagScope`: `NO_LAG`, `WING_LAG` or `SECTION_LAG` (see
 [Lag scopes](@ref)). They need a `PARTICLE_DYNAMICS` wing flown with `ContinuousAero`
 or `AeroPressure`, the modes that read their polars per panel.
@@ -238,7 +240,8 @@ the sources state the constant in semichords, `c/(2V)`, so their values are twic
 uses about 8 semichords (QBlade), as does Faber (2018), citing Hansen et al. (2006);
 OpenFAST's Øye option puts it "usually around 6" semichords (OpenFAST), and Faber
 (2018) gives 6 semichords for the boundary-layer lag of Hansen, Gaunaa & Madsen (2004) in HAWC2. That is
-`T` from 3 to 5. Øye's own paper was not available to check its value.
+`T` from 3 to 5. Larsen (2005, p. 70) reports that Øye himself proposed the rate `V/(4c)`,
+which is `T = 4`; Øye's own paper was not available to check it.
 
 This is a hybrid, as in OpenFAST and QBlade: Øye's single separation state with the
 polar split of Hansen, Gaunaa & Madsen (2004). Øye's own model read the separated lift from an empirical
@@ -287,10 +290,47 @@ there for that solve only, so the frozen induced velocity is the one of the wing
 flies. `panel_separation(sam, wing_idx)` returns each refined panel's separation, 1
 attached and 0 separated: that is how a run reports which panels are stalled.
 
-`separation_chords` and `separation_start` are registered parameters, retuned without
-a rebuild; only the `separation` scope is structure. A panel with flap polars
+`separation_chords`, `separation_start` and `stall_delay_chords` are registered
+parameters, retuned without a rebuild; only the `separation` scope and `stall_delay` are
+structure. A panel with flap polars
 (`POLAR_MATRICES`) or a lift polar that never rises through zero lift is refused at
 build, since it has no attached lift by angle alone.
+
+### The stall delay
+
+With the lag alone, `f` heads for its static value at the angle of this instant, so a
+section pitching up starts to separate as soon as it passes its static stall angle. A
+measured section does not: its flow holds on for several chords more, then a vortex
+forms at the leading edge, and on the way down it reattaches later than its static polar.
+`stall_delay = true` adds that delay after Goman and Khrabrov, who read the static
+separation at an earlier angle (Ayancik & Mulleners 2022, Eq. 2.1):
+
+```
+df/dt = (f_st(α - Δ) - f) / τ,      Δ = T_d·(c/V)·dα/dt
+```
+
+`T_d` is `stall_delay_chords`. The rate `dα/dt` would be a state derivative on the
+right-hand side, so one more state per lag unit follows the angle one chord behind and the
+difference stands for the rate:
+
+```
+dα_l/dt = (α - α_l)·V/c,      Δ = L·tanh(T_d·(α - α_l)/L),      L = 10°
+```
+
+The filter and the limit `L` are this package's own. A sudden gust moves `α - α_l` by its
+whole step, and without the limit `Δ` would be seven times that step; `L` is fixed, and
+all results below include it. In steady flow `α_l = α`, so `Δ = 0` and the static polar is
+unchanged; `init!` starts `α_l` there.
+
+The lift itself gains no extra term. While `f` is still high past the static stall angle,
+the section reads its lift close to the attached line, which is where the lift of the
+leading-edge vortex shows up in this model. It has no vortex that travels, so it says
+nothing about the pitching-moment break the vortex causes: drag and moment keep their static
+polars, with and without the delay.
+
+With the delay the two constants are fitted together and default to
+`separation_chords = 2.5` and `stall_delay_chords = 7`. A `separation_chords` fitted without
+the delay (4, or the 8 found below) does not carry over: it was standing in for the delay.
 
 ### Stall branches
 
@@ -307,10 +347,9 @@ branch is chosen by `f`.
 the branch reached from attached flow and `separation_start = 0` on the one reached from
 separated flow.
 
-A wing without the separation lag can choose its branch too, by the `stall_branch` of
-its VSM solver settings: `SEED` (the default) keeps the static solve, `ATTACHED` and
-`STALLED` settle every panel from attached or separated flow at each refresh. A wing
-with the lag hands its own `f` to every solve, so the setting does not reach it.
+A wing without the separation lag reads its static polars at every refresh and keeps the
+branch its last circulation is on. A plain VortexStepMethod solve picks a branch with
+`solve!(solver, body_aero; separation_start)`, which settles the same way.
 
 ![Static hysteresis and settled branches; lagged sweeps](assets/separation_hysteresis.png)
 
@@ -361,6 +400,17 @@ static separation, so a panel whose own static value differs from the mean reads
 little more or less lift than its static polar. Per section, each section stalls on
 its own, at the cost of one set of states per section. Within a section the panels
 still share one value.
+
+Neighbouring sections couple through the induced velocity, so lags per section could in
+principle grow a pattern that alternates along the span. They did not on the 2plate wing: with
+one lag per panel, at 10, 20 and 40 panels, 30° to 54° of inflow, started attached or
+stalled and kicked by an alternating 10⁻³ in `f`, all 36 runs settled within 200 chords to
+a loading that no longer changes, with the stalled panels together in one patch or one per
+half. The two halves ended alike except at 40 panels and 38° from stalled flow, where three
+panels stayed stalled on one side and two on the other. Three runs kept a single stalled
+panel between attached neighbours on each half (20 panels at 38° from stalled flow, 20 and
+40 panels at 42° from attached flow). That patch is one panel wide at both resolutions, so
+the mesh sets its width and it is not a stall cell. How many panels stall depends on where the run started.
 
 The kernel backend builds a wing with any lag as one whole-wing component
 (`ParticleWingAero`), which runs the same equations as the monolith. The scalable
@@ -467,14 +517,23 @@ the last solution. It was not reproduced here, since that needs the SK100 model.
 
 ## References
 
+- Ayancik, F. & Mulleners, K. (2022). All you need is time to generalise the Goman–Khrabrov dynamic stall model. *Journal of Fluid Mechanics* 942, R8. <https://arxiv.org/abs/2110.08516>
+- Boutet, J. (2020). *Dynamic stall modelling at low Reynolds numbers*. PhD thesis, University of Liège. <https://orbi.uliege.be/bitstream/2268/255286/1/BoutetJohanThesis.pdf>
+- Carr, L. W., McCroskey, W. J., McAlister, K. W., Pucci, S. L. & Lambert, O. (1982). *An experimental study of dynamic stall on advanced airfoil sections, volume 3: hot-wire and hot-film measurements*. NASA TM-84245. <https://ntrs.nasa.gov/citations/19830009234>
 - Faber, M. (2018). *A comparison of dynamic stall models and their effect on instabilities of wind turbine blades*. MSc thesis, TU Delft / DTU. <https://repository.tudelft.nl/file/File_a8ae1e52-2302-421f-87b5-26d64391846e>
+- Goman, M. & Khrabrov, A. (1994). State-space representation of aerodynamic characteristics of an aircraft at high angles of attack. *Journal of Aircraft* 31(5), 1109–1115. <https://doi.org/10.2514/3.46618> (not read; the model is used as Ayancik & Mulleners 2022 give it)
 - Green, R. B. & Giuni, M. (2017). *Dynamic stall database*. University of Glasgow, CC BY 4.0. <https://doi.org/10.5525/gla.researchdata.464>
 - Hansen, M. H., Gaunaa, M. & Madsen, H. Aa. (2004). *A Beddoes-Leishman type dynamic stall model in state-space and indicial formulations*. Risø-R-1354(EN), Risø National Laboratory. <https://backend.orbit.dtu.dk/ws/portalfiles/portal/7711084/ris_r_1354.pdf>
 - Hansen, M. O. L., Sørensen, J. N., Voutsinas, S., Sørensen, N. & Madsen, H. Aa. (2006). State of the art in wind turbine aerodynamics and aeroelasticity. *Progress in Aerospace Sciences* 42(4), 285–330. <https://doi.org/10.1016/j.paerosci.2006.10.002> (cited through Faber 2018; not read)
+- IRPWIND (2017). *Unsteady aerodynamics open data set*. CC BY-SA 4.0. <https://doi.org/10.5281/zenodo.1135424>
 - Jones, R. T. (1940). *The unsteady lift of a wing of finite aspect ratio*. NACA Report 681. <https://ntrs.nasa.gov/api/citations/19930091758/downloads/19930091758.pdf>
+- Larsen, J. W. (2005). *Nonlinear dynamics of wind turbine wings*. PhD thesis, Aalborg University. <https://vbn.aau.dk/ws/files/316453126/Nonlinear_Dynamics_of_Wind_Turbine_Wings>
+- McAlister, K. W., Pucci, S. L., McCroskey, W. J. & Carr, L. W. (1982). *An experimental study of dynamic stall on advanced airfoil sections, volume 2: pressure and force data*. NASA TM-84245. <https://ntrs.nasa.gov/citations/19830003778>
 - OpenFAST. *AeroDyn unsteady aerodynamics theory*. <https://openfast.readthedocs.io/en/main/source/user/aerodyn/theory_ua.html>
 - Øye, S. (1991). Dynamic stall simulated as time lag of separation. *Proc. 4th IEA Symposium on the Aerodynamics of Wind Turbines*, Rome, ETSU-N-118. (not available online; not read)
+- Piziali, R. A. (1994). *2-D and 3-D oscillating wing aerodynamics for a range of angles of attack including stall*. NASA TM-4632. <https://ntrs.nasa.gov/citations/19950012704>
 - QBlade. *Øye dynamic stall model*. <https://docs.qblade.org/src/theory/aerodynamics/dynamic_stall/OYE_stall.html>
+- Ramsay, R. R., Hoffman, M. J. & Gregorek, G. M. (1995). *Effects of grit roughness and pitch oscillations on the S809 airfoil*. NREL/TP-442-7817. <https://doi.org/10.2172/205563>
 - Theodorsen, T. (1935). *General theory of aerodynamic instability and the mechanism of flutter*. NACA Report 496. <https://ntrs.nasa.gov/api/citations/19930090935/downloads/19930090935.pdf>
 - Thwaites, B. (ed.) (1960). *Incompressible Aerodynamics*. Clarendon Press. (cited through Hansen, Gaunaa & Madsen 2004; not read)
 - Wagner, H. (1925). Über die Entstehung des dynamischen Auftriebes von Tragflügeln. *ZAMM* 5(1), 17–35. <https://doi.org/10.1002/zamm.19250050103> (not read; the function is used as Jones 1940 fits it)

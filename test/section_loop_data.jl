@@ -125,6 +125,19 @@ function static_panel(set; upstroke=true)
 end
 
 """
+    static_hysteresis(set) -> (; alpha, excess)
+
+How much more lift the static sweep of the [`LOOP_SETS`](@ref) entry `set` gives on its
+upstroke than on its downstroke, at every quarter degree `alpha` [deg] from 8° to 23°.
+"""
+function static_hysteresis(set)
+    up, down = static_panel(set), static_panel(set; upstroke=false)
+    alpha = 8:0.25:23
+    cl(panel) = VortexStepMethod.calculate_cl.(Ref(panel), deg2rad.(alpha))
+    return (; alpha, excess=cl(up) .- cl(down))
+end
+
+"""
     pitch_fit(alpha, phases) -> (; alpha_mean, amplitude, phases)
 
 The sine `alpha_mean + amplitude·sin(phase)` closest to the samples `alpha` at `phases`
