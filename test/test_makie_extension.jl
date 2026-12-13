@@ -177,8 +177,8 @@ function panel_contents(figure)
 end
 
 # Per panel option: the y-label, the label and value of each trace, and for a panel that
-# takes one its setpoint's key, value in the panel's unit, label and final error. Values follow
-# `constant_syslog`; a straight path has no turn radius.
+# takes one its setpoint's key, value in the panel's unit, label and final error. Values
+# follow `constant_syslog`; a straight path has no turn radius.
 LOG_PANELS = [
     (:plot_yaw_rate, raw"$\omega \; [°/s]$",
      [raw"$\dot{\psi}$" => 0, raw"$\omega_{b,z}$" => 3], nothing),
@@ -381,8 +381,9 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
         constant_log = constant_syslog(Returns(nothing), plate, 4, "makie_constant_log")
         options = (; (option => true for (option, _...) in LOG_PANELS)...)
         setpoints = Dict(
-            setpoint[1] => fill(occursin("°", ylabel) ? deg2rad(setpoint[2]) : setpoint[2], 4)
-            for (_, ylabel, _, setpoint) in LOG_PANELS if !isnothing(setpoint))
+            key => fill(occursin("°", ylabel) ? deg2rad(value) : value, 4)
+            for (_, ylabel, _, setpoint) in LOG_PANELS if !isnothing(setpoint)
+            for (key, value) in [setpoint])
         @testset "$(length(names)) logs, setpoints $with_setpoints" for
                 names in ([nothing], ["a", "b"]), with_setpoints in (false, true)
             figure = MakieControlPlots.plot(plate, fill(constant_log, length(names));
