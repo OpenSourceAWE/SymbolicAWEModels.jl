@@ -131,6 +131,16 @@ using LinearAlgebra
         end
     end
 
+    # A refresh updates the geometry first, which clears the engine's influence matrix.
+    @testset "a refresh samples about the angles its circulation flies at" begin
+        solved = collect(SimFloat, mode.vsm_solver.lr.alpha_dist)
+        geometric = [atan(dot(panel.va_vec, panel.z_airf), dot(panel.va_vec, panel.x_airf))
+                     for panel in panels]
+        @test all(geometric .- solved .> deg2rad(2))
+        refresh_particle_aero!(mode, sam, wing_idx, va_vals)
+        @test mode.live.source.alpha_ref ≈ solved rtol=1e-4
+    end
+
     @testset "chord frame coordinates" begin
         panel = panels[1]
         weight = SymbolicAWEModels.corner_chord_weights(mode)[1]

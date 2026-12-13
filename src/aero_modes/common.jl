@@ -1808,7 +1808,8 @@ end
 
 The angle of attack [rad] each VSM panel of wing `wing_idx` of `sam` flies at its
 [`circulation`](@ref), in the panels' current apparent wind and the influence its engine
-last worked out; each panel's geometric angle before the engine has solved once.
+last worked out; each panel's geometric angle after a geometry update, which clears that
+influence, until a solve or [`update_influence!`](@ref).
 """
 function circulation_alpha(sam, wing_idx)
     body_aero = sam.aero[wing_idx].vsm_aero
@@ -1817,6 +1818,22 @@ function circulation_alpha(sam, wing_idx)
         store_induced_velocity!(v_ind, body_aero, circulation(sam, wing_idx))
     return [SimFloat(first(VortexStepMethod.calculate_relative_alpha_and_relative_velocity(
                 panel, v_ind[:, i]))) for (i, panel) in enumerate(body_aero.panels)]
+end
+
+"""
+    update_influence!(mode)
+
+Work out the influence matrix of VSM aero `mode`, the velocity each panel's circulation
+induces at every panel, on the panels' current geometry and apparent wind.
+"""
+function update_influence!(mode)
+    solver = mode.vsm_solver
+    body_aero = mode.vsm_aero
+    va = stack(panel -> panel.va_vec, body_aero.panels; dims=1)
+    speed = norm.(eachrow(va))
+    VortexStepMethod.calculate_AIC_matrices!(body_aero, solver.aerodynamic_model_type,
+        solver.core_radius_fraction, speed, va ./ speed)
+    return nothing
 end
 
 """The number of VSM panels of aero `mode`, none without an engine."""

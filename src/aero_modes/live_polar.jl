@@ -377,6 +377,7 @@ converged, so the forces and their placement both follow the deformation.
 function solve_with_live_polars!(mode::AeroPressure, sam, wing_idx)
     state = mode.live::LivePolarState
     update_live_deflection!(mode, sam, wing_idx)
+    update_influence!(mode)
     refit_live_polars!(mode, wing_idx, circulation_alpha(sam, wing_idx))
     solve_and_freeze_circulation!(mode, sam, wing_idx)
     refresh_live_pressure!(mode)
