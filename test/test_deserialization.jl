@@ -13,9 +13,9 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3, MVec3, PARTICLE_DYNAMICS,
-    VortexStepMethod, KiteGeometry, SerializedModel, model_key, load_serialized_model!,
-    WindFactorReader, WingModel, default_sparse, default_analytic_jacobian
+using SymbolicAWEModels: KVec3, VortexStepMethod, KiteGeometry, SerializedModel,
+    model_key, load_serialized_model!,
+    WindFactorReader, default_sparse, default_analytic_jacobian
 using KiteUtils
 using LinearAlgebra
 using Serialization
@@ -27,6 +27,12 @@ default_flags(sam) = (; sparse=default_sparse(sam.backend),
 """A bin at `path` holding no compiled model, only the key of `sam`'s and `callables`."""
 write_bin(path, sam; callables=Pair{Any, Any}[]) =
     serialize(path, SerializedModel(; key=model_key(sam; default_flags(sam)...), callables))
+
+@testset "a type enters the key under its full name" begin
+    type = KiteGeometry.Point{PointModel}
+    @test String(copy(SymbolicAWEModels.type_text(type))) ==
+          "KiteGeometry.Point{SymbolicAWEModels.PointModel};"
+end
 
 """Whether `changed` takes the bin of the model compiled for `built`."""
 function reuses_bin(built, changed; callables=Pair{Any, Any}[])
