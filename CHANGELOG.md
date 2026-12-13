@@ -35,6 +35,7 @@
 - A wing's twist offset is read from its own middle stations when its stations are not numbered consecutively.
 - `find_steady_state!` takes every step of `t / dt`; it could stop one short. `sim_reposition!` steps after each reposition with `prn=false` too.
 - In the log plots, `turn_radius_ylims` sets the limits of the turn-radius panel, the cone-angle panel uses the wind of each sample, and the panels that need a wing stay off for a kite without one.
+- With several logs, the `plot_turn_rates` panel names the log of each trace; it gave the traces of every log the same labels. The setpoint of the winch-force panel is labelled `F_winch ref` instead of `F_winch ref ref`.
 
 ### Changed
 
@@ -105,6 +106,7 @@
 - `examples/kps4_comparison.jl` is gone.
 - A station that names a wing is one of its sections, a flap station included; give a flap that spans several pairs of leading and trailing edge points one station per pair.
 - The exported name `animate`, which had no method, is gone.
+- BREAKING: The log plots no longer take `compact_labels`, `plot_old_heading` and `plot_kiteutils_course`; the heading panel shows the logged heading and course.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 

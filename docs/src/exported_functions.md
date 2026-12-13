@@ -242,14 +242,14 @@ set on or off as a group; the panels below default to `plot_default`:
 - `plot_reelout`: Reel-out velocities of the steering winches
 - `plot_aero_force`: z-component of the aerodynamic force
 - `plot_aoa`: Angle of attack
-- `plot_heading`: Heading and course angles
+- `plot_heading`: Heading and, unless `plot_course=false`, course angles
 - `plot_winch_force`: Winch forces
 
 Opt-in panels (all default `false`): `plot_twist`, `plot_turn_rates`,
 `plot_turn_radius`, `plot_aero_moment`, `plot_tether`, `plot_tether_actual`,
-`plot_v_app`, `plot_elevation`, `plot_azimuth`, `plot_distance`,
-`plot_yaw_rate`, `plot_cone_angle`, `plot_old_heading`,
-`plot_kiteutils_course`, `plot_set_values`.
+`plot_v_app`, `plot_kite_vel`, `plot_sideslip`, `plot_elevation`,
+`plot_azimuth`, `plot_distance`, `plot_yaw_rate`, `plot_cone_angle`,
+`plot_wind`, `plot_set_values`.
 
 Appearance: `suffixes::Vector{String}` (one label suffix per log, defaulting to
 the system names), `size::Tuple=(1200, 800)`, `label_fontsize::Int=16`,
