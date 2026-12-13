@@ -90,7 +90,7 @@ function pretensioned_tether(set; winches=Winch[])
     tethers = Tether[KiteGeometry.expand_tether!(points, segments,
         fill(nothing, length(points)), :line, :ground, :top, 2, set;
         init=(; init_stretched_length=10.0, init_stretch_frac=0.99),
-        model=KiteGeometry.NoModel(),
+        model=TetherModel(),
         segment_model=SegmentSpring(; compression_frac=0.1, compression_damping_frac=1.0))]
     return system_definition("structure_document_tether", set; points, segments,
                              tethers, winches)
@@ -137,7 +137,7 @@ function every_model_column(set, vsm_set)
     wing.model = WingModel(; (column => getfield(wing.model, column)
                               for column in fieldnames(WingModel))...,
         aero_mode="AeroDirect", angular_damping=[1.0, 150.0, 2.0], aero_scale_chord=0.9,
-        aero_z_offset=0.1, principal_frame_method="Y_ROTATION", pos_cad=[0.0, 0.0, 1.0],
+        aero_z_offset=0.1, principal_frame_method="Y_ROTATION",
         com=[0.0, 0.0, 0.5], unit_inertia=[[1.0, 0.0, 0.0], [0.0, 2.0, 0.0],
                                            [0.0, 0.0, 3.0]],
         drag_corr=0.95, group_points_moment=true)
@@ -168,6 +168,7 @@ function every_model_column(set, vsm_set)
     tether = pretensioned_tether(set; winches=[Winch(; name=:reel, tethers=[:line],
                                                      winch_point=:ground,
                                                      model=winch_model)])
+    tether.tethers[1].body_frame_damping = 0.4
     tubes = bodies_and_tubes(set)
     tubes.tubes[:beam].model.anchor_a = [0.05, 0.0, 0.0]
     tubes.tubes[:beam].model.anchor_b = [-0.05, 0.0, 0.0]
@@ -182,6 +183,7 @@ DocumentTestWinch(; gain) = DocumentTestWinch(gain)
 
 """The model types SymbolicAWEModels registers for the rows of each block."""
 const SAM_MODELS = (points=(PointModel,), segments=(SegmentSpring,),
+                    tethers=(TetherModel,),
                     spanwise_stations=(StationModel,), wings=(WingModel,),
                     pulleys=(PulleyModel,), bodies=(BodyModel,), winches=(WinchModel,),
                     tubes=(TimoshenkoTubeModel, ElasticTubeModel))
@@ -410,6 +412,8 @@ end
             text = extension == ".json" ? to_json(sys) : to_yaml(sys)
             reread = extension == ".json" ? from_json(text) : from_yaml(text)
             for block in keys(SAM_MODELS)
+                length(getproperty(reread, block)) == length(getproperty(sys, block)) ||
+                    push!(mismatches, (block, :rows))
                 for (row, reread_row) in zip(getproperty(sys, block),
                                              getproperty(reread, block))
                     M = typeof(row.model)

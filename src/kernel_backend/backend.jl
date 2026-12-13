@@ -49,7 +49,7 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
     sam.prob = ProbWithAttributes(; prob = problem,
         param_sync = model.param_sync, initial_sync = KernelInitialSync(model),
         set_set_values = KernelControlSetter(model, sam),
-        get_set_values = nothing, get_aero_input = nothing,
+        get_set_values = nothing,
         get_all_state = KernelStateGetter(model, rhs, sam),
         lag_slots = [kernel_lag_slots(model, rhs, sam, wing_idx)
                      for wing_idx in eachindex(sam.definition.wings)])

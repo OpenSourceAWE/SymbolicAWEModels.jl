@@ -87,8 +87,8 @@ A container for the main Ordinary Differential Equation (ODE) problem and its
 associated getter and setter functions for the full, nonlinear physical state.
 """
 @with_kw struct ProbWithAttributes{Prob, SetSetValues,
-                                  GetSetValues, GetAeroInput,
-                                  GetAllState, ParamSync, InitialSync}
+                                  GetSetValues, GetAllState,
+                                  ParamSync, InitialSync}
     "The ODE problem for the full nonlinear model."
     prob::Prob
 
@@ -102,7 +102,6 @@ associated getter and setter functions for the full, nonlinear physical state.
 
     # Getters for the ODE state
     get_set_values::GetSetValues
-    get_aero_input::GetAeroInput
     "One monolithic zero-alloc getter for all per-step component state."
     get_all_state::GetAllState
     "Each wing's unsteady lag states in the integrator's state ([`LagSlots`](@ref))."
@@ -397,10 +396,9 @@ sysstate_counts(sam::SymbolicAWEModel) = sysstate_counts(sam.definition,
 """
     update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
 
-Update a `SysState` from the model's integrator: converts units (e.g. radians to
-degrees) and computes derived values like side slip. Roll, pitch and yaw are
-`KiteUtils.euler_KS(ss.orient)`. Each body's pose, a wing's among them, is logged at
-its body slot and frame.
+Update a `SysState` from the model's run, in its units, and compute derived values like
+side slip. Roll, pitch and yaw are `KiteUtils.euler_KS(ss.orient)`. Each body's pose, a
+wing's among them, is logged at its body slot and frame.
 
 # Arguments
 - `ss::SysState`: The state struct to be updated.
@@ -425,7 +423,7 @@ function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
         b = wing_body(sam, 1)
         ss.acc = norm(value(:bodies, b, :acc_w))
         ss.turn_rates .= value(:bodies, b, :ω_b)
-        ss.v_app = norm(value(:bodies, b, :va_b))
+        ss.v_app = norm(wing_apparent_wind(sam, 1))
         ss.v_wind_kite .= value(:bodies, b, :wind_vec)
         ss.side_slip = ss.v_app > 1e-6 ? calc_side_slip(sam, 1) : NaN
         ss.vel_kite .= value(:bodies, b, :vel_w)
@@ -565,7 +563,8 @@ function next_step!(sam::SymbolicAWEModel;
         prob.set_set_values(integrator, set_values)
     end
     if prob isa ProbWithAttributes
-        sync_params!(prob.param_sync, integrator, sam)
+        sync! = has_vsm_wing(sam) ? sync_params! : sync_aero_params!
+        sync!(prob.param_sync, integrator, sam)
     end
 
     sam.t_0 = integrator.t

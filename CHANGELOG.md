@@ -4,7 +4,7 @@
 
 ### Added
 
-- `run_value(sam, collection, id, name)` reads a value of a run, such as `run_value(sam, :points, :kite, :pos_w)`, and `set_run_value!` writes one: a `SysState` column, or a parameter of the run's integrator (a segment's stiffness, damping and rest length, a tube's rigidities, the apparent masses, and the dampings, drag, external forces and settings of points, bodies, pulleys and winches). Setting a parameter changes that run only, a fresh `init!` starts again from the definition, and setting one before `init!` errors. Every other run value, such as a mass, an inertia, a station's geometry, the apparent wind or the winch force, is computed when read and cannot be set.
+- `run_value(sam, collection, id, name)` reads a value of a run, such as `run_value(sam, :points, :kite, :pos_w)`, and `set_run_value!` writes one: a `SysState` column, or a parameter of the run's integrator (a segment's stiffness, damping and rest length, a tube's rigidities, the apparent masses, and the dampings, drag, external forces and settings of points, bodies, pulleys and winches, and the extra mass of a point no body carries). Setting a parameter changes that run only, a fresh `init!` starts again from the definition, and setting one before `init!` errors. Every other run value, such as a mass, an inertia, a station's geometry, the apparent wind or the winch force, is computed when read and cannot be set.
 - Each KiteGeometry row carries SymbolicAWEModels' model of its columns (`PointModel`, `SegmentSpring`, `StationModel`, `PulleyModel`, `WinchModel`, `WingModel`, `BodyModel`, `TimoshenkoTubeModel` or `ElasticTubeModel`), registered with KiteGeometry, so an authoring YAML and a structure document carry the columns only SymbolicAWEModels reads. A point's `body_frame_damping` and `world_frame_damping` columns are per unit mass, in `1/s`; a document giving them in `N*s/m` is refused.
 - A tube's `model` column picks `timoshenko` (the default) or `elastic`.
 - Several models can be built on one definition and one settings object: each holds rows, row models, winch dynamics and transforms of its own. A winch that sets no `gear_ratio`, `drum_radius`, `coulomb_friction`, `viscous_coefficient` or `inertia_total` takes its model's settings' (`gear_ratio`, `drum_radius`, `f_coulomb`, `c_vf`, `inertia_total`).
@@ -16,6 +16,7 @@
 - `UnsteadyAero(; separation)` adds Øye's separation lag: each lag unit's separation relaxes toward its static value with time constant `separation_chords·c/V`, and the panels read their lift between attached and separated flow, using VortexStepMethod's split polars. `separation_start` picks the stall branch `init!` settles the wing on, and `panel_separation(sam, wing_idx)` returns each panel's separation, 1 attached and 0 separated. The Unsteady aerodynamics page shows the stall branches of the 2plate wing, lagged sweeps through stall, and how a gust and a steering input near stall depend on the time constant.
 - `UnsteadyAero(; separation, stall_delay=true)` also delays stall and reattachment while a section pitches, after Goman and Khrabrov: its static separation is read at the angle of attack of `stall_delay_chords` chords earlier. It is off by default.
 - `section_lag_model` and `section_lift_loop` pitch a single section through the lags of an `UnsteadyAero`. The Unsteady aerodynamics page validates them against Jones's and Theodorsen's frequency response and seven sets of measured pitch oscillations through stall, from the NACA 0012 to the 21 % thick S809, and a whole model against Piziali's finite wing. It says where the models miss, what the constants were fitted on, what a kite section would need, and cites the source of every model and constant.
+- `init!` refuses a point that is both fixed in the world and on a body, and one riding a tube that is no Timoshenko tube.
 
 ### Fixed
 
@@ -30,6 +31,14 @@
 - A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord`, polars or `group_points_moment`, a point's damping or wing, the VSM engine (`init!(sam; remake_vsm=true)`), the `sparse` or `analytic_jacobian` option of a second `init!`, or a transform's base point.
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
+- A rigid wing under `AeroDirect` twists its stations by the aerodynamic moment in N·m; it used the moment coefficient itself, so its sections barely twisted.
+- With `vsm_warn_on_fail=true`, a failed VSM solve leaves a rigid wing's operating point, coefficients and Jacobian as the last converged solve left them.
+- `init!(sam; remake_vsm=true)` errors when the settings give another number of VSM panels than the model was built with.
+- A change to the settings' `profile_law` between steps reaches the next step.
+- On the `KernelBackend` a fitted wing's acceleration counts the apparent mass of its points, as on the monolith.
+- A wing's twist offset is read from its own middle stations when its stations are not numbered consecutively.
+- `find_steady_state!` takes every step of `t / dt`; it could stop one short. `sim_reposition!` steps after each reposition with `prn=false` too.
+- In the log plots, `turn_radius_ylims` sets the limits of the turn-radius panel, the cone-angle panel uses the wind of each sample, and the panels that need a wing stay off for a kite without one.
 
 ### Changed
 
@@ -99,6 +108,8 @@
 - The `KernelBackend`'s `ODEProblem` is the same type for every model, so a model the precompile workload has not built reuses the solver code compiled for the workload, in `init!` and on the first step. Called directly, `prob.f` and `prob.f.jac` accept only the solver's argument types; `SciMLBase.unwrapped_f` gives the raw functions.
 - A cache file is named by the model's key, `model_v<version>_jl<julia>_<name>_<key>.bin`, and holds no value of the run that wrote it; existing cache files are not read, so every model rebuilds once.
 - `examples/kps4_comparison.jl` is gone.
+- A station that names a wing is one of its sections, a flap station included; give a flap that spans several pairs of leading and trailing edge points one station per pair.
+- The exported name `animate`, which had no method, is gone.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 

@@ -21,7 +21,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3
+using SymbolicAWEModels: KVec3, KernelBackend, MonolithBackend
 using KiteUtils
 using LinearAlgebra
 
@@ -137,8 +137,6 @@ system:
         @test sys.points[:probe_10m].pos_ENU == KVec3(0.0, 0.0, 10.0)
         @test sys.points[:probe_500m].pos_ENU == KVec3(0.0, 0.0, 500.0)
         @test point_type(sys.points[:dynamic_point]) == SymbolicAWEModels.DYNAMIC
-
-        println("\n  ====== Loaded 5 static probes at heights: 10m, 50m, 100m, 200m, 500m ======\n")
     end
 
     # Helpers reading the point's own wind, which both backends scatter back.
@@ -166,8 +164,21 @@ system:
             wind_speed = get_wind_speed_at_point(sam, probe)
             @test wind_speed ≈ 10.0 atol=0.01
         end
+    end
 
-        println("\n  ====== Profile law 0 (CONST): All probes see 10.0 m/s wind ======\n")
+    @testset "a law set between steps reaches the next, $(nameof(typeof(backend)))" for
+            backend in (MonolithBackend(), KernelBackend())
+        set.profile_law = 0
+        set.v_wind = 10.0
+        sys, transforms = load_authoring(yaml_path; name="profile_law_live", set)
+        sam = SymbolicAWEModel(set, sys; transforms, backend)
+        test_init!(sam; prn=false)
+        next_step!(sam; dt=0.001)
+        @test get_wind_speed_at_point(sam, :probe_200m) ≈ 10.0
+        set.profile_law = 1
+        next_step!(sam; dt=0.001)
+        @test get_wind_speed_at_point(sam, :probe_200m) ≈ 10.0 * (200 / set.h_ref)^set.alpha
+        set.profile_law = 0
     end
 
     # ========================================================================
@@ -191,10 +202,6 @@ system:
         for i in 1:(length(wind_speeds)-1)
             @test wind_speeds[i+1] > wind_speeds[i]
         end
-
-        println("\n  ====== Profile law 1 (EXP): Wind increases with height")
-        println("    Heights: 10m, 50m, 100m, 200m, 500m")
-        println("    Wind speeds: $(round.(wind_speeds, digits=2)) m/s ======\n")
     end
 
     # ========================================================================
@@ -218,10 +225,6 @@ system:
         for i in 1:(length(wind_speeds)-1)
             @test wind_speeds[i+1] > wind_speeds[i]
         end
-
-        println("\n  ====== Profile law 2 (LOG): Wind increases with height")
-        println("    Heights: 10m, 50m, 100m, 200m, 500m")
-        println("    Wind speeds: $(round.(wind_speeds, digits=2)) m/s ======\n")
     end
 
     # NOTE: Profile law 4 (FAST_EXP) is not supported by
@@ -241,8 +244,6 @@ system:
         test_init!(sam)
 
         probes = [:probe_10m, :probe_50m, :probe_100m, :probe_200m, :probe_500m]
-
-        println("\n  ====== Wind direction test (upwind_dir=-90 -> wind in +x) ======")
         for probe in probes
             wind_vec = get_wind_vector_at_point(sam, probe)
             wind_speed = norm(wind_vec)
@@ -258,7 +259,6 @@ system:
                 @test wind_dir[1] ≈ 1.0 atol=0.01
             end
         end
-        println("    All probes have wind in +x direction\n")
     end
 
     # ========================================================================
@@ -279,8 +279,6 @@ system:
             wind_speed = get_wind_speed_at_point(sam, probe)
             @test wind_speed < 0.001
         end
-
-        println("\n  ====== Zero wind: All probes see 0 m/s ======\n")
     end
 
     # ========================================================================
@@ -303,10 +301,6 @@ system:
         for i in 1:(length(wind_speeds)-1)
             @test wind_speeds[i+1] > wind_speeds[i]
         end
-
-        println("\n  ====== Profile law 3 (EXPLOG): Wind increases with height")
-        println("    Heights: 10m, 50m, 100m, 200m, 500m")
-        println("    Wind speeds: $(round.(wind_speeds, digits=2)) m/s ======\n")
     end
 
     # Cleanup

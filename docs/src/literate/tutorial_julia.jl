@@ -18,8 +18,8 @@
 # The construction workflow has four steps:
 #
 # 1. **Define components** — create KiteGeometry `Point` and `Segment`
-#    rows, the `Material` table the segments name, a KiteGeometry
-#    `Transform`, and optionally `Tether`, `Winch` and `Pulley` rows
+#    rows, a KiteGeometry `Transform`, and optionally `Tether`, `Winch`
+#    and `Pulley` rows
 # 2. **Assemble** — pass the rows to [`system_definition`](@ref), which
 #    builds and places the `SystemDefinition`
 # 3. **Run** — wrap it in a [`SymbolicAWEModel`](@ref), the run of the

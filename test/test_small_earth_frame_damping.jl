@@ -186,6 +186,33 @@ end
         zeros(3), zeros(3), orientation_p; frame, wing_frame = kite_axes)
     flying = frame_velocity(frame, com)
 
+    @testset "the frame is finite along its span and at its base point" begin
+        along_span = small_earth_frame(zeros(3), [0.0, 0.0, 10.0], [1.0, 0.0, 0.0],
+                                       [0.0, 0.0, 1.0], [0.1, 0.2, 0.3])
+        @test along_span.spin ≈ [0.0, 0.1, 0.0]
+        at_base = small_earth_frame(zeros(3), zeros(3), [1.0, 0.0, 0.0],
+                                    [0.0, 1.0, 0.0], zeros(3))
+        @test at_base.spin == zeros(3)
+        @test at_base.stretch == 0
+    end
+
+    @testset "a body whose span is along its tether runs, $(nameof(typeof(backend)))" for
+            backend in (KernelBackend(), MonolithBackend())
+        set_data_path(joinpath(dirname(@__DIR__), "data", "2plate_kite"))
+        set = Settings("system.yaml")
+        anchor = Point(; name = :anchor, pos_ENU = zeros(3), fixed = true)
+        body = Body(; name = :kite, pos_ENU = [0.0, 10.0, 0.0], extra_mass = 1.0,
+                    extra_inertia_KA = Matrix(0.1I, 3, 3),
+                    model = BodyModel(; angular_damping = 1.0))
+        sys = system_definition("span_along_tether", set; points = [anchor], bodies = [body])
+        transform = Transform(; name = :tf, elevation = 0.0, azimuth = π / 2, heading = 0.0,
+                              base_pos = zeros(3), base_point = 1, body = 1, bodies = [1])
+        sam = SymbolicAWEModel(set, sys; transforms = [transform], backend)
+        init!(sam; prn = false, remake = true)
+        next_step!(sam; dt = 0.01)
+        @test all(isfinite, sam.integrator.u)
+    end
+
     @testset "a body moving and spinning with the frame feels no damping" begin
         still = rates(flying, orientation_p' * frame.spin)
         @test norm(still.d_ω_p) < 1e-12
