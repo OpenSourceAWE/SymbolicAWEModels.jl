@@ -267,9 +267,9 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
     end
 
     @testset "lags: each setting on each backend" begin
-        # Wagner adds two states per unit, the separation lag one and its stall delay
-        # one; at their steady start neither moves the wing off the static one by more than the units'
-        # sharing of one separation costs, and both backends fly the same run. The
+        # Wagner adds two states per unit, the separation lag one and its stall delay one.
+        # At their steady start neither moves the wing off the static one by more than the
+        # units' sharing of one separation costs, and both backends fly the same run. The
         # kernel builds a lagged wing the same way at either scope, so it runs one.
         runs = Dict()
         # The stall delay is on per section and off per wing.
