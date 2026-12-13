@@ -487,7 +487,7 @@ The measured lift keeps rising past the static stall to 1.9–2.4 at 15° ± 8°
 
 ![Lift error against the separation time constant](assets/section_loops_fit.png)
 
-**The stall delay.** Its two constants were fitted on these eight runs alone: `T = 2.5` and `T_d = 7`, on a grid of 0.5 and 1 chord. The error over all eight falls to 0.14, about half of what the best `T` leaves, and at 15° ± 8° the model's lift now peaks at 1.86, 2.07 and 2.13 for `k ≈ 0.05, 0.10, 0.15`, against 1.95, 2.32 and 2.43 measured and 1.50 to 1.53 with the lags alone. What is left there is the top of the vortex lift.
+**The stall delay.** Its two constants were fitted on these eight runs alone: `T = 2.5` and `T_d = 7`, on a grid of 0.5 and 1 chord. The error over all eight falls to 0.14, about half of what the best `T` leaves, and at 15° ± 8° the model's lift now peaks at 1.86, 2.07 and 2.13 for `k ≈ 0.05, 0.10, 0.15`, against 1.95, 2.32 and 2.43 measured and 1.50 to 1.53 with the lags alone. Most of what is left at `k ≈ 0.05` and `0.10` is on the downstroke: the measured lift falls to 0.2–0.5, below the static stalled polar, while the model's stays near 0.6. At `k ≈ 0.15` the vortex lift still missing holds 57 % of the remaining squared error.
 
 **On sections it was not fitted on.** Error over all runs of a set, with the constants from the Glasgow NACA 0012 everywhere:
 
@@ -503,6 +503,8 @@ The measured lift keeps rising past the static stall to 1.9–2.4 at 15° ± 8°
 
 ![One loop of every other set](assets/section_loops_others.png)
 
+The errors under each title are in the order of the legend. The S809 is drawn as measured points.
+
 It is the best of the three on six sets, the thick sections included, and cuts the error of the lags at `T = 4` by 15 % (S809) to 55 % (NACA 0012, Glasgow). It is **worse than the plain lag on the fast Ames runs**, 0.31 against 0.25. There compressibility brings the stall forward: in Carr et al. (1982, table 2), the third volume on those tests, the flow at 2.5 % chord of the NACA 0012 pitching 15° ± 10° at `k = 0.1` reverses at a phase of 67° at Mach 0.145 but 8.5° at Mach 0.295, which is 5 chords earlier. Constants fitted at low Mach hold the flow on for too long. Fitted to those runs alone, the constants are `T = 1.5` and `T_d = 3`, and the error is 0.19. Mach number is not the whole story, though: Piziali's section, at Mach 0.29 but pitching by only 4°, shows no such shortening. A kite at 50 m/s apparent wind is at Mach 0.15, on the side the default was fitted on.
 
 **Static hysteresis.** The Glasgow static sweeps run up and back down. The NACA 0012 keeps up to 0.51 more lift on the way up, in a band from 14° to 15.75°: it stalls near 15.5° and reattaches near 14°. The NACA 0021 has no such band: its two directions differ by less than 0.2, within the scatter of its stalled lift. A single static polar cannot hold the band, and neither lag has it. At `k ≈ 0.01` it explains part of the error: without lags, reading the downstroke of the static sweep while the section pitches down takes the static model's error from 0.20 to 0.15 (10° ± 8°) and from 0.21 to 0.16 (15° ± 8°). The rest is not the static band: the pitching section reattaches only near 10°, even at this frequency.
@@ -515,7 +517,7 @@ Error by station, both lags → with the stall delay:
 
 | run | 0.25 | 0.475 | 0.80 | 0.90 | 0.966 | 0.986 | 0.995 |
 |:--|:--|:--|:--|:--|:--|:--|:--|
-| 13° ± 4°, `k = 0.038` | 0.14 → 0.11 | 0.09 → 0.04 | 0.08 → 0.07 | 0.05 → 0.04 | 0.06 → 0.06 | 0.12 → 0.12 | 0.49 → 0.49 |
+| 13° ± 4°, `k = 0.038` | 0.14 → 0.11 | 0.09 → 0.04 | 0.07 → 0.07 | 0.05 → 0.04 | 0.06 → 0.06 | 0.12 → 0.12 | 0.49 → 0.49 |
 | 15° ± 4°, `k = 0.038` | 0.16 → 0.14 | 0.12 → 0.08 | 0.09 → 0.06 | 0.06 → 0.05 | 0.08 → 0.07 | 0.15 → 0.15 | 0.55 → 0.55 |
 | 15° ± 4°, `k = 0.095` | 0.22 → 0.13 | 0.21 → 0.11 | 0.12 → 0.07 | 0.10 → 0.07 | 0.12 → 0.11 | 0.19 → 0.18 | 0.58 → 0.58 |
 | 15° ± 4°, `k = 0.134` | 0.24 → 0.14 | 0.24 → 0.12 | 0.13 → 0.07 | 0.10 → 0.08 | 0.14 → 0.12 | 0.20 → 0.20 | 0.60 → 0.59 |
