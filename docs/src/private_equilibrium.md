@@ -21,6 +21,7 @@ SymbolicAWEModels.largest_norm
 SymbolicAWEModels.EquilibriumProblem
 SymbolicAWEModels.pose_rows
 SymbolicAWEModels.pose_turn
+SymbolicAWEModels.kite_distance
 SymbolicAWEModels.hold_pose
 SymbolicAWEModels.kite_mass
 SymbolicAWEModels.kite_mean

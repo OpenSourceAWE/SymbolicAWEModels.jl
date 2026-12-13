@@ -338,11 +338,25 @@ end
 """
     pose_turn(problem, u) -> Vector
 
-The mass-weighted rotation [kg m²] that takes the kite from `problem.start` to `u`, zero
-where the pose is held.
+The mass-weighted rotation [kg m²] that takes the kite from `problem.start`, moved along
+its tether to the distance it has at `u`, to `u`: zero where the pose is held.
 """
-pose_turn(problem::EquilibriumProblem, u) =
-    pose_rows(problem, problem.start) * coordinate_change(problem, problem.start, u)
+function pose_turn(problem::EquilibriumProblem, u)
+    (; layout, start) = problem
+    change = coordinate_change(problem, start, u)
+    change[coordinate_ranges(layout).translation] .*=
+        kite_distance(problem, u) / kite_distance(problem, start)
+    return pose_rows(problem, start) * change
+end
+
+"""
+    kite_distance(problem, u) -> Float64
+
+The mass-weighted distance of the kite from the base at `u` [√kg m], tethers left out.
+"""
+kite_distance(problem::EquilibriumProblem, u) =
+    norm(sqrt.(problem.layout.mass .* problem.layout.on_kite) .*
+         vec(reshape(u[problem.layout.position], 3, :) .- problem.base))
 
 """
     hold_pose(problem, u) -> Vector

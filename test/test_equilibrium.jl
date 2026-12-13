@@ -164,9 +164,10 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test largest_distance(equilibrium, start) > 0.1
     end
 
-    @testset "a $name kite in wind settles under the aerodynamics of its own shape" for
-            (name, sam) in (("particle", particle), ("rigid", rigid))
-        start_at!(sam; elevation = 50.0, v_wind = 15.51)
+    @testset "a $name kite in wind at $(elevation)° settles under the aerodynamics of its \
+              own shape" for (name, sam, elevation) in
+            (("particle", particle, 50.0), ("rigid", rigid, 50.0), ("rigid", rigid, 44.0))
+        start_at!(sam; elevation, v_wind = 15.51)
         start = copy(sam.integrator.u)
         @test find_equilibrium!(sam).converged
         plain = point_positions(sam)
@@ -174,7 +175,7 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         stretch!(sam, 1.05)
         result = find_equilibrium!(sam)
         @test result.converged
-        @test largest_distance(point_positions(sam), plain) < 1e-3
+        @test largest_distance(point_positions(sam), plain) < 2e-4
         problem = EquilibriumProblem(sam)
         @test all(iszero, sam.integrator.u[problem.rows])
         refresh_aero!(sam)
@@ -223,7 +224,7 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test find_equilibrium!(sam; flying).converged
         turn = norm(SymbolicAWEModels.pose_turn(problem, sam.integrator.u)) /
                (SymbolicAWEModels.kite_mass(problem.layout) * problem.distance^2)
-        @test turn < 1e-10
+        @test turn < 1e-9
     end
 
     @testset "a kite flying a $path finds its speed and holds its shape in flight" for
