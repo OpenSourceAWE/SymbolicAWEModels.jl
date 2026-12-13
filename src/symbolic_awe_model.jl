@@ -121,37 +121,6 @@ $(TYPEDFIELDS)
 end
 
 """
-    @with_kw struct ControlFuncWithAttributes{FIP, FOOP, HIP, HOOP, DVS, PSYM}
-
-A container for callable control functions and their symbolic representations,
-generated from the full system model.
-
-$(TYPEDFIELDS)
-"""
-@with_kw struct ControlFuncWithAttributes{FIP, FOOP, HIP, HOOP, DVS, PSYM}
-    "In-place dynamics function f(dx, x, u, p, t)."
-    f_ip::FIP
-    "Out-of-place dynamics function dx = f(x, u, p, t)."
-    f_oop::FOOP
-    "In-place observation function h(y, x, u, p, t)."
-    h_ip::HIP
-    "Out-of-place observation function y = h(x, u, p, t)."
-    h_oop::HOOP
-    "Number of inputs (u)."
-    nu::Int
-    "Number of states (x)."
-    nx::Int
-    "Number of outputs (y)."
-    ny::Int
-    "The symbolic state vector."
-    dvs::DVS
-    "The symbolic parameter vector."
-    psym::PSYM
-    "The generated input-output system."
-    io_sys::ModelingToolkit.System
-end
-
-"""
     @with_kw mutable struct SerializedModel{...}
 
 A type-stable container for the compiled and serialized components of a
@@ -174,15 +143,13 @@ $(TYPEDFIELDS)
     defaults::D = Pair{Num, Any}[]
     "Symbolic representation of the control inputs."
     inputs::Union{Symbolics.Arr, Vector{Num}} = Num[]
-    "Outputs of the linearization and control function."
+    "Outputs of the linearization."
     outputs::Union{Symbolics.Arr, Vector{Num}} = Num[]
 
     "Container for the ODE problem and its getters/setters."
     prob::Union{ProbWithAttributes, Nothing} = nothing
     "Container for the linearization problem and its components."
     lin_prob::Union{LinProbWithAttributes, Nothing} = nothing
-    "Container for the control functions."
-    control_functions::Union{ControlFuncWithAttributes, Nothing} = nothing
 end
 
 """

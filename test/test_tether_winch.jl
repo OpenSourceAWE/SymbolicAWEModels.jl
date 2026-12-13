@@ -517,6 +517,14 @@ environment:
             held = -2 * set.drum_radius / set.gear_ratio * tension
             @test only(log.syslog.set_torque[end]) ≈ held rtol=1e-5
         end
+
+        @testset "sim! logs every step, offset from the holding torque" begin
+            held = calc_steady_torque(sam2)
+            log = sim!(sam2, fill(0.5, 2, 1); dt=0.05, total_time=0.1, torque_damp=1.0,
+                       prn=false)
+            @test log.syslog.time ≈ [0.05, 0.1]
+            @test all(only.(log.syslog.set_torque) .≈ only(held) + 0.5)
+        end
     end
 
     # ============================================================

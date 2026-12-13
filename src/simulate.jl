@@ -2,11 +2,9 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
 """
-    sim!(sam, set_values; dt, total_time, vsm_interval,
-         prn, lin_model, y_op)
+    sim!(sam, set_values; dt, total_time, vsm_interval, prn, torque_damp)
 
 Run a generic simulation with a matrix of control inputs.
-Optionally, also simulate a provided linear model.
 
 # Arguments
 - `sam::SymbolicAWEModel`: Initialized AWE model.
@@ -18,13 +16,11 @@ Optionally, also simulate a provided linear model.
 - `total_time`: Simulation duration [s]. Default 10.0.
 - `vsm_interval`: Steps between VSM updates. Default 3.
 - `prn`: Print performance summary. Default true.
-- `lin_model`: Optional `StateSpace` for linear comparison.
-- `y_op`: Operating point output vector. Required when
-  `lin_model` is provided.
+- `torque_damp`: Share of the previous step's holding torque kept in each step's, between
+  0 and 1. Default 0.9.
 
 # Returns
-- `(SysLog, Nothing)` or `(SysLog, SysLog)` when `lin_model`
-  is provided.
+- `SysLog`: A log of the complete simulation.
 """
 function sim!(
     sam::SymbolicAWEModel,
@@ -33,25 +29,19 @@ function sim!(
     total_time=10.0,
     vsm_interval=3,
     prn=true,
-    lin_model::Union{Nothing, <:NamedTuple, StateSpace}=nothing,
-    y_op::Union{Nothing, AbstractVector}=nothing,
     torque_damp=0.9,
 )
     steps = Int(round(total_time / dt))
     if size(set_values, 1) != steps
         error("The number of rows in set_values ($(size(set_values, 1))) must match the number of simulation steps ($steps).")
     end
-    if lin_model isa NamedTuple
-        lin_model = ss(lin_model...)
-    end
 
     logger = Logger(sam, steps+1)
     sys_state = SysState(sam)
     sys_state.time = 0.0
-    # log!(logger, sys_state)
 
     if prn
-        @info "Starting nonlinear simulation..."
+        @info "Starting simulation..."
     end
     step_time = 0.0
     vsm_time = 0.0
@@ -60,7 +50,6 @@ function sim!(
 
     steady_torque = calc_steady_torque(sam)
 
-    # --- Nonlinear Simulation Loop ---
     elapsed = @elapsed for step in 1:steps
         t = step * dt
 
@@ -92,38 +81,9 @@ function sim!(
         log!(logger, sys_state)
     end
 
-    # --- Linear Simulation ---
-    lin_sim_log = nothing
-    if !isnothing(lin_model)
-        isnothing(y_op) && error(
-            "y_op (operating point output) is required " *
-            "when lin_model is provided")
-        t_vec = 0:dt:(total_time - dt)
-        ΔU = permutedims(set_torques) .- set_torques[1, :]
-        lin_res = lsim(lin_model, ΔU, t_vec)
-
-        # Reconstruct full output from deviation: y = y_op + Δy
-        ΔY = lin_res.y
-        lin_y_full = ΔY .+ y_op
-
-        # Log the complete linear simulation result
-        lin_logger = Logger(sam, steps)
-        lin_sys_state = SysState(sam)
-        update_sys_state!(lin_sys_state, collect(y_op), sam, t_vec[1])
-        for step in 1:steps
-            y_k = lin_y_full[:, step]
-            update_sys_state!(
-                lin_sys_state, y_k, sam, t_vec[step])
-            log!(lin_logger, lin_sys_state)
-        end
-        save_log(lin_logger, "tmp_run_lin")
-        lin_sim_log = load_log("tmp_run_lin")
-    end
-
     mkpath(get_data_path())
     save_log(logger, "tmp_run")
-    sim_log = load_log("tmp_run")
-    
+
     if prn
         lines = [
             "Performance Summary:",
@@ -137,7 +97,7 @@ function sim!(
         @info join(lines, "\n")
     end
 
-    return (sim_log, lin_sim_log)
+    return load_log("tmp_run")
 end
 
 """
@@ -250,50 +210,4 @@ function sim_reposition!(
     mkpath(get_data_path())
     save_log(logger, "tmp_reposition_run")
     return load_log("tmp_reposition_run")
-end
-
-
-"""
-    update_sys_state!(sys_state, y::AbstractVector, sam::SymbolicAWEModel, t::Real)
-
-Update a SysState for a linear state-space simulation, using output y and model sam.
-"""
-function update_sys_state!(sys_state, y::AbstractVector, sam::SymbolicAWEModel, t::Real)
-    sys = sam.prob.sys
-    outputs = sam.outputs
-    for (i, sym) in enumerate(outputs)
-        if isequal(sym, sys.heading[1])
-            sys_state.heading = y[i]
-        elseif isequal(sym, sys.body_ω_b[3, wing_body(sam, 1)])
-            sys_state.turn_rates[3] = y[i]
-        elseif isequal(sym, sys.tether_len[1])
-            sys_state.l_tether[1] = y[i]
-        elseif isequal(sym, sys.tether_len[2])
-            sys_state.l_tether[2] = y[i]
-        elseif isequal(sym, sys.tether_len[3])
-            sys_state.l_tether[3] = y[i]
-        elseif isequal(sym, sys.winch_vel[1])
-            sys_state.v_reelout[1] = y[i]
-        elseif isequal(sym, sys.winch_vel[2])
-            sys_state.v_reelout[2] = y[i]
-        elseif isequal(sym, sys.winch_vel[3])
-            sys_state.v_reelout[3] = y[i]
-        elseif isequal(sym, sys.winch_force[1])
-            sys_state.winch_force[1] = y[i]
-        elseif isequal(sym, sys.winch_force[2])
-            sys_state.winch_force[2] = y[i]
-        elseif isequal(sym, sys.winch_force[3])
-            sys_state.winch_force[3] = y[i]
-        elseif isequal(sym, sys.angle_of_attack[1])
-            sys_state.AoA = mod(y[i] + π, 2π) - π  # Wrap to [-π, π]
-        elseif isequal(sym, sys.elevation[1])
-            sys_state.elevation = y[i]
-        elseif isequal(sym, sys.azimuth[1])
-            sys_state.azimuth = y[i]
-        elseif isequal(sym, sys.course[1])
-            sys_state.course = y[i]
-        end
-    end
-    sys_state.time = t
-    return sys_state
 end
