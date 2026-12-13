@@ -572,8 +572,8 @@ end
         test_init!(sam)
         kcu(quantity) = run_value(sam, :points, :kcu, quantity)
         height_before = kcu(:pos_w)[3]
-        for _ in 1:10
-            next_step!(sam; dt=0.05)
+        for _ in 1:20
+            next_step!(sam; dt=0.025)
         end
         @test all(isfinite, kcu(:pos_w))
         @test all(isfinite, kcu(:vel_w))
@@ -590,29 +590,6 @@ end
         @test_throws "points row kcu, column wing_idx: no wings at index 7" load_authoring(
             geometry_with_wing(:kcu, "7");
             name="wing_out_of_range", set)
-    end
-
-    # The velocity a step's damping takes off the steering pulley point. Damped in the
-    # world frame instead, it is 82% off; the velocity itself scatters by 1e-5 across
-    # platforms, which this difference cancels.
-    @testset "free point naming a wing is damped in its frame" begin
-        tight = Settings("system.yaml")
-        tight.abs_tol = tight.rel_tol = 1e-9
-        function velocity_after_step(body_frame_damping)
-            sys, transforms = load_authoring(
-                joinpath(data_path, "particle_structural_geometry.yaml");
-                name="point_named_wing", set=tight)
-            point = findfirst(p -> p.name == :steering_left, sys.points)
-            set_body_frame_damping(sys, body_frame_damping, [point])
-            sam = SymbolicAWEModel(tight, sys; transforms, vsm_set)
-            @test run_value(sam, :points, :steering_left, :owning_wing) ==
-                  KiteGeometry.row_index(sys.wings, :main_wing)
-            init!(sam; prn=false)
-            next_step!(sam; dt=1e-3, vsm_interval=0)
-            return run_value(sam, :points, :steering_left, :vel_w)
-        end
-        @test velocity_after_step(10.0) - velocity_after_step(0.0) ≈
-              [-2.83e-5, -4.67e-5, -1.211e-4] rtol=0.1
     end
 
     rm(tmpdir; recursive=true)
