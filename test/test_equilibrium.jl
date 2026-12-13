@@ -121,7 +121,8 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
     end
 
     @testset "a shape the aerodynamics miss is approached in part" begin
-        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        # Attached flow, where a solve takes fewer iterations the less the shape moved.
+        start_at!(particle; elevation = 70.0, v_wind = 10.0)
         problem = EquilibriumProblem(particle)
         solved = copy(particle.integrator.u)
         gamma = SymbolicAWEModels.circulation(particle, 1)

@@ -405,7 +405,7 @@ aero_poses = [
                 gamma = copy(SymbolicAWEModels.circulation(sam, wing))
                 solver.rtol, solver.max_iterations = 0.0, 2
                 mode = sam.aero[wing]
-                operating_point = deepcopy((mode.aero_y, mode.aero_x, mode.aero_jac))
+                operating_point = map(copy, (mode.aero_y, mode.aero_x, mode.aero_jac))
 
                 @test_throws VortexStepMethod.SolveFailure next_step!(
                     sam; dt=0.05, vsm_interval=1, vsm_warn_on_fail=false)
