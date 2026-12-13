@@ -470,8 +470,8 @@ function parameter_value(sam, path, default)
     return value
 end
 
-"""The access to the parameter read from `path` in the integrator of `sam`, built once
-per integrator, `nothing` for none."""
+"""The access to the parameter read from `path` in an integrator of `sam`, built once
+per problem, `nothing` for none."""
 parameter_access(sam, path) = get!(getfield(sam, :parameter_access), path) do
     build_parameter_access(sam.prob.param_sync, sam.prob, path)
 end
