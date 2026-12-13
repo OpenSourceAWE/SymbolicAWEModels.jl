@@ -527,7 +527,9 @@ function init!(sam::SymbolicAWEModel;
         outputs_changed = isnothing(sam.outputs) ||
                             length(outputs) != length(sam.outputs) ||
                             !all(string.(outputs) .== string.(sam.outputs))
-        outputs_changed && (sam.lin_prob = nothing)
+        if outputs_changed
+            sam.lin_prob = nothing
+        end
         sam.outputs = outputs
         
         changed |= outputs_changed

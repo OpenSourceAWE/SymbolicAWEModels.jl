@@ -36,9 +36,8 @@ function sim!(
         error("The number of rows in set_values ($(size(set_values, 1))) must match the number of simulation steps ($steps).")
     end
 
-    logger = Logger(sam, steps+1)
+    logger = Logger(sam, steps)
     sys_state = SysState(sam)
-    sys_state.time = 0.0
 
     if prn
         @info "Starting simulation..."
@@ -46,7 +45,6 @@ function sim!(
     step_time = 0.0
     vsm_time = 0.0
     integ_time = 0.0
-    set_torques = similar(set_values)
 
     steady_torque = calc_steady_torque(sam)
 
@@ -54,11 +52,10 @@ function sim!(
         t = step * dt
 
         steady_torque = torque_damp * steady_torque + (1-torque_damp) * calc_steady_torque(sam)
-        set_torques[step, :] = steady_torque .+ set_values[step, :]
+        set_torques = steady_torque .+ set_values[step, :]
 
         try
-            step_time += @elapsed next_step!(sam;
-                                             set_values=set_torques[step, :],
+            step_time += @elapsed next_step!(sam; set_values=set_torques,
                                              dt, vsm_interval=vsm_interval)
             integ_time += sam.t_step
             vsm_time += sam.t_vsm
