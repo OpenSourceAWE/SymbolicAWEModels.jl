@@ -97,7 +97,6 @@ function wing_log_pos(sl, sam, wing_idx, k)
 end
 
 # Multi-system plotting support
-const PLOT_MULTI_MODELS = Ref{Union{Nothing, Vector{<:SymbolicAWEModel}}}(nothing)
 const PLOT_MULTI_GEOMETRY_OBS = Ref{Union{Nothing, Vector{Observable}}}(nothing)
 
 """
@@ -951,7 +950,6 @@ function Makie.plot!(ax, sam::SymbolicAWEModel;
         plots[:vsm] = []
         use_obs = !isnothing(geometry_obs)
         for (wing_idx, mode) in enumerate(sam.aero)
-            SymbolicAWEModels.has_vsm_engine(mode) || continue
             border_lw = wing_border_linewidth(ax, sam, wing_idx, geometry_obs,
                 segment_linewidth, taper)
             p = SymbolicAWEModels.plot_wing_aero!(ax, sam, wing_idx, mode;
@@ -1293,8 +1291,8 @@ Create a multi-panel plot of key simulation results from a `SysLog`.
 - `lg::SysLog`: The simulation log data to be plotted.
 
 # Keyword Arguments
-- `plot_default::Bool=true`: Defaults to true, enabling all plot panels. If false, all panels are disabled.
-- `plot_turn_rates::Bool=false`: Show the panel with the wing's angular velocities (ω_x, ω_y, ω_z).
+- `plot_default::Bool=true`: The default of the panels below marked `plot_default`; the aero force, angle of attack and heading panels need a wing and stay off without one.
+- `plot_turn_rates::Bool=false`: Show the panel with the wing's body-frame angular velocities (ω_x, ω_y, ω_z).
 - `plot_turn_radius::Bool=false`: Show signed turn radius derived from velocity and acceleration.
 - `plot_reelout::Bool=plot_default`: Show the panel with the reel-out velocities of the steering winches.
 - `plot_aero_force::Bool=plot_default`: Show the panel with the z-component of aerodynamic force.
@@ -1371,18 +1369,21 @@ function per_winch_series(samples)
     return [[samples[k][j] for k in eachindex(samples)] for j in 1:n_winch]
 end
 
+"""Whether every one of the runs `sams` has a wing."""
+all_winged(sams) = all(sam -> !isempty(sam.definition.wings), sams)
+
 function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<:SysLog};
                    plot_default=true,
                    plot_reelout=plot_default,
-                   plot_aero_force=plot_default,
+                   plot_aero_force=plot_default && all_winged(sams),
                    plot_twist=false,
                    plot_yaw_rate=false,
                    turn_radius_ylims=(0.0, 70.0),
                    plot_v_app=false,
                    plot_kite_vel=false,
-                   plot_aoa=plot_default,
+                   plot_aoa=plot_default && all_winged(sams),
                    plot_sideslip=false,
-                   plot_heading=plot_default,
+                   plot_heading=plot_default && all_winged(sams),
                    plot_course=true,
                    plot_kiteutils_course=false,
                    plot_aero_moment=false,
@@ -1492,12 +1493,12 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
             push!(all_labels, lbl(L"\dot{\psi}", suffix))
             push!(all_times, sl.time[1:end-1])
 
-            # Also plot z-component (yaw rate ω_z) if available
+            # Also plot the body-frame yaw rate ω_b,z if available
             turn_rates_rad = hcat(sl.turn_rates...)
             if !all(iszero, turn_rates_rad)
                 omega_z_deg = rad2deg.(turn_rates_rad[3, :])
                 push!(all_data, omega_z_deg)
-                push!(all_labels, lbl(L"\omega_z", suffix))
+                push!(all_labels, lbl(L"\omega_{b,z}", suffix))
                 push!(all_times, sl.time)
             end
         end
@@ -1517,22 +1518,22 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
             sl = lg.syslog
             suffix = " - " * sams[i].definition.metadata.name
 
-            # View-frame angular velocity components (ω_v) from log turn_rates
+            # Body-frame angular velocity components (ω_b) from log turn_rates
             turn_rates_rad = hcat(sl.turn_rates...)
             if !all(iszero, turn_rates_rad)
                 push!(all_data, rad2deg.(turn_rates_rad[1, :]))
-                push!(all_labels, "ω_v,x")
+                push!(all_labels, "ω_b,x")
                 push!(all_times, sl.time)
 
                 push!(all_data, rad2deg.(turn_rates_rad[2, :]))
-                push!(all_labels, "ω_v,y")
+                push!(all_labels, "ω_b,y")
                 push!(all_times, sl.time)
 
                 push!(all_data, rad2deg.(turn_rates_rad[3, :]))
-                push!(all_labels, "ω_v,z")
+                push!(all_labels, "ω_b,z")
                 push!(all_times, sl.time)
             elseif !isempty(sl.orient)
-                # Fallback for PARTICLE_DYNAMICS logs: reconstruct ω_v from quaternions
+                # Fallback for logs without turn_rates: reconstruct ω_b from quaternions
                 n = length(sl.time)
                 ωx = Vector{Float64}(undef, n - 1)
                 ωy = Vector{Float64}(undef, n - 1)
@@ -1555,22 +1556,18 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
                         )
                     end
                     ω_w = (angle / dt) .* axis
-                    pos_w = wing_log_pos(sl, sams[i], 1, k)
-                    e_x = SVector{3, Float64}(R1[:, 1])
-                    R_v_w = SymbolicAWEModels.calc_R_v_to_w(pos_w, e_x)
-                    ω_v = R_v_w' * ω_w
-                    ωx[k], ωy[k], ωz[k] = ω_v
+                    ωx[k], ωy[k], ωz[k] = R1' * ω_w
                 end
                 push!(all_data, rad2deg.(ωx))
-                push!(all_labels, "ω_v,x")
+                push!(all_labels, "ω_b,x")
                 push!(all_times, sl.time[1:end-1])
 
                 push!(all_data, rad2deg.(ωy))
-                push!(all_labels, "ω_v,y")
+                push!(all_labels, "ω_b,y")
                 push!(all_times, sl.time[1:end-1])
 
                 push!(all_data, rad2deg.(ωz))
-                push!(all_labels, "ω_v,z")
+                push!(all_labels, "ω_b,z")
                 push!(all_times, sl.time[1:end-1])
             end
         end
@@ -1579,7 +1576,7 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
                 data = all_data,
                 labels = all_labels,
                 times = all_times,
-                ylabel = "ω_v [°/s]\nturn-rate"
+                ylabel = "ω_b [°/s]\nturn-rate"
             ))
         end
     end
@@ -1606,7 +1603,7 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
                 labels = all_labels,
                 times = all_times,
                 ylabel = "turn radius [m]",
-                ylims = turn_radius_ylims
+                ylim = turn_radius_ylims
             ))
         end
     end
@@ -1996,12 +1993,11 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
         for (i, lg) in enumerate(logs)
             sl = lg.syslog
             suffix = actual_suffixes[i]
-            # Assuming wind_vec_gnd is available in syslog
             cone_angle_rad = similar(sl.heading)
             for j in eachindex(sl.X)
                 pos = wing_log_pos(sl, sams[i], 1, j)
                 pos_norm = normalize(pos)
-                wind_norm = normalize([sl.v_wind_gnd[1], sl.v_wind_gnd[2], sl.v_wind_gnd[3]])
+                wind_norm = normalize(sl.v_wind_gnd[j])
                 cone_angle_rad[j] = acos(clamp(dot(pos_norm, wind_norm), -1.0, 1.0))
             end
             cone_angle_deg = rad2deg.(cone_angle_rad)
@@ -3030,7 +3026,6 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel};
                     kwargs...)
     isempty(sams) && error("No systems provided for plot")
     scene = plot(sams[1]; vector_scale, kwargs...)
-    PLOT_MULTI_MODELS[] = sams
 
     base = to_color(ghost_color)
     gcol = RGBAf(base.r, base.g, base.b, ghost_alpha)
@@ -3738,7 +3733,7 @@ fitted to the primary only.
 # Arguments
 - `logs::Vector{<:SysLog}`: simulation logs; `logs[1]` is the primary.
 - `sams::Vector{<:SymbolicAWEModel}`: runs of the systems that wrote the logs (same
-  length as `logs`); or the structures `syss` they were built on.
+  length as `logs`).
 
 # Keyword Arguments
 - `ghost_color`: colour of the ghost systems (default: grey).

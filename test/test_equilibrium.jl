@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: LGPL-3.0-only
 
-# test_equilibrium.jl - find_equilibrium!, the structure's equilibrium at a held pose
+# test_equilibrium.jl - find_equilibrium!, the quasi-steady state at a held pose
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -12,7 +12,8 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KernelBackend, EquilibriumProblem, generalized_force, at_rest
+using SymbolicAWEModels: KernelBackend, EquilibriumProblem, loads_at!, next_input,
+                         generalized_force, kite_load, sync_aero_params!, KiteGeometry
 using KiteUtils
 using LinearAlgebra
 
@@ -60,31 +61,94 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test largest_distance(equilibrium, start) > 0.1
     end
 
-    @testset "a $name kite in wind returns from a stretched start" for (name, sam) in
-            (("particle", particle), ("rigid", rigid))
+    @testset "a $name kite in wind settles under the aerodynamics of its own shape" for
+            (name, sam) in (("particle", particle), ("rigid", rigid))
         start_at!(sam; elevation = 50.0, v_wind = 15.51)
         start = copy(sam.integrator.u)
         @test find_equilibrium!(sam).converged
         plain = point_positions(sam)
         SymbolicAWEModels.settle!(sam, start)
-        stretch!(sam, 1.01)
+        stretch!(sam, 1.05)
         result = find_equilibrium!(sam)
         @test result.converged
         @test largest_distance(point_positions(sam), plain) < 1e-3
         problem = EquilibriumProblem(sam)
         @test all(iszero, sam.integrator.u[problem.rows])
+        resolved = loads_at!(problem, copy(sam.integrator.u), 1e-4)
+        @test resolved.residual <= resolved.tolerance
+    end
+
+    @testset "the loads are those of the aerodynamics the refresh worked out" begin
+        start_at!(rigid; elevation = 50.0, v_wind = 15.51)
+        start = copy(rigid.integrator.u)
+        find_equilibrium!(rigid)
+        problem = EquilibriumProblem(rigid)
+        loads = loads_at!(problem, start, 1e-4)
+        sync_aero_params!(rigid.prob.param_sync, rigid.integrator, rigid)
+        @test loads.force ≈ generalized_force(problem, start) rtol = 1e-12
+    end
+
+    @testset "a structure of bodies alone is judged against their weight" begin
+        set = rigid.set
+        inertia = Matrix(0.01I, 3, 3)
+        bodies = [Body(; name = :root, pos_ENU = zeros(3), extra_mass = 1.0,
+                       extra_inertia_KA = inertia, fixed = true),
+                  Body(; name = :tip, pos_ENU = [1.0, 0.0, 0.0], extra_mass = 2.0,
+                       extra_inertia_KA = inertia)]
+        materials = [Material(; name = :breukels2011, law = "breukels2011",
+            parameters = KiteGeometry.tube_law_parameters(:breukels2011))]
+        tubes = [Tube(; name = :beam, bodies = (:root, :tip), diameter = 0.15,
+                      pressure = 3e4, material = :breukels2011,
+                      model = TimoshenkoTubeModel(; EA = 1e4, GA = 1500.0, GJ = 50.0,
+                          EIy = 100.0, EIz = 100.0, shear_coeff = 5 / 6, damping = 0.05))]
+        points = [Point(; name = :base, pos_ENU = zeros(3), fixed = true),
+                  Point(; name = :rider, pos_ENU = [1.0, 0.0, 0.0], body = :tip)]
+        transform = Transform(; name = :tf, elevation = 0.0, azimuth = 0.0, heading = 0.0,
+                              base_pos = zeros(3), base_point = 1, body = 2, bodies = [2],
+                              points = [2])
+        beam = SymbolicAWEModel(set, system_definition("bodies_alone", set;
+            points, bodies, tubes, materials); transforms = [transform],
+            backend = KernelBackend())
+        test_init!(beam; prn = false)
+        @test kite_load(beam) ≈ 3.0 * set.g_earth
+        @test find_equilibrium!(beam).converged
     end
 
     @testset "damping does not move the equilibrium" begin
         start_at!(particle; elevation = 50.0, v_wind = 15.51)
         start = copy(particle.integrator.u)
+        circulation = copy(particle.sysstate.gamma_distribution)
         find_equilibrium!(particle)
         undamped = point_positions(particle)
         SymbolicAWEModels.settle!(particle, start)
+        copyto!(particle.sysstate.gamma_distribution, circulation)
         damp_points!(particle, 5.0)
         find_equilibrium!(particle)
         damp_points!(particle, 0.0)
         @test largest_distance(point_positions(particle), undamped) < 1e-9
+    end
+
+    @testset "a coordinate change is the step move takes" begin
+        start_at!(rigid; elevation = 50.0, v_wind = 15.51)
+        problem = EquilibriumProblem(rigid)
+        u = copy(rigid.integrator.u)
+        step = 0.01 .* sin.(1:length(problem.inertia))
+        target = SymbolicAWEModels.move(problem, u, step)
+        change = SymbolicAWEModels.coordinate_change(problem, u, target)
+        @test change ≈ step
+        @test SymbolicAWEModels.move(problem, u, change) ≈ target
+    end
+
+    @testset "the quasi-Newton update finds the fixed point of a diverging linear map" begin
+        amplify = [3.0 0.0; 0.0 0.5]
+        offset = [1.0, 1.0]
+        fixed_point = (I - amplify) \ offset
+        inputs, outputs = [zeros(2)], Vector{Float64}[]
+        for _ in 1:3
+            push!(outputs, amplify * inputs[end] .+ offset)
+            push!(inputs, next_input(inputs, outputs))
+        end
+        @test inputs[end] ≈ fixed_point
     end
 
     @testset "a pose off its equilibrium reports the moment holding it" begin
@@ -104,9 +168,9 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
     @testset "a search cut short says so with what is left" begin
         start_at!(rigid; elevation = 50.0, v_wind = 15.51)
         stretch!(rigid, 1.01)
-        result = find_equilibrium!(rigid; max_iterations = 1)
+        result = find_equilibrium!(rigid; max_rounds = 1, max_iterations = 1)
         @test !result.converged
-        @test result.iterations == 1
+        @test result.rounds == 1 && result.iterations == 1
         @test isfinite(result.residual) && result.residual > 0
     end
 

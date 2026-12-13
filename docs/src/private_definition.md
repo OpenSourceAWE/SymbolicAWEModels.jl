@@ -24,6 +24,9 @@ SymbolicAWEModels.wing_station_idxs
 SymbolicAWEModels.unit_inertia_tensor
 SymbolicAWEModels.matrix_rows
 KiteGeometry.wing_spec(::SymbolicAWEModels.WingModel)
+KiteGeometry.wing_spec(::SymbolicAWEModels.WingModel, ::SymbolicAWEModels.Settings)
+SymbolicAWEModels.mesh_triangle
+SymbolicAWEModels.triangle_second_moment
 SymbolicAWEModels.BodyModel
 SymbolicAWEModels.register_definition_models
 ```
@@ -60,14 +63,16 @@ KiteGeometry.document_cell(::SymbolicAWEModels.AbstractWinchModel)
 ## Segments, tubes and a run's reads
 
 ```@docs
-SymbolicAWEModels.body_apparent_wind
-SymbolicAWEModels.copy_run_columns!
 SymbolicAWEModels.model_aero
 SymbolicAWEModels.model_vsm_set
 SymbolicAWEModels.copy_unsteady
 SymbolicAWEModels.point_apparent_wind
 SymbolicAWEModels.point_segments
 SymbolicAWEModels.point_wings
+SymbolicAWEModels.damping_wings
+SymbolicAWEModels.rides_wing
+SymbolicAWEModels.loose_chain!
+SymbolicAWEModels.damp_tether_points!
 SymbolicAWEModels.segment_tethers
 SymbolicAWEModels.segment_pulleys
 SymbolicAWEModels.segment_rest_length
@@ -75,6 +80,7 @@ SymbolicAWEModels.segment_diameter
 SymbolicAWEModels.segment_unit_damping
 SymbolicAWEModels.station_aero_moment
 SymbolicAWEModels.hold_station_moments!
+SymbolicAWEModels.wing_force_scale
 SymbolicAWEModels.point_anchor_b
 SymbolicAWEModels.pulley_sum_len
 SymbolicAWEModels.winch_setting
@@ -87,6 +93,7 @@ SymbolicAWEModels.point_extra_mass
 SymbolicAWEModels.station_tether_load
 SymbolicAWEModels.winch_force_vector
 SymbolicAWEModels.wing_rates
+SymbolicAWEModels.wing_scalars
 ```
 
 ## Run quantities and topology
@@ -110,6 +117,13 @@ SymbolicAWEModels.Columns
 SymbolicAWEModels.Parameter
 SymbolicAWEModels.Authored
 SymbolicAWEModels.Derived
+SymbolicAWEModels.QUANTITY_COLUMNS
+SymbolicAWEModels.column_entry
+SymbolicAWEModels.column_names
+SymbolicAWEModels.column_vectors
+SymbolicAWEModels.copy_column!
+SymbolicAWEModels.copy_quantity_columns!
+SymbolicAWEModels.copy_to_run!
 SymbolicAWEModels.PointPositions
 SymbolicAWEModels.column_positions
 SymbolicAWEModels.matrix_columns
@@ -123,7 +137,6 @@ SymbolicAWEModels.body_flap_angle
 SymbolicAWEModels.body_mass_properties
 SymbolicAWEModels.body_position_slot
 SymbolicAWEModels.body_rotation
-SymbolicAWEModels.body_slot0
 SymbolicAWEModels.build_parameter_access
 SymbolicAWEModels.canonical_path
 SymbolicAWEModels.clear_point_aero_forces!
@@ -149,10 +162,11 @@ SymbolicAWEModels.point_flap_angle
 SymbolicAWEModels.point_membranes
 SymbolicAWEModels.point_position_b
 SymbolicAWEModels.point_wing
+SymbolicAWEModels.damping_wing
+SymbolicAWEModels.damping_wing_body
 SymbolicAWEModels.point_wing_rotation
 SymbolicAWEModels.read_parameter
 SymbolicAWEModels.read_station_aero_moment
-SymbolicAWEModels.run_columns
 SymbolicAWEModels.run_positions
 SymbolicAWEModels.run_topology
 SymbolicAWEModels.run_velocities
@@ -173,8 +187,10 @@ SymbolicAWEModels.tube_rest
 SymbolicAWEModels.tube_rest_value
 SymbolicAWEModels.tube_rigidity
 SymbolicAWEModels.check_tube_rigidities
+SymbolicAWEModels.check_settable
 SymbolicAWEModels.update_run_state!
 SymbolicAWEModels.validate_run
+SymbolicAWEModels.validate_point_carriers
 SymbolicAWEModels.vsm_point_to_struct
 SymbolicAWEModels.wing_apparent_wind
 SymbolicAWEModels.wing_body
@@ -185,5 +201,4 @@ SymbolicAWEModels.wing_origin_ENU
 SymbolicAWEModels.wing_points
 SymbolicAWEModels.write_log_corners!
 SymbolicAWEModels.write_parameter!
-SymbolicAWEModels.write_wing_body_columns!
 ```

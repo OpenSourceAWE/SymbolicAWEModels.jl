@@ -55,6 +55,34 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
         @test !spec.particle
     end
 
+    @testset "a rigid wing weighs as the .obj mesh its settings name" begin
+        mesh_dir = mktempdir()
+        # a 2 m by 1 m plate 3 m up, as two triangles
+        write(joinpath(mesh_dir, "plate.obj"),
+              "v 0 0 3\nv 2 0 3\nv 2 1 3\nv 0 1 3\nf 1 2 3\nf 1 3 4\n")
+        mesh_set = Settings("system.yaml")
+        mesh_set.model = "plate.obj"
+        rigid = SymbolicAWEModels.WingModel(; dynamics_type="RIGID_DYNAMICS")
+        com, unit_inertia = unit_inertia_from_obj(joinpath(mesh_dir, "plate.obj"))
+        @test com ≈ [1.0, 0.5, 3.0]
+        @test unit_inertia ≈ [1/12 0 0; 0 4/12 0; 0 0 5/12] atol=1e-12
+        set_data_path(mesh_dir)
+        try
+            spec = wing_spec(rigid, mesh_set)
+            @test spec.com == com && spec.unit_inertia == unit_inertia
+            given = SymbolicAWEModels.WingModel(; dynamics_type="RIGID_DYNAMICS",
+                                                com=[0.2, 0.0, 2.0])
+            @test wing_spec(given, mesh_set).com == [0.2, 0.0, 2.0]
+            @test wing_spec(given, mesh_set).unit_inertia ≈ spec.unit_inertia
+            particle = SymbolicAWEModels.WingModel(; dynamics_type="PARTICLE_DYNAMICS",
+                                                   origin_idx=1)
+            @test isnothing(wing_spec(particle, mesh_set).com)
+        finally
+            set_data_path(kite)
+        end
+        @test isnothing(wing_spec(rigid, set).unit_inertia)
+    end
+
     @testset "a wing's aero_z_offset reads into its model" begin
         @test only(load_kite("rigid").wings).aero_z_offset == 0.0
         @test isnothing(only(load_kite("particle").wings).aero_z_offset)
@@ -83,6 +111,11 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
         point = first(first(load_authoring(file; set)).points)
         @test point.model.body_frame_damping == [1.0, 2.0, 3.0]
         @test point.model.world_frame_damping === 4.0
+    end
+
+    @testset "a point's damping of two numbers is refused" begin
+        points = [Point(; name=:free, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
+        @test_throws DimensionMismatch set_body_frame_damping(points, [1.0, 2.0])
     end
 
     @testset "a tube reads into the model it names, a point into its anchor" begin
@@ -175,15 +208,25 @@ named(components, name) = only(filter(row -> row.name == Symbol(name), component
     @testset "a run reads a segment's compression from its row, else 0.1 and 1.0" begin
         points = [Point(; name=:a, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
                   Point(; name=:b, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
-        materials = KiteGeometry.MaterialTable()
-        segment(name; columns...) = KiteGeometry.line_segment(name, (:a, :b), set,
-            materials; diameter=0.002, model=SegmentSpring(; columns...))
-        sys = system_definition("compression", set; points, materials,
+        segment(name; columns...) = KiteGeometry.line_segment(name, (:a, :b), set;
+            diameter=0.002, model=SegmentSpring(; columns...))
+        sys = system_definition("compression", set; points,
             segments=[segment(:plain), segment(:soft; compression_frac=0.2)])
         sam = SymbolicAWEModel(set, sys)
         @test run_value(sam, :segments, :plain, :compression_frac) == 0.1
         @test run_value(sam, :segments, :plain, :compression_damping_frac) == 1.0
         @test run_value(sam, :segments, :soft, :compression_frac) == 0.2
+    end
+
+    @testset "a definition lists the materials its segments carry, each once" begin
+        points = [Point(; name=:a, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
+                  Point(; name=:b, pos_ENU=[0.0, 0.0, 1.0], extra_mass=1.0)]
+        line(name, unit_stiffness) = KiteGeometry.line_segment(name, (:a, :b), set;
+            diameter=0.002, unit_stiffness, model=SegmentSpring())
+        sys = system_definition("carried_materials", set; points,
+            segments=[line(:one, 1.0e4), line(:two, 1.0e4), line(:three, 2.0e4)])
+        @test [material.name for material in sys.materials] == [:one, :three]
+        @test [segment.material for segment in sys.segments] == [1, 1, 2]
     end
 
     @testset "a run refuses a segment that gives no diameter" begin

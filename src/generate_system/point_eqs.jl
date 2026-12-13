@@ -4,30 +4,33 @@
 # Point dynamics equation generation
 
 """
-    flight_frame(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
-                 body_ω_b)
+    flight_sources(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
+                   body_ω_b) -> (wing, base)
 
-The [`small_earth_frame`](@ref) body `body_idx` of the run `sam` damps against: that of
-the wing it flies with ([`damping_base`](@ref)), on the monolith's point positions `pos`
-and body state.
+The outputs of the wing body `body_idx` of the run `sam` flies with and of its tether's
+base point ([`damping_base`](@ref)), from the monolith's point positions `pos` and body
+state, as the [`flight_frame`](@ref) it damps against reads them.
 """
-function flight_frame(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
-                      body_ω_b)
+function flight_sources(sam, body_idx, pos; body_com_w, body_com_vel, body_R_b_to_w,
+                        body_ω_b)
     parent = parent_body(sam, body_idx)
     wing = parent == 0 ? body_idx : parent
-    base_w = damping_base_position(damping_base(sam, body_idx), point -> pos[:, point])
     R_b_to_w = collect(body_R_b_to_w[:, :, wing])
-    return small_earth_frame(base_w, body_com_w[:, wing], body_com_vel[:, wing],
-                             R_b_to_w[:, 2], R_b_to_w * collect(body_ω_b[:, wing]))
+    base_w = damping_base_position(damping_base(sam, body_idx), point -> pos[:, point])
+    return ((; frame = vec(R_b_to_w), com = body_com_w[:, wing],
+             com_velocity = body_com_vel[:, wing],
+             omega_w = R_b_to_w * collect(body_ω_b[:, wing])),
+            isnothing(base_w) ? nothing : (; pos = base_w))
 end
 
 """
     point_damping_accel(i, params, R_b_to_w, body_idx, frame, pos_w, vel_w)
 
 Per-mass damping acceleration for DYNAMIC point `i` at `pos_w`: a world-frame term
-against its world velocity `vel_w`, plus, for a point on the wing of body `body_idx`
-(`0` for none), the [`body_frame_damp_accel`](@ref) on that body's axes against the
-wing's [`small_earth_frame`](@ref) `frame`.
+against its world velocity `vel_w`, plus, for a point damped in the frame of the wing of
+body `body_idx` (`0` for none, [`damping_wings`](@ref)), the
+[`body_frame_damp_accel`](@ref) on that body's axes against the wing's
+[`small_earth_frame`](@ref) `frame`.
 """
 function point_damping_accel(i, params, R_b_to_w, body_idx, frame, pos_w, vel_w)
     accel = collect(params.points[i].world_frame_damping .* vel_w)
@@ -104,7 +107,7 @@ function beam_hermite_ride_eqs(sam, i, force_on_point, params;
 end
 
 """
-    point_eqs!(s, eqs, defaults, params, initial;
+    point_eqs!(sam, eqs, defaults, params, initial;
                R_b_to_w, com_w, wind_vec_gnd, twist_angle,
                pos, vel, acc, point_force, point_mass, spring_force_vec, drag_force, l0,
                spring_sum_force, point_aero_drag, total_drag,
@@ -115,7 +118,7 @@ end
                body_force, body_moment, body_pos_w, body_com_w, body_R_b_to_w,
                body_com_vel, body_ω_b, membrane_force)
 
-Generate equations for all point types (STATIC, DYNAMIC, BODY_STATIC) of the run `s`.
+Generate equations for all point types (STATIC, DYNAMIC, BODY_STATIC) of the run `sam`.
 
 Each point's net force is the shared [`point_net_force`](@ref): the structural load
 gathered from its incident segments (their spring force with the endpoint sign and
@@ -127,7 +130,7 @@ applies `fix_static` and `fix_sphere`; a rigid wing node is placed instead by
 [`twist_deformed_offset`](@ref) from its body's COM.
 
 # Arguments
-- `s::SymbolicAWEModel`: The run.
+- `sam::SymbolicAWEModel`: The run.
 - `eqs`, `defaults`: Accumulating vectors for the MTK system.
 - `R_b_to_w`, `com_w`: Symbolic body rotation and centre of mass, by body.
 - `wind_vec_gnd`: Symbolic ground-level wind vector.
@@ -144,7 +147,7 @@ applies `fix_static` and `fix_sphere`; a rigid wing node is placed instead by
 - Tuple `(eqs, defaults)` with updated equation vectors.
   Note: `body_force` and `body_moment` are modified in-place.
 """
-function point_eqs!(s, eqs, defaults, params, initial;
+function point_eqs!(sam, eqs, defaults, params, initial;
                     R_b_to_w, com_w,
                     wind_vec_gnd, twist_angle,
                     pos, vel, acc, point_force, point_mass, spring_force_vec, drag_force, l0,
@@ -156,13 +159,13 @@ function point_eqs!(s, eqs, defaults, params, initial;
                     station_y_airf,
                     body_force, body_moment, body_pos_w, body_com_w, body_R_b_to_w,
                     body_com_vel, body_ω_b, membrane_force)
-    sys = s.definition
+    sys = sam.definition
     wind_gnd = collect(wind_vec_gnd)
     for (i, point) in enumerate(sys.points)
         F::Vector{Num} = zeros(Num, 3)
         seg_drag::Vector{Num} = zeros(Num, 3)
         mass = params.points[i].extra_mass
-        for k in s.topology.point_segments[i]
+        for k in sam.topology.point_segments[i]
             if sys.segments[k].points[2] == i
                 F .-= spring_force_vec[:, k]
             else
@@ -174,7 +177,7 @@ function point_eqs!(s, eqs, defaults, params, initial;
             F .+= half_seg_drag
             seg_drag .+= half_seg_drag
         end
-        for (k, corner) in s.topology.point_membranes[i]
+        for (k, corner) in sam.topology.point_membranes[i]
             F .+= membrane_force[:, corner, k]
         end
 
@@ -185,13 +188,13 @@ function point_eqs!(s, eqs, defaults, params, initial;
             disturb_force[:, i] ~ params.points[i].ext_force_w
         ]
 
-        wing_idx = point_wing(s, i)
-        body_idx = isnothing(wing_idx) ? 0 : wing_body(s, wing_idx)
+        wing_idx = point_wing(sam, i)
+        body_idx = isnothing(wing_idx) ? 0 : wing_body(sam, wing_idx)
         drag_coeff = params.points[i].drag_coeff
         area = params.points[i].area
         wind_source = point_wind_source(params, i, wind_gnd)
         drag_rhs = point_drag_force(collect(va_point_w[:, i]),
-            air_density(s.am, height[i]), drag_coeff, area)
+            air_density(sam.am, height[i]), drag_coeff, area)
         va_point_b_rhs = body_idx != 0 ?
             R_b_to_w[:, :, body_idx]' * va_point_w[:, i] : zeros(3)
         eqs = [
@@ -209,13 +212,13 @@ function point_eqs!(s, eqs, defaults, params, initial;
         # A rigid wing's own VSM wrench replaces the per-node aero force.
         is_wing_node = wing_node(sys, i) && body_idx != 0
         rigid_wing_node = is_wing_node &&
-            body_dynamics_type(s, body_idx) == RIGID_DYNAMICS
-        aero_force_w = (!rigid_wing_node && is_wing_node && has_aero(s.aero[wing_idx])) ?
+            body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS
+        aero_force_w = (!rigid_wing_node && is_wing_node && has_aero(sam.aero[wing_idx])) ?
             collect(R_b_to_w[:, :, body_idx] * aero_force_point_b[:, i]) : zeros(Num, 3)
-        carries_gravity = carrier_body_idx(s, i) == 0
+        carries_gravity = carrier_body_idx(sam, i) == 0
         eqs = [
             eqs
-            point_force[:, i] ~ point_net_force(s,
+            point_force[:, i] ~ point_net_force(sam,
                 collect(pos[:, i]), collect(vel[:, i]),
                 collect(spring_sum_force[:, i]) .+ aero_force_w .+
                     collect(disturb_force[:, i]),
@@ -238,7 +241,7 @@ function point_eqs!(s, eqs, defaults, params, initial;
                 "and should be part of exactly 0 or 1 stations.")
             station_idx = isempty(stations) ? 0 : only(stations)
             if station_idx != 0
-                owners = count(wing -> station_idx in wing_station_idxs(s, wing),
+                owners = count(wing -> station_idx in wing_station_idxs(sam, wing),
                                eachindex(sys.wings))
                 owners == 1 || error("Kite station number $station_idx is part of " *
                     "$owners wings, and should be part of exactly 1 wing.")
@@ -272,7 +275,7 @@ function point_eqs!(s, eqs, defaults, params, initial;
         # Placement by anchor — the single rule for every non-rigid-wing point.
         force_on_point = collect(point_force[:, i])
         if !isnothing(point.tube)
-            eqs = [eqs; beam_hermite_ride_eqs(s, i, force_on_point, params;
+            eqs = [eqs; beam_hermite_ride_eqs(sam, i, force_on_point, params;
                 pos, vel, acc, body_pos_w, body_R_b_to_w, body_com_w,
                 body_com_vel, body_ω_b, body_force, body_moment)]
         elseif !isnothing(point.body)
@@ -290,9 +293,10 @@ function point_eqs!(s, eqs, defaults, params, initial;
             # Free particle: integrated position/velocity (DYNAMIC point or an
             # unanchored surface node).
             pars = point_particle_params(params, i)
-            frame = body_idx == 0 ? nothing : flight_frame(s, body_idx, pos;
-                body_com_w, body_com_vel, body_R_b_to_w, body_ω_b)
-            damp_accel = point_damping_accel(i, params, R_b_to_w, body_idx, frame,
+            damp_body = damping_wing_body(sam, i)
+            frame = damp_body == 0 ? nothing : flight_frame(flight_sources(sam, damp_body,
+                pos; body_com_w, body_com_vel, body_R_b_to_w, body_ω_b)...)
+            damp_accel = point_damping_accel(i, params, R_b_to_w, damp_body, frame,
                 pos[:, i], vel[:, i])
             velocity, acceleration = confined_derivatives(
                 pos[:, i], vel[:, i], collect(acc[:, i]),

@@ -31,14 +31,14 @@ function validate_run(sam)
         any(isnan, pos_w) && error("Point $(point.name) has NaN position: pos_w = $pos_w")
     end
 
-    for (w, wing) in enumerate(sys.wings)
-        b = wing_body(sam, w)
-        mass = body_mass_properties(sam, b)
+    for (wing_idx, wing) in enumerate(sys.wings)
+        body_idx = wing_body(sam, wing_idx)
+        mass = body_mass_properties(sam, body_idx)
         if mass.total_mass <= 0
             error("Wing $(wing.name) has non-positive total_mass ($(mass.total_mass)). " *
                   "This will cause division by zero in acceleration calculations.")
         end
-        if body_dynamics_type(sam, b) == RIGID_DYNAMICS
+        if body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS
             I_b = mass.inertia_principal
             for i in 1:3
                 if I_b[i] ≈ 0.0
@@ -52,10 +52,11 @@ function validate_run(sam)
             end
             any(isnan, I_b) && error("Wing $(wing.name) has NaN inertia: I_b = $I_b")
             # AeroNone does not couple to sections, so missing stations is fine.
-            isempty(wing_station_idxs(sam, w)) && couples_to_sections(sam.aero[w]) &&
+            isempty(wing_station_idxs(sam, wing_idx)) &&
+                couples_to_sections(sam.aero[wing_idx]) &&
                 @warn "Wing $(wing.name) (RIGID_DYNAMICS) has no stations"
         end
-        pos_w = value(:bodies, b, :pos_w)
+        pos_w = value(:bodies, body_idx, :pos_w)
         any(isnan, pos_w) && error("Wing $(wing.name) has NaN position: pos_w = $pos_w")
     end
 
@@ -114,12 +115,31 @@ function validate_run(sam)
     stations = sys.spanwise_stations
     if length(stations) > 0
         first_moment_frac = value(:spanwise_stations, 1, :moment_frac)
-        for (s, station) in enumerate(stations)
-            moment_frac = value(:spanwise_stations, s, :moment_frac)
+        for (station_idx, station) in enumerate(stations)
+            moment_frac = value(:spanwise_stations, station_idx, :moment_frac)
             moment_frac ≈ first_moment_frac || error("Station $(station.name) has " *
                 "moment_frac = $moment_frac, but all stations must have the same " *
                 "moment_frac (first station has $first_moment_frac)")
         end
+    end
+    return nothing
+end
+
+"""
+    validate_point_carriers(sam)
+
+Error on a point of the run `sam` whose rows say two things about what carries it: one
+both fixed in the world and on a body, or one riding a tube that is no Timoshenko tube.
+"""
+function validate_point_carriers(sam)
+    (; points, tubes) = sam.definition
+    for point in points
+        point.fixed && !isnothing(point.body) && error("Point $(point.name) is fixed in " *
+            "the world and rides body $(point.body); give it one of the two")
+        isnothing(point.tube) && continue
+        tube = tubes[point.tube]
+        tube_columns(tube) isa TimoshenkoTubeModel || error("Point $(point.name) rides " *
+            "tube $(tube.name), which is not a Timoshenko tube")
     end
     return nothing
 end
@@ -144,17 +164,17 @@ end
 """
     seed_per_point_wind!(sam)
 
-Give every point and every body of the run `sam` the ground wind `set.wind_vec` as its
-own wind, so a [`PerPointWind`](@ref) model that is never written to flies in the uniform
-wind the settings describe. Called from [`init_wind!`](@ref); from then on these winds
-belong to the caller, who writes them between steps.
+Give every point and every wing's body of the run `sam` the ground wind `set.wind_vec` as
+its own wind, so a [`PerPointWind`](@ref) model that is never written to flies in the
+uniform wind the settings describe. Called from [`init_wind!`](@ref); from then on these
+winds belong to the caller, who writes them between steps.
 """
 function seed_per_point_wind!(sam)
     for i in eachindex(sam.definition.points)
         set_run_value!(sam, :points, i, :wind_vec, sam.set.wind_vec)
     end
-    for w in eachindex(sam.definition.wings)
-        set_run_value!(sam, :bodies, wing_body(sam, w), :wind_vec, sam.set.wind_vec)
+    for wing_idx in eachindex(sam.definition.wings)
+        set_run_value!(sam, :bodies, wing_body(sam, wing_idx), :wind_vec, sam.set.wind_vec)
     end
     return nothing
 end
@@ -178,18 +198,18 @@ function reset_to_initial_pose!(sam; reset_vel::Bool=true)
         set_run_value!(sam, :points, i, :pos_w, point.pos_ENU)
         reset_vel && set_run_value!(sam, :points, i, :vel_w, zero(SVec3))
     end
-    for (b, body) in enumerate(sys.bodies)
-        set_run_value!(sam, :bodies, b, :pos_w, origin_ENU(sam, b))
-        set_run_value!(sam, :bodies, b, :Q_b_to_w, body.Q_KA2ENU)
+    for (body_idx, body) in enumerate(sys.bodies)
+        set_run_value!(sam, :bodies, body_idx, :pos_w, origin_ENU(sam, body_idx))
+        set_run_value!(sam, :bodies, body_idx, :Q_b_to_w, body.Q_KA2ENU)
         if reset_vel
-            set_run_value!(sam, :bodies, b, :vel_w, zero(SVec3))
-            set_run_value!(sam, :bodies, b, :ω_b, zero(SVec3))
+            set_run_value!(sam, :bodies, body_idx, :vel_w, zero(SVec3))
+            set_run_value!(sam, :bodies, body_idx, :ω_b, zero(SVec3))
         end
     end
-    for (s, station) in enumerate(sys.spanwise_stations)
+    for (station_idx, station) in enumerate(sys.spanwise_stations)
         station_type(station) == STATIC && continue
-        set_run_value!(sam, :spanwise_stations, s, :twist, 0.0)
-        set_run_value!(sam, :spanwise_stations, s, :twist_ω, 0.0)
+        set_run_value!(sam, :spanwise_stations, station_idx, :twist, 0.0)
+        set_run_value!(sam, :spanwise_stations, station_idx, :twist_ω, 0.0)
     end
     return nothing
 end
@@ -201,8 +221,8 @@ Rebuild every wing's aero engine of the run `sam` from its settings and its `vsm
 e.g. after editing `aero_geometry.yaml`. A no-op for aero modes without an engine.
 """
 function remake_wing_aero!(sam)
-    for (w, mode) in enumerate(sam.aero)
-        remake_aero!(mode, sam, w)
+    for (wing_idx, mode) in enumerate(sam.aero)
+        remake_aero!(mode, sam, wing_idx)
     end
     return nothing
 end
@@ -219,18 +239,20 @@ function init_wind!(sam)
     if per_point_wind(sam)
         seed_per_point_wind!(sam)
     else
-        wind_factor = WindFactor(sam.am, set.profile_law)
-        for w in eachindex(sam.definition.wings)
-            b = wing_body(sam, w)
-            height = run_value(sam, :bodies, b, :pos_w)[3]
-            set_run_value!(sam, :bodies, b, :wind_vec, wind_factor(height) * set.wind_vec)
+        wind_factor = WindFactor(sam.am)
+        for wing_idx in eachindex(sam.definition.wings)
+            body_idx = wing_body(sam, wing_idx)
+            height = run_value(sam, :bodies, body_idx, :pos_w)[3]
+            set_run_value!(sam, :bodies, body_idx, :wind_vec,
+                wind_factor(height) * set.wind_vec)
         end
     end
-    for (w, mode) in enumerate(sam.aero)
-        b = wing_body(sam, w)
-        body_dynamics_type(sam, b) == PARTICLE_DYNAMICS && continue
-        wind = per_point_wind(sam) ? run_value(sam, :bodies, b, :wind_vec) : set.wind_vec
-        init_aero_state!(mode, sam, w, body_rotation(sam, b)' * wind)
+    for (wing_idx, mode) in enumerate(sam.aero)
+        body_idx = wing_body(sam, wing_idx)
+        body_dynamics_type(sam, body_idx) == PARTICLE_DYNAMICS && continue
+        wind = per_point_wind(sam) ? run_value(sam, :bodies, body_idx, :wind_vec) :
+            set.wind_vec
+        init_aero_state!(mode, sam, wing_idx, body_rotation(sam, body_idx)' * wind)
     end
     return nothing
 end
@@ -265,8 +287,9 @@ circulation on its wings. `reset_vel=false` keeps the velocities the run holds.
 """
 function start_run!(sam; reset_vel::Bool=true)
     fill!(sam.sysstate.gamma_distribution, 0.0)
-    for (s, station) in enumerate(sam.definition.spanwise_stations)
-        set_run_value!(sam, :spanwise_stations, s, :twist, something(station.twist, 0.0))
+    for (station_idx, station) in enumerate(sam.definition.spanwise_stations)
+        set_run_value!(sam, :spanwise_stations, station_idx, :twist,
+            something(station.twist, 0.0))
     end
     reset_to_initial_pose!(sam; reset_vel)
     start_lengths!(sam)
@@ -284,9 +307,10 @@ origin and frame of each body.
 function KiteGeometry.Pose(sam::SymbolicAWEModel)
     sys = sam.definition
     return Pose([SVec3(run_value(sam, :points, i, :pos_w)) for i in eachindex(sys.points)],
-                [SVec3(run_value(sam, :bodies, b, :pos_w)) for b in eachindex(sys.bodies)],
-                [SMatrix{3, 3, Float64}(body_rotation(sam, b))
-                 for b in eachindex(sys.bodies)])
+                [SVec3(run_value(sam, :bodies, body_idx, :pos_w))
+                 for body_idx in eachindex(sys.bodies)],
+                [SMatrix{3, 3, Float64}(body_rotation(sam, body_idx))
+                 for body_idx in eachindex(sys.bodies)])
 end
 
 """Put the points and bodies of the run `sam` where `pose` has them."""
@@ -294,9 +318,9 @@ function set_pose!(sam, pose)
     for (i, pos) in enumerate(pose.pos)
         set_run_value!(sam, :points, i, :pos_w, pos)
     end
-    for (b, (pos, R)) in enumerate(zip(pose.body_pos, pose.body_R))
-        set_run_value!(sam, :bodies, b, :pos_w, pos)
-        set_run_value!(sam, :bodies, b, :Q_b_to_w, rotation_matrix_to_quaternion(R))
+    for (body_idx, (pos, R)) in enumerate(zip(pose.body_pos, pose.body_R))
+        set_run_value!(sam, :bodies, body_idx, :pos_w, pos)
+        set_run_value!(sam, :bodies, body_idx, :Q_b_to_w, rotation_matrix_to_quaternion(R))
     end
     return sam
 end
@@ -351,11 +375,11 @@ function set_transform_velocities!(sam, transforms)
     for (i, vel) in enumerate(point_vel)
         set_run_value!(sam, :points, i, :vel_w, vel)
     end
-    for (b, (vel, spin)) in enumerate(zip(body_vel, body_spin))
-        set_run_value!(sam, :bodies, b, :vel_w, vel)
-        ω_b = body_dynamics_type(sam, b) == RIGID_DYNAMICS ?
-            body_rotation(sam, b)' * spin : zero(SVec3)
-        set_run_value!(sam, :bodies, b, :ω_b, ω_b)
+    for (body_idx, (vel, spin)) in enumerate(zip(body_vel, body_spin))
+        set_run_value!(sam, :bodies, body_idx, :vel_w, vel)
+        ω_b = body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS ?
+            body_rotation(sam, body_idx)' * spin : zero(SVec3)
+        set_run_value!(sam, :bodies, body_idx, :ω_b, ω_b)
     end
     return sam
 end
@@ -367,13 +391,15 @@ Fit the frame and origin of the body of each `PARTICLE_DYNAMICS` wing of the run
 to its reference points.
 """
 function fit_body_frames!(sam)
-    for w in eachindex(sam.definition.wings)
-        b = wing_body(sam, w)
-        frame = wing_frame(sam, w)
-        (body_dynamics_type(sam, b) == PARTICLE_DYNAMICS && !isnothing(frame)) || continue
+    for wing_idx in eachindex(sam.definition.wings)
+        body_idx = wing_body(sam, wing_idx)
+        frame = wing_frame(sam, wing_idx)
+        (body_dynamics_type(sam, body_idx) == PARTICLE_DYNAMICS && !isnothing(frame)) ||
+            continue
         R_b_to_w, origin = KiteGeometry.wing_frame(run_positions(sam), frame)
-        set_run_value!(sam, :bodies, b, :Q_b_to_w, rotation_matrix_to_quaternion(R_b_to_w))
-        set_run_value!(sam, :bodies, b, :pos_w, origin)
+        set_run_value!(sam, :bodies, body_idx, :Q_b_to_w,
+            rotation_matrix_to_quaternion(R_b_to_w))
+        set_run_value!(sam, :bodies, body_idx, :pos_w, origin)
     end
     return sam
 end
@@ -425,29 +451,16 @@ transform_base_point(transforms, body_idx) =
 
 # ==================== SYSSTATE INTEROP ==================== #
 
-"""Put the world-frame aero force of each point of the run `sam` back from `sys_state`;
-a log without those channels leaves them as they are."""
-function restore_point_aero_forces!(sam, sys_state)
-    length(sys_state.aero_force_x) == length(sys_state.X) || return nothing
-    columns = sam.sysstate
-    copyto!(columns.aero_force_x, sys_state.aero_force_x)
-    copyto!(columns.aero_force_y, sys_state.aero_force_y)
-    copyto!(columns.aero_force_z, sys_state.aero_force_z)
-    return nothing
-end
-
 """
     update_from_sysstate!(sam::SymbolicAWEModel, sys_state::SysState)
 
-Copy the state a `SysState` carries (point positions, wing and body poses, winch
-lengths, twist angles, segment spring forces, the wings' circulation) into the run `sam`,
-e.g. to plot one snapshot of a `SysLog` with the Makie extension or to resume from it,
-reading each body's pose, a wing's among them, at its body slot and frame, as
-[`update_sys_state!`](@ref) logs them. Fields `SysState` cannot supply
-(winch forces, a rigid VSM wing's linearisation and held twist moments) are left as they
-are, a log without spring forces leaves them `NaN` and one without circulation leaves the
-wings none. The ground wind stays that of the settings: the log's `v_wind_gnd` is not
-read.
+Copy the state a `SysState` carries into the run `sam`: every column a run quantity is
+held in, at the slots and frames [`update_sys_state!`](@ref) logs them, and the wings'
+circulation, e.g. to plot one snapshot of a `SysLog` with the Makie extension or to
+resume from it. A column the log lacks reads zero, its spring forces `NaN`. Fields
+`SysState` cannot supply (a rigid VSM wing's linearisation and held twist moments) are
+left as they are. The ground wind stays that of the settings: the log's
+`v_wind_gnd` is not read.
 
 `sam` must have been created with the same model configuration as the simulation that
 produced the log; its point count must match the parametric type `P` of `SysState{P}`.
@@ -458,87 +471,17 @@ function update_from_sysstate!(sam::SymbolicAWEModel, sys_state::SysState{P}) wh
     P == slots.total || error("$(sys.metadata.name) logs $(slots.total) positions " *
         "($(length(slots.points)) points, $(length(slots.panel_corners)) aero log " *
         "points and $(length(sys.bodies)) bodies), but the SysState has $P")
-
-    # Logs written before the velocity columns existed restart from rest.
-    has_velocity = length(sys_state.VX) == length(sys_state.X)
-    logged(column, slot) = SVec3(getfield(sys_state, column[1])[slot],
-                                 getfield(sys_state, column[2])[slot],
-                                 getfield(sys_state, column[3])[slot])
-    for i in eachindex(sys.points)
-        set_run_value!(sam, :points, i, :pos_w, logged((:X, :Y, :Z), i))
-        set_run_value!(sam, :points, i, :vel_w,
-                       has_velocity ? logged((:VX, :VY, :VZ), i) : zero(SVec3))
-    end
-
-    for b in eachindex(sys.bodies)
-        slot, frame = body_position_slot(sam, b), body_frame(sam, b)
-        set_run_value!(sam, :bodies, b, :pos_w, logged((:X, :Y, :Z), slot))
-        has_velocity && set_run_value!(sam, :bodies, b, :vel_w,
-                                       logged((:VX, :VY, :VZ), slot))
-        set_run_value!(sam, :bodies, b, :Q_b_to_w, sys_state.orients[frame])
-        frame <= length(sys_state.turn_rate_x) && set_run_value!(sam, :bodies, b, :ω_b,
-            logged((:turn_rate_x, :turn_rate_y, :turn_rate_z), frame))
-    end
-    if length(sys.wings) == 1
-        set_run_value!(sam, :wings, 1, :elevation, Float64(sys_state.elevation))
-        set_run_value!(sam, :wings, 1, :azimuth, Float64(sys_state.azimuth))
-        set_run_value!(sam, :wings, 1, :heading, Float64(sys_state.heading))
-        set_run_value!(sam, :wings, 1, :aero_force_b, sys_state.aero_force_KA)
-        set_run_value!(sam, :wings, 1, :aero_moment_b, sys_state.aero_moment_KA)
-        set_run_value!(sam, :bodies, wing_body(sam, 1), :wind_vec, sys_state.v_wind_kite)
-        set_run_value!(sam, :wings, 1, :aoa, Float64(sys_state.AoA))
-        set_run_value!(sam, :wings, 1, :course, Float64(sys_state.course))
-    end
-
-    restore_point_aero_forces!(sam, sys_state)
-
-    gamma = sam.sysstate.gamma_distribution
-    length(sys_state.gamma_distribution) == length(gamma) ?
-        copyto!(gamma, sys_state.gamma_distribution) : fill!(gamma, 0.0)
-
-    # Logs written before twist_vel existed restart the surfaces at rest.
-    has_twist_vel = length(sys_state.twist_vel) == length(sys.spanwise_stations)
-    for s in eachindex(sys.spanwise_stations)
-        s <= length(sys_state.twist_angles) || continue
-        set_run_value!(sam, :spanwise_stations, s, :twist,
-                       Float64(sys_state.twist_angles[s]))
-        set_run_value!(sam, :spanwise_stations, s, :twist_ω,
-                       has_twist_vel ? Float64(sys_state.twist_vel[s]) : 0.0)
-    end
-    for i in eachindex(sys.pulleys)
-        i > length(sys_state.pulley_len) && break
-        set_run_value!(sam, :pulleys, i, :len, Float64(sys_state.pulley_len[i]))
-        set_run_value!(sam, :pulleys, i, :vel, Float64(sys_state.pulley_vel[i]))
-    end
-
-    for (w, mode) in enumerate(sam.aero)
-        restore_aero_twist!(mode, sam, w)
-    end
-
-    for i in eachindex(sys.tethers)
-        i > length(sys_state.l_tether) && break
-        set_run_value!(sam, :tethers, i, :len, Float64(sys_state.l_tether[i]))
-    end
-    for i in eachindex(sys.winches)
-        i > length(sys_state.v_reelout) && continue
-        set_run_value!(sam, :winches, i, :vel, Float64(sys_state.v_reelout[i]))
-        set_run_value!(sam, :winches, i, :set_value, Float64(sys_state.set_torque[i]))
-    end
-
+    run = sam.sysstate
+    copy_quantity_columns!(run, sys_state, 0.0)
+    copy_column!(run.spring_force, sys_state.spring_force, NaN)
+    copy_column!(run.gamma_distribution, sys_state.gamma_distribution, 0.0)
     corner_idx = length(sys.points)
-    for (w, mode) in enumerate(sam.aero)
-        corner_idx = read_aero_log_points!(mode, sam, w, sys_state, corner_idx)
-        restore_flap_delta!(mode, sam, w, sys_state)
-        restore_live_shape!(mode, sam, w)
+    for (wing_idx, mode) in enumerate(sam.aero)
+        restore_aero_twist!(mode, sam, wing_idx)
+        corner_idx = read_aero_log_points!(mode, sam, wing_idx, sys_state, corner_idx)
+        restore_flap_delta!(mode, sam, wing_idx, sys_state)
+        restore_live_shape!(mode, sam, wing_idx)
     end
-
-    # Only the force is logged; a segment's length follows from its points.
-    has_spring_force = length(sys_state.spring_force) == length(sys.segments)
-    for i in eachindex(sys.segments)
-        set_run_value!(sam, :segments, i, :force,
-                       has_spring_force ? Float64(sys_state.spring_force[i]) : NaN)
-    end
-
     return nothing
 end
 
@@ -606,6 +549,24 @@ set_body_frame_damping(sys::SystemDefinition, damping::Union{Real, AbstractVecto
 set_body_frame_damping(components::AbstractVector, damping::Union{Real, AbstractVector},
                        idxs=eachindex(components)) =
     assign_damping!(components, :body_frame_damping, damping, idxs)
+
+"""
+    damp_tether_points!(sys::SystemDefinition) -> sys
+
+Give every inner point of each tether of `sys` whose [`TetherModel`](@ref) sets a
+`body_frame_damping`, and that sets none of its own, the tether's.
+"""
+function damp_tether_points!(sys::SystemDefinition)
+    for tether in sys.tethers
+        tether.model isa TetherModel || continue
+        damping = tether.body_frame_damping
+        isnothing(damping) && continue
+        inner = KiteGeometry.tether_ordered_point_idxs(tether, sys.segments)[2:(end - 1)]
+        undamped = filter(i -> isnothing(sys.points[i].body_frame_damping), inner)
+        set_body_frame_damping(sys, damping, undamped)
+    end
+    return sys
+end
 
 """
     set_angular_damping(bodies::AbstractVector, damping[, idxs])

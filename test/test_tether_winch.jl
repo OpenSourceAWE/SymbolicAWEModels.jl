@@ -16,7 +16,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3
+using SymbolicAWEModels: KVec3, KernelBackend, MonolithBackend, KiteGeometry
 using KiteUtils
 using LinearAlgebra
 using ModelingToolkit
@@ -412,7 +412,6 @@ environment:
     @testset "Route 2 auto-generated tether" begin
         using SymbolicAWEModels: SystemDefinition, SymbolicAWEModel, KiteGeometry, init!
 
-        materials = KiteGeometry.MaterialTable()
         points = KiteGeometry.Point[
             Point(; name=:mass, pos_ENU=[0.0, 0.0, -100.0],
                   extra_mass=5.0),
@@ -428,13 +427,13 @@ environment:
         # and anchor
         tethers = [KiteGeometry.expand_tether!(points, segments,
             fill(nothing, length(points)), :line, :mass, :anchor, 4,
-            set, materials; model=KiteGeometry.NoModel(),
+            set; model=KiteGeometry.NoModel(),
             segment_model=SegmentSpring())]
         winches = [Winch(; name=:winch, tethers=[:line],
             winch_point=:anchor)]
 
         sys2 = system_definition("route2_test", set;
-            points, segments, materials, tethers, winches)
+            points, segments, tethers, winches)
 
         # 2 original + 3 intermediate = 5 points
         @test length(sys2.points) == 5
@@ -529,14 +528,13 @@ environment:
     @testset "Tether without winch" begin
         using SymbolicAWEModels: SystemDefinition, SymbolicAWEModel, KiteGeometry
 
-        materials = KiteGeometry.MaterialTable()
         points = [
             Point(; name=:top, pos_ENU=[0.0, 0.0, -50.0],
                   extra_mass=5.0),
             Point(; name=:bot, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
         ]
         segments = [
-            KiteGeometry.line_segment(:seg, (:top, :bot), set, materials;
+            KiteGeometry.line_segment(:seg, (:top, :bot), set;
                 rest_length=50.0, diameter=0.001, unit_stiffness=50000.0,
                 model=SegmentSpring(; unit_damping=500.0))
         ]
@@ -549,7 +547,7 @@ environment:
 
         # No winches — should build fine
         sys3 = system_definition("no_winch", set;
-            points, segments, materials, tethers)
+            points, segments, tethers)
 
         @test length(sys3.winches) == 0
         @test length(sys3.tethers) == 1
@@ -595,15 +593,14 @@ environment:
         using SymbolicAWEModels: SystemDefinition, SymbolicAWEModel, KiteGeometry,
             validate_winch_component
 
-        materials_l = KiteGeometry.MaterialTable()
         points_l = [
             Point(; name=:ground_l, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
             Point(; name=:mass_l, pos_ENU=[0.0, 0.0, -50.0],
                   extra_mass=10.0),
         ]
         segments_l = [
-            KiteGeometry.line_segment(:line_l, (:ground_l, :mass_l), set,
-                materials_l; rest_length=50.0, diameter=0.005,
+            KiteGeometry.line_segment(:line_l, (:ground_l, :mass_l), set;
+                rest_length=50.0, diameter=0.005,
                 unit_stiffness=50000.0, model=SegmentSpring(; unit_damping=500.0)),
         ]
         tethers_l = [Tether(; name=:main_l, segments=[:line_l],
@@ -614,8 +611,7 @@ environment:
                                dynamics=LengthTrackWinch(100.0, 20.0)))]
 
         sys_l = system_definition("len_track_test", set;
-            points=points_l, segments=segments_l, materials=materials_l,
-            tethers=tethers_l, winches=winches_l)
+            points=points_l, segments=segments_l, tethers=tethers_l, winches=winches_l)
         sam_l = SymbolicAWEModel(set, sys_l)
         place!(sam_l)
         test_init!(sam_l; prn=false)
@@ -659,6 +655,31 @@ environment:
         bad_subsys = bad_builder(sys_l, 1; name=:bad)
         @test_throws ErrorException validate_winch_component(
             bad_subsys, sys_l.winches[1])
+    end
+
+    @testset "a winch gain set between steps reaches the next, $(nameof(typeof(backend)))" for
+            backend in (MonolithBackend(), KernelBackend())
+        points = [Point(; name=:ground, pos_ENU=zeros(3), fixed=true),
+                  Point(; name=:mass, pos_ENU=[0.0, 0.0, -50.0], extra_mass=10.0)]
+        segments = [KiteGeometry.line_segment(:line, (:ground, :mass), set;
+            rest_length=50.0, diameter=0.005, unit_stiffness=50000.0,
+            model=SegmentSpring(; unit_damping=500.0))]
+        tethers = [Tether(; name=:tether, segments=[:line], init_stretched_length=50.0)]
+        winches = [Winch(; name=:winch, tethers=[:tether], winch_point=:ground,
+            model=WinchModel(; dynamics=CascadedLengthWinch(; v_max=2.0,
+                position_gain=0.0, velocity_gain=100.0)))]
+        reeled = SymbolicAWEModel(set, system_definition("live_winch_gain", set;
+            points, segments, tethers, winches); backend)
+        test_init!(reeled; prn=false)
+        reel(steps) = for _ in 1:steps
+            next_step!(reeled; set_values=[40.0], dt=0.01, vsm_interval=0)
+        end
+        speed() = run_value(reeled, :winches, :winch, :vel)
+        reel(50)
+        @test abs(speed()) < 0.2
+        reeled.definition.winches[:winch].model.dynamics.position_gain = 5.0
+        reel(50)
+        @test speed() < -1.0
     end
 
     # ============================================================

@@ -51,6 +51,12 @@ set_angular_damping
 calc_steady_torque
 ```
 
+## Wing mass properties
+
+```@docs
+unit_inertia_from_obj
+```
+
 ## Placing a SystemDefinition
 
 [`place!`](@ref) puts a structure in the world by KiteGeometry transforms and makes where it lands its initial pose (`pos_ENU`, `Q_KA2ENU`); `system_definition` and `load_authoring` run it. A model, the run of a structure, starts there ([`start_run!`](@ref)), and `init!(sam)` takes the run as it stands, so a run restarted from a logged state resumes. Mass properties and rest geometry are not stored: the model works them out from its definition's initial pose whenever they are read ([`run_value`](@ref)). To move the system for a new run, change its transforms and `place!(sam)` it again: a model places rows of its own, so the definition it was built from and other models built on it stay where they were. To change only part of it — a tether's unstretched length, say, without moving the kite — change the run before `init!`:
@@ -265,8 +271,13 @@ same panels for comparison.
 
 ## Inflated-tube rigidity laws
 
-Rigidities for the Timoshenko tubes ([`TimoshenkoTubeModel`](@ref)) of a beam wing whose leading edge
-and struts are pressurised fabric tubes. [`tube_bending_law`](@ref) and
+Rigidities for the Timoshenko tubes ([`TimoshenkoTubeModel`](@ref)) of a beam wing whose
+leading edge and struts are pressurised fabric tubes. Each law is defined by its strain
+energy ([`TubeRigidityLaw`](@ref)): a tube of the [`ForceLaws`](@ref) formulation
+applies its moment, the energy's derivative, and one of the [`StrainEnergy`](@ref)
+formulation applies minus the gradient of its element's energy
+([Tube formulations](tube_formulations.md)). [`tube_bending_law`](@ref),
+[`tube_saturating_bending_law`](@ref) and
 [`tube_torsion_law`](@ref) come from the empirical Breukels correlations;
 [`comer_levy_bending_law`](@ref) is the analytical alternative that stays valid
 past collapse but needs the fabric membrane stiffness `E·t`, which
@@ -276,6 +287,7 @@ past collapse but needs the fabric membrane stiffness `E·t`, which
 tube_linear_rigidities
 tube_law_rigidities
 tube_bending_law
+tube_saturating_bending_law
 tube_torsion_law
 tube_mass
 breukels_tip_force

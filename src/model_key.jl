@@ -47,6 +47,7 @@ run_fields(::Type{PointModel}) = (:body_frame_damping, :world_frame_damping, :ar
 run_fields(::Type{<:KiteGeometry.Segment}) = (:rest_length, :diameter)
 run_fields(T::Type{SegmentSpring}) = fieldnames(T)
 run_fields(T::Type{MembraneModel}) = fieldnames(T)
+run_fields(T::Type{TetherModel}) = fieldnames(T)
 run_fields(::Type{StationModel}) = (:moment_frac, :damping, :stiffness, :chord, :y_airf,
                                     :area, :twist)
 run_fields(::Type{PulleyModel}) = (:efficiency, :damping, :friction_epsilon)
@@ -64,7 +65,8 @@ run_fields(::Type{<:KiteGeometry.Material}) = (:parameters,)
 run_fields(T::Type{KiteGeometry.Transform}) = fieldnames(T)
 
 run_fields(::Type{<:VSMEngine}) = (:aero_y, :aero_x, :aero_jac, :station_le_b,
-                                   :station_chord, :station_y_airf, :station_body_mass)
+                                   :station_chord, :station_y_airf, :station_body_mass,
+                                   :station_moment)
 run_fields(::Type{UnsteadyAero}) = (:apparent_mass, :wagner_gains, :wagner_rates)
 run_fields(::Type{<:ContinuousAero}) = (:v_ind,)
 run_fields(::Type{<:AeroPressure}) = (:v_ind, :traction, :point_offset, :traction_net,
@@ -134,8 +136,13 @@ end
 
 """Feed the text of `x` into the SHA1 `context`."""
 key_write!(context, x) = SHA.update!(context, codeunits(string(x, ';')))
-key_write!(context, x::Type) =
-    SHA.update!(context, get!(() -> codeunits(string(x, ';')), TYPE_TEXT, x))
+key_write!(context, x::Type) = SHA.update!(context, type_text(x))
 
-"""The text [`key_write!`](@ref) feeds for each type it has met."""
-const TYPE_TEXT = IdDict{Type, Base.CodeUnits{UInt8, String}}()
+"""The text [`key_write!`](@ref) feeds for type `x`: its name with every module path in
+full, whatever names `Main` has in scope."""
+type_text(x::Type) = @lock TYPE_TEXT get!(TYPE_TEXT[], x) do
+    codeunits(sprint(print, x, ';'; context=:module => nothing))
+end
+
+"""The [`type_text`](@ref) of each type met so far."""
+const TYPE_TEXT = Base.Lockable(IdDict{Type, Base.CodeUnits{UInt8, String}}())

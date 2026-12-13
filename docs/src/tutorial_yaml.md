@@ -103,7 +103,7 @@ set.v_wind = 0.0
 
 sys, transforms = load_authoring("simple_tether.yaml";
     name="simple_tether", set=set)
-sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
+sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam)
 
 for _ in 1:100
@@ -221,14 +221,14 @@ points:
 | `body` | Ref/nothing | nothing | `BODY_STATIC`: body the point rides |
 | `tube` | Ref/nothing | nothing | `BODY_STATIC`: Timoshenko tube the point rides |
 | `extra_mass` | Float | 0.0 | Additional mass [kg] |
-| `body_frame_damping` | Float | 0.0 | Damping in body frame [Ns/m] |
-| `world_frame_damping` | Float | 0.0 | Damping in world frame [Ns/m] |
+| `body_frame_damping` | Float | 0.0 | Damping per unit mass against its wing's frame [1/s] |
+| `world_frame_damping` | Float | 0.0 | Damping per unit mass in the world frame [1/s] |
 | `area` | Float | 0.0 | Cross-sectional area for drag [m^2] |
 | `drag_coeff` | Float | 0.0 | Drag coefficient |
 | `fix_sphere` | Bool | false | Constrain the point to a sphere |
 | `fix_static` | Bool | false | Dynamically freeze the point position |
 
-A `BODY_STATIC` point rides a rigid body (`body:`, or `wing:` for a wing body)
+A `BODY_STATIC` point rides a rigid body (`body:`, or `wing_idx:` for a wing's body)
 or a Timoshenko tube (`tube:`); its body-frame offset is derived from its initial pose.
 
 ### Segments
@@ -379,12 +379,12 @@ it holds. So the body's
   is the mass-weighted mean of its own COM and those points;
 - inertia is its own about that COM plus each point's, by the parallel-axis theorem.
 
-```text
-body.total_mass
-├── body.extra_mass            the body's own mass
-└── point.total_mass           for every point the body carries
-    ├── point.extra_mass
-    └── segment_mass / 2       for every segment attached to the point
+```mermaid
+flowchart LR
+    body["body.total_mass"] -->|"its own"| own["body.extra_mass"]
+    body -->|"each point it carries"| point["point.total_mass"]
+    point -->|"its own"| point_own["point.extra_mass"]
+    point -->|"each segment on it"| segment["segment_mass/2"]
 ```
 
 Mass given both on the body and on its points counts both, once each: a KCU point
@@ -404,7 +404,7 @@ points of its own. Bodies are linked by tubes: an inflated tube of one
 `diameter` [m] and `pressure` [Pa], whose `law` gives its rigidities and whose
 `model` is the element it is simulated as — `timoshenko`, a 2-node
 beam element ([`TimoshenkoTubeModel`](@ref)), or `elastic`, a lumped 6-DOF
-spring ([`ElasticTubeModel`](@ref)). A chain of Timoshenko tubes forms a beam, and the
+spring ([`ElasticTubeModel`](@ref)). Named `timoshenko_energy` or `elastic_energy`, the same element takes its forces from its strain energy instead of from force laws ([Tube formulations](tube_formulations.md)). A chain of Timoshenko tubes forms a beam, and the
 placed bodies fix each tube's rest length. `BODY_STATIC` points ride a body
 (`body_idx`) or a Timoshenko tube (`tube`).
 
@@ -478,7 +478,7 @@ rebuild with `init!(sam; remake=true)`.
 |--------|------|--------------------|
 | **Best for** | Complex models, data from CAD/measurements | Simple models, programmatic generation |
 | **Readability** | Easy to scan geometry at a glance | Better for computed geometry (loops, formulas) |
-| **Material refs** | Built-in: reference by name | `KiteGeometry.line_segment` adds a segment's material to a `MaterialTable` |
+| **Material refs** | Built-in: reference by name | `KiteGeometry.line_segment` gives a segment its own material, which the definition collects |
 | **Version control** | Clean diffs for parameter changes | Code diffs mix logic and parameters |
 
 Both paths produce the same `SystemDefinition` type and are equally

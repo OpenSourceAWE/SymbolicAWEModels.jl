@@ -9,8 +9,7 @@
     vsm_engine(mode::AbstractAeroModel) -> Union{Nothing, VSMEngine}
 
 The mode's [`VSMEngine`](@ref) (VSM geometry + linearization state), or
-`nothing` for modes without one. Used for the wing's VSM property forwarding and
-the VSM-settings loading; per-mode behaviour goes through the dispatch
+`nothing` for modes without one. Per-mode behaviour goes through the dispatch
 hooks instead.
 """
 vsm_engine(::AbstractAeroModel) = nothing
@@ -27,8 +26,8 @@ has_vsm_engine(mode::AbstractAeroModel) = vsm_engine(mode) !== nothing
 """
     couples_to_sections(mode::AbstractAeroModel) -> Bool
 
-`true` if the mode needs per-section stations (auto-creation and
-aero-section matching). VSM modes ([`AbstractVSMAero`](@ref)) do.
+`true` if the mode needs per-section stations and its aero sections matched to the
+structure. VSM modes ([`AbstractVSMAero`](@ref)) do.
 """
 couples_to_sections(::AbstractAeroModel) = false
 couples_to_sections(::AbstractVSMAero) = true
@@ -58,10 +57,6 @@ function calc_aoa(mode::AbstractVSMAero, sam, wing_idx)
     n = length(dist)
     return mod(dist[n ÷ 2 + n % 2] + π, 2π) - π
 end
-
-"""The apparent wind on the body of wing `wing_idx` of `sam`, body frame [m/s]."""
-wing_apparent_wind(sam, wing_idx) =
-    run_value(sam, Val(:bodies), wing_body(sam, wing_idx), Val(:va_b))
 
 """
     calc_side_slip(sam, wing_idx) -> SimFloat
@@ -166,7 +161,7 @@ wing_points(sam, wing_idx) = [i for i in eachindex(sam.definition.points)
 """
     build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
                           cl, cd, cm, spanwise, scale)
-        -> (eqs, vars, panel_force, panel_couple, curvature_couple, slots)
+        -> (eqs, vars, slots)
 
 Shared per-refined-panel VSM force assembly for the live particle aero modes
 ([`ContinuousAero`](@ref), [`AeroPressure`](@ref)). Traces the `VortexStepMethod`
@@ -175,9 +170,8 @@ panel aerodynamics symbolically from the frozen circulation: per panel
 width, effective angle of attack (live apparent wind `sec_va` + frozen induced
 velocity `vind_p`), polar coefficients (`cl/cd/cm` callable params) and the lift/drag
 directions, and emits the panel force and pitching-moment couple. Returns the panel
-equations, the intermediate variables to register, the `panel_force`/`panel_couple`
-arrays for the caller's scatter, and the whole [`panel_force_slots`](@ref) named
-tuple for a scatter that needs the panel axes too. `curvature_couple` is the
+equations, the intermediate variables to register and the [`panel_force_slots`](@ref)
+the caller scatters, of which `curvature_couple` is the
 `VortexStepMethod.flow_curvature_cm` part of `panel_couple` alone.
 
 `sec_le`/`sec_te`/`sec_va` are length-`n_panels+1` vectors of body-frame
@@ -216,8 +210,7 @@ function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
             delta === nothing ? nothing : delta[i], deficiency))
     end
 
-    return eqs, panel_force_vars(slots), slots.panel_force, slots.panel_couple,
-           slots.curvature_couple, slots
+    return eqs, panel_force_vars(slots), slots
 end
 
 """
@@ -1072,10 +1065,9 @@ end
     point_acceleration_w(sam, i, R_b_to_w, frame) -> SVector
 
 The world-frame acceleration of free point `i` of `sam`, rebuilt from its run: its net
-force per unit mass less the world-frame damping and the body-frame damping on its wing's
-axes `R_b_to_w` against the wing's [`small_earth_frame`](@ref) `frame`. The same
-expression `point_eqs!` binds to `acc`, which is where the monolith's fitted wing reads
-its own `acc_w` from.
+force per unit mass, entrained air included, less the world-frame damping and the
+body-frame damping on its wing's axes `R_b_to_w` against the wing's
+[`small_earth_frame`](@ref) `frame`: the expression `point_eqs!` binds to `acc`.
 """
 function point_acceleration_w(sam, i, R_b_to_w, frame)
     pos_w = run_value(sam, Val(:points), i, Val(:pos_w))
@@ -1084,8 +1076,9 @@ function point_acceleration_w(sam, i, R_b_to_w, frame)
         body_frame_damp_accel(vel_w,
                               run_value(sam, Val(:points), i, Val(:body_frame_damping)),
                               R_b_to_w, frame, pos_w)
-    return run_value(sam, Val(:points), i, Val(:force)) ./
-        run_value(sam, Val(:points), i, Val(:total_mass)) .- damping
+    mass = run_value(sam, Val(:points), i, Val(:total_mass)) +
+        run_value(sam, Val(:points), i, Val(:apparent_mass))
+    return run_value(sam, Val(:points), i, Val(:force)) ./ mass .- damping
 end
 
 """
@@ -1136,7 +1129,7 @@ function wing_kinematics_from_points!(sam, wing_idx, frame, aero_points; base_po
     set_run_value!(sam, Val(:bodies), body_idx, Val(:ω_b), ω_b)
     set_run_value!(sam, Val(:bodies), body_idx, Val(:acc_w), acc_w)
     if !per_point_wind(sam)
-        profile = WindFactor(sam.am, sam.set.profile_law)
+        profile = WindFactor(sam.am)
         wind_vec = sam.set.wind_vec
         set_run_value!(sam, Val(:bodies), body_idx, Val(:wind_vec),
                        profile(pos_w[3]) .* wind_vec)
@@ -1155,28 +1148,16 @@ end
 
 Fill the reported scalars of wing `wing_idx` of `sam` — heading, course, elevation, azimuth,
 angle of attack and `turn_acc` — from the pose and motion of its body, via the one
-definition in [`wing_scalar_kinematics`](@ref). `base_point` is the point its elevation
+definition in [`wing_scalars`](@ref). `base_point` is the point its elevation
 and azimuth are measured from, 0 for the origin; `turn_acc` follows the body-frame
 angular acceleration `alpha_b`, zero for a fitted wing as the monolith binds it.
 """
 function write_wing_scalars!(sam, wing_idx; base_point=0, alpha_b=zeros(3))
     body_idx = wing_body(sam, wing_idx)
-    pos_w = run_value(sam, Val(:bodies), body_idx, Val(:pos_w))
-    rel_pos = collect(base_point == 0 ? pos_w :
-        pos_w - run_value(sam, Val(:points), base_point, Val(:pos_w)))
     twist_offset = mid_span_twist(
         station_idx -> run_value(sam, Val(:spanwise_stations), station_idx, Val(:twist)),
         wing_station_idxs(sam, wing_idx))
-    R_b_to_w = collect(body_rotation(sam, body_idx))
-    e_x = R_b_to_w[:, 1]
-    scalars = wing_scalar_kinematics(; rel_pos, e_x,
-        R_t_to_w = KiteGeometry.calc_R_t_to_w(rel_pos),
-        R_v_to_w = calc_R_v_to_w(rel_pos, e_x), R_b_to_w,
-        vel = collect(run_value(sam, Val(:bodies), body_idx, Val(:vel_w))),
-        acc = collect(run_value(sam, Val(:bodies), body_idx, Val(:acc_w))),
-        omega_b = collect(run_value(sam, Val(:bodies), body_idx, Val(:ω_b))),
-        alpha_b = collect(alpha_b),
-        va_b = collect(run_value(sam, Val(:bodies), body_idx, Val(:va_b))), twist_offset)
+    scalars = wing_scalars(sam, wing_idx; base_point, alpha_b, twist_offset)
     set_run_value!(sam, Val(:wings), wing_idx, Val(:turn_acc), scalars.turn_acc)
     set_run_value!(sam, Val(:wings), wing_idx, Val(:heading), scalars.heading)
     set_run_value!(sam, Val(:wings), wing_idx, Val(:elevation), scalars.elevation)
@@ -1275,7 +1256,7 @@ end
 Refresh the aero state of `RIGID_DYNAMICS` wing `wing_idx` of `sam`, dispatched on its aero
 `mode`:
 - `AeroNone` / any non-VSM mode → no-op (fallback).
-- `AeroLinearized` → compute the baseline coefficients ([`rigid_aero_baseline!`](@ref))
+- `AeroLinearized` → compute the baseline coefficients ([`rigid_aero_baseline`](@ref))
   and the `ForwardDiff` Jacobian `d(coeffs)/d(inputs)` into the mode's `aero_jac`.
 - `AeroDirect` → compute the baseline coefficients and apply the frozen body-frame
   force/moment; below `vsm_min_wind` everything is zeroed.
@@ -1304,12 +1285,18 @@ refresh_particle_aero!(::AbstractAeroModel, sam, wing_idx, va_point_b; vsm_min_w
 
 Rebuild the VSM objects of the aero `mode` of wing `wing_idx` of `sam` from its `set` and
 `vsm_set` (the `remake_vsm` path of `init!`, after editing settings) and set them up
-again ([`setup_model_aero!`](@ref)). A no-op for a mode without an engine.
+again ([`setup_model_aero!`](@ref)). Refuses settings that give another number of panels,
+which the run has no room for. A no-op for a mode without an engine.
 """
 remake_aero!(::AbstractAeroModel, sam, wing_idx) = nothing
 
 function remake_aero!(mode::AbstractVSMAero, sam, wing_idx)
-    mode.vsm_wing = create_vsm_wing(sam.set, sam.vsm_set; prn=false, sort_sections=false)
+    vsm_wing = create_vsm_wing(sam.set, sam.vsm_set)
+    n_panels = n_vsm_panels(mode)
+    vsm_wing.n_panels == n_panels || error("remake_wing_aero!: wing " *
+        "$(sam.definition.wings[wing_idx].name) was built with $n_panels VSM panels and " *
+        "its settings now give $(vsm_wing.n_panels); build a new SymbolicAWEModel")
+    mode.vsm_wing = vsm_wing
     mode.vsm_aero = VortexStepMethod.BodyAerodynamics([mode.vsm_wing])
     mode.vsm_solver = build_vsm_solver(mode.vsm_aero, sam.vsm_set,
                                        body_dynamics_type(sam, wing_body(sam, wing_idx)),
@@ -1444,14 +1431,13 @@ end
 
 Initialize the aero state of the aero `mode` of wing `wing_idx` of `sam` from its initial
 body-frame apparent wind `va_b` (before the first refresh). Default no-op; VSM modes
-write the operating-point angles α, β into `aero_y`.
+write the operating-point angles α, β into an `aero_y` no refresh has written yet.
 """
 init_aero_state!(::AbstractAeroModel, sam, wing_idx, va_b) = nothing
 
 function init_aero_state!(mode::AbstractVSMAero, sam, wing_idx, va_b)
     aero_y = mode.aero_y
-    length(aero_y) < 2 && return nothing
-    aero_y .= 0.0
+    (length(aero_y) < 2 || any(!iszero, mode.aero_x)) && return nothing
     aero_y[1] = atan(va_b[3], va_b[1])
     aero_y[2] = atan(va_b[2], hypot(va_b[1], va_b[3]))
     return nothing
@@ -1480,8 +1466,9 @@ function build_section_interp(vsm_wing)
         left = Int64.(left_raw)
         weight = SimFloat.(weight_raw)
     elseif n_struts == n_sections
-        left = [min(Int64(s), Int64(n_struts - 1)) for s in 1:n_sections]
-        weight = [s < n_sections ? 1.0 : 0.0 for s in 1:n_sections]
+        left = [min(Int64(section_idx), Int64(n_struts - 1))
+                for section_idx in 1:n_sections]
+        weight = [section_idx < n_sections ? 1.0 : 0.0 for section_idx in 1:n_sections]
     else
         error("continuous aero: VSM wing has no refined-section interpolation " *
               "cache ($(length(left_raw)) entries for $n_sections sections).")
@@ -1491,15 +1478,15 @@ function build_section_interp(vsm_wing)
     refined = vsm_wing.refined_sections
     unrefined = vsm_wing.unrefined_sections
     if length(refined) == n_sections
-        for s in 1:n_sections
-            strut = left[s]
-            share = weight[s]
+        for section_idx in 1:n_sections
+            strut = left[section_idx]
+            share = weight[section_idx]
             line_le = share .* unrefined[strut].LE_point .+
                 (1.0 - share) .* unrefined[strut + 1].LE_point
             line_te = share .* unrefined[strut].TE_point .+
                 (1.0 - share) .* unrefined[strut + 1].TE_point
-            le_offset[:, s] .= refined[s].LE_point .- line_le
-            te_offset[:, s] .= refined[s].TE_point .- line_te
+            le_offset[:, section_idx] .= refined[section_idx].LE_point .- line_le
+            te_offset[:, section_idx] .= refined[section_idx].TE_point .- line_te
         end
     end
     return left, weight, le_offset, te_offset
@@ -1536,13 +1523,14 @@ function aero_section_columns(sam, wing_idx)
 end
 
 """
-    interp_strut(values, left, weight, s)
+    interp_strut(values, left, weight, section_idx)
 
-Refined section `s` from its two bounding struts:
-`weight[s]·values[left[s]] + (1−weight[s])·values[left[s]+1]`.
+Refined section `section_idx` from its two bounding struts, with `i = section_idx`:
+`weight[i]·values[left[i]] + (1−weight[i])·values[left[i]+1]`.
 """
-interp_strut(values, left, weight, s) =
-    weight[s] .* values[left[s]] .+ (1.0 - weight[s]) .* values[left[s] + 1]
+interp_strut(values, left, weight, section_idx) =
+    weight[section_idx] .* values[left[section_idx]] .+
+    (1.0 - weight[section_idx]) .* values[left[section_idx] + 1]
 
 """
     interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
@@ -1554,10 +1542,10 @@ per-strut vectors alike.
 """
 function interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
     n_sections = length(left)
-    sec_le = [interp_strut(strut_le, left, weight, s) .+ le_offset[:, s]
-              for s in 1:n_sections]
-    sec_te = [interp_strut(strut_te, left, weight, s) .+ te_offset[:, s]
-              for s in 1:n_sections]
+    sec_le = [interp_strut(strut_le, left, weight, section_idx) .+ le_offset[:, section_idx]
+              for section_idx in 1:n_sections]
+    sec_te = [interp_strut(strut_te, left, weight, section_idx) .+ te_offset[:, section_idx]
+              for section_idx in 1:n_sections]
     return sec_le, sec_te
 end
 
@@ -1572,10 +1560,10 @@ geometry.
 """
 function reconstruct_sections_sym(mode, connectors, column)
     n_struts = Int(mode.vsm_wing.n_unrefined_sections)
-    strut_le = [collect(connectors.point_pos[:, column[(s, :LE)]])
-                for s in 1:n_struts]
-    strut_te = [collect(connectors.point_pos[:, column[(s, :TE)]])
-                for s in 1:n_struts]
+    strut_le = [collect(connectors.point_pos[:, column[(strut_idx, :LE)]])
+                for strut_idx in 1:n_struts]
+    strut_te = [collect(connectors.point_pos[:, column[(strut_idx, :TE)]])
+                for strut_idx in 1:n_struts]
     left, weight, le_offset, te_offset = section_interp_caches(mode)
     return interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
 end
@@ -1596,18 +1584,22 @@ unless the solver asks for the flow curvature term. Symbolic twin of
 function reconstruct_inflow_sym(mode, connectors, column)
     n_struts = Int(mode.vsm_wing.n_unrefined_sections)
     nose = 1 - COLLOCATION_CHORD_FRAC
-    va_at(s, edge) = collect(connectors.va[:, column[(s, edge)]])
-    strut_va = [nose * va_at(s, :LE) + COLLOCATION_CHORD_FRAC * va_at(s, :TE)
-                for s in 1:n_struts]
-    strut_rho = [nose * connectors.rho[column[(s, :LE)]] +
-                 COLLOCATION_CHORD_FRAC * connectors.rho[column[(s, :TE)]]
-                 for s in 1:n_struts]
+    va_at(strut_idx, edge) = collect(connectors.va[:, column[(strut_idx, edge)]])
+    strut_va = [nose * va_at(strut_idx, :LE) +
+                COLLOCATION_CHORD_FRAC * va_at(strut_idx, :TE)
+                for strut_idx in 1:n_struts]
+    strut_rho = [nose * connectors.rho[column[(strut_idx, :LE)]] +
+                 COLLOCATION_CHORD_FRAC * connectors.rho[column[(strut_idx, :TE)]]
+                 for strut_idx in 1:n_struts]
     left, weight, _, _ = section_interp_caches(mode)
-    sec_va = [interp_strut(strut_va, left, weight, s) for s in eachindex(left)]
-    sec_rho = [interp_strut(strut_rho, left, weight, s) for s in eachindex(left)]
+    sec_va = [interp_strut(strut_va, left, weight, section_idx)
+              for section_idx in eachindex(left)]
+    sec_rho = [interp_strut(strut_rho, left, weight, section_idx)
+               for section_idx in eachindex(left)]
     flow_curvature_enabled(mode) || return sec_va, sec_rho, nothing
-    strut_dva = [va_at(s, :TE) - va_at(s, :LE) for s in 1:n_struts]
-    sec_dva = [interp_strut(strut_dva, left, weight, s) for s in eachindex(left)]
+    strut_dva = [va_at(strut_idx, :TE) - va_at(strut_idx, :LE) for strut_idx in 1:n_struts]
+    sec_dva = [interp_strut(strut_dva, left, weight, section_idx)
+               for section_idx in eachindex(left)]
     return sec_va, sec_rho, sec_dva
 end
 
@@ -1629,10 +1621,10 @@ function reconstruct_sections_b(mode, sam, wing_idx)
     point_idxs = wing_points(sam, wing_idx)
     body_idx = wing_body(sam, wing_idx)
     n_struts = Int(mode.vsm_wing.n_unrefined_sections)
-    strut_le = [point_position_b(sam, body_idx, point_idxs[column[(s, :LE)]])
-                for s in 1:n_struts]
-    strut_te = [point_position_b(sam, body_idx, point_idxs[column[(s, :TE)]])
-                for s in 1:n_struts]
+    strut_le = [point_position_b(sam, body_idx, point_idxs[column[(strut_idx, :LE)]])
+                for strut_idx in 1:n_struts]
+    strut_te = [point_position_b(sam, body_idx, point_idxs[column[(strut_idx, :TE)]])
+                for strut_idx in 1:n_struts]
     left, weight, le_offset, te_offset = section_interp_caches(mode)
     return interp_sections(strut_le, strut_te, left, weight, le_offset, te_offset)
 end
@@ -1686,7 +1678,8 @@ n_aero_log_points(mode::AbstractVSMAero, sys, wing_idx) = 4 * length(mode.vsm_ae
 """The extra `SysState` log slots of all wings of definition `sys` flown with the aero
 `modes`."""
 n_aero_log_points(modes::AbstractVector, sys) =
-    sum(n_aero_log_points(mode, sys, w) for (w, mode) in enumerate(modes); init=0)
+    sum(n_aero_log_points(mode, sys, wing_idx) for (wing_idx, mode) in enumerate(modes);
+        init=0)
 
 """
     write_aero_log_points!(mode, sam, wing_idx, sys_state, point_idx, zoom) -> Int
@@ -1837,9 +1830,11 @@ end
 n_vsm_panels(mode::AbstractVSMAero) = length(mode.vsm_aero.panels)
 n_vsm_panels(::AbstractAeroModel) = 0
 
-"""The start of a solve from circulation `gamma`: a copy of it, `nothing` for the solver's
-initial distribution where it is all zero."""
-circulation_start(gamma) = all(iszero, gamma) ? nothing : copy(gamma)
+"""The start of a solve of `solver` from circulation `gamma`: a copy of it, or `nothing`
+for the solver's initial distribution where `gamma` is all zero or `solver` does not
+warm-start (`use_gamma_prev`)."""
+circulation_start(solver, gamma) =
+    !solver.use_gamma_prev || all(iszero, gamma) ? nothing : copy(gamma)
 
 """
     solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1)
@@ -1850,7 +1845,7 @@ there.
 """
 function solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1)
     gamma = circulation(sam, wing_idx)
-    safe_vsm_solve!(solver, body_aero, circulation_start(gamma); moment_frac)
+    safe_vsm_solve!(solver, body_aero, circulation_start(solver, gamma); moment_frac)
     gamma .= solver.sol.gamma_distribution
     return nothing
 end
@@ -1890,27 +1885,13 @@ end
 Set the per-panel apparent wind on the VSM `BodyAerodynamics` of wing `wing_idx` of `sam`
 from the body-frame apparent wind of each point, a column of `va_point_b`: each section's
 `va` is the mean of its LE/TE point values, refined panels take their parent section's
-value. Falls back to the wing's own apparent wind for a section, or the whole wing, the
-structural↔panel mapping does not reach.
+value.
 """
 function set_particle_panel_va!(mode, sam, wing_idx, va_point_b)
-    va_b = collect(wing_apparent_wind(sam, wing_idx))
-    if isnothing(mode.point_to_vsm_point)
-        set_va!(mode.vsm_aero, va_b)
-        return nothing
-    end
-    n_sections = length(mode.vsm_wing.unrefined_sections)
-    vsm_point_to_struct = Dict{Tuple{Int64, Symbol}, Int64}()
-    for (point_idx, (section_idx, le_or_te)) in mode.point_to_vsm_point
-        vsm_point_to_struct[(section_idx, le_or_te)] = point_idx
-    end
-    section_va = Vector{Vector{Float64}}(undef, n_sections)
-    for section_idx in 1:n_sections
-        le_idx = get(vsm_point_to_struct, (Int64(section_idx), :LE), nothing)
-        te_idx = get(vsm_point_to_struct, (Int64(section_idx), :TE), nothing)
-        section_va[section_idx] = isnothing(le_idx) || isnothing(te_idx) ? va_b :
-            0.5 * (va_point_b[:, le_idx] + va_point_b[:, te_idx])
-    end
+    section_points = vsm_point_to_struct(mode, wing_idx)
+    section_va = [0.5 * (va_point_b[:, section_points[(section_idx, :LE)]] +
+                         va_point_b[:, section_points[(section_idx, :TE)]])
+                  for section_idx in eachindex(mode.vsm_wing.unrefined_sections)]
     n_panels = length(mode.vsm_aero.panels)
     va_dist = zeros(n_panels, 3)
     mapping = mode.vsm_wing.refined_panel_mapping
@@ -1928,14 +1909,9 @@ Per-panel apparent wind of wing `wing_idx` of `sam` for the continuous VSM modes
 sections from [`strut_inflow_weights`](@ref) (numeric twin of
 [`reconstruct_inflow_sym`](@ref)) over the columns of `va_point_b`, each panel the mean
 of its two bounding sections. Matches the inflow the symbolic RHS uses, so the frozen
-circulation belongs to it. Falls back to the wing's own apparent wind without a
-structural↔panel mapping.
+circulation belongs to it.
 """
 function set_refined_panel_va!(mode, sam, wing_idx, va_point_b)
-    if isnothing(mode.point_to_vsm_point)
-        set_va!(mode.vsm_aero, collect(wing_apparent_wind(sam, wing_idx)))
-        return nothing
-    end
     column = aero_section_columns(sam, wing_idx)
     point_idxs = wing_points(sam, wing_idx)
     section_va = [
@@ -2049,16 +2025,16 @@ function vsm_aero_coeffs(mode, y::AbstractVector{T}, va_mag, moment_frac,
 end
 
 """
-    rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
+    rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind=0.5)
 
-Compute the operating point and baseline wind-axis coefficients of wing `wing_idx` of `sam`
-under its VSM aero `mode`: writes the mode's `aero_y` / `aero_x`. Returns the context
-(`va_mag`, `moment_frac`, `shadow_ref`, `y0`) the mode-specific reduction
-(`refresh_rigid_aero!`) needs for the Jacobian.
+The operating point `aero_y` and baseline wind-axis coefficients `aero_x` of wing
+`wing_idx` of `sam` under its VSM aero `mode`, with the context (`va_mag`, `moment_frac`,
+`shadow_ref`) the mode-specific reduction (`refresh_rigid_aero!`) needs for the Jacobian
+and the converged circulation `gamma`. [`store_baseline!`](@ref) puts it in use.
 """
-function rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
+function rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind=0.5)
     body_idx = wing_body(sam, wing_idx)
-    va_b = run_value(sam, Val(:bodies), body_idx, Val(:va_b))
+    va_b = wing_apparent_wind(sam, wing_idx)
     omega_b = run_value(sam, Val(:bodies), body_idx, Val(:ω_b))
     station_idxs = wing_station_idxs(sam, wing_idx)
     moment_frac = isempty(station_idxs) ? 0.25 :
@@ -2070,21 +2046,22 @@ function rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
     isfinite(alpha_0) || (alpha_0 = 0.0)
     isfinite(beta_0) || (beta_0 = 0.0)
 
-    # Operating-point input vector y₀ = [α, β, ω, θ_station]
-    y0 = mode.aero_y
-    y0[1] = alpha_0
-    y0[2] = beta_0
-    y0[3] = omega_b[1]
-    y0[4] = omega_b[2]
-    y0[5] = omega_b[3]
-    for (k, station_idx) in enumerate(station_idxs)
-        y0[5 + k] = run_value(sam, Val(:spanwise_stations), station_idx, Val(:twist))
-    end
+    aero_y = [alpha_0; beta_0; omega_b;
+              [run_value(sam, Val(:spanwise_stations), station_idx, Val(:twist))
+               for station_idx in station_idxs]]
 
     shadow_ref = Ref{Any}(nothing)
-    gamma = circulation(sam, wing_idx)
-    mode.aero_x .= vsm_aero_coeffs(mode, y0, va_mag, moment_frac, shadow_ref;
-                                   gamma_init=circulation_start(gamma))
-    gamma .= mode.vsm_solver.sol.gamma_distribution
-    return (; va_mag, moment_frac, shadow_ref, y0)
+    gamma_init = circulation_start(mode.vsm_solver, circulation(sam, wing_idx))
+    aero_x = vsm_aero_coeffs(mode, aero_y, va_mag, moment_frac, shadow_ref; gamma_init)
+    gamma = copy(mode.vsm_solver.sol.gamma_distribution)
+    return (; va_mag, moment_frac, shadow_ref, aero_y, aero_x, gamma)
+end
+
+"""Make the `baseline` of [`rigid_aero_baseline`](@ref) the one wing `wing_idx` of `sam`
+flies: its operating point and coefficients in `mode`, its circulation in the run."""
+function store_baseline!(mode, sam, wing_idx, baseline)
+    mode.aero_y .= baseline.aero_y
+    mode.aero_x .= baseline.aero_x
+    circulation(sam, wing_idx) .= baseline.gamma
+    return nothing
 end

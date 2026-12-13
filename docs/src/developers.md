@@ -300,6 +300,8 @@ The prompt `(ProjectName) pkg>` always tells you which project you're modifying.
 
 ### Building documentation locally
 
+The pages are the Markdown files in `docs/src`, except the Julia tutorial: edit `docs/src/literate/tutorial_julia.jl`, from which each build writes `tutorial_julia.md`.
+
 To preview documentation changes as you work:
 
 #### Using LiveServer (recommended)
@@ -391,7 +393,8 @@ its own job on Ubuntu with Julia 1.12.
 | `test_rigid_body` | `Body`, [`BodyModel`](@ref) | Free rigid-body motion, gravity, damping |
 | `test_elastic_tube` | [`ElasticTubeModel`](@ref) | Lumped 6-DOF spring between bodies |
 | `test_timoshenko_tube` | [`TimoshenkoTubeModel`](@ref) | Beam bending, shear, axial, torsion vs closed form |
-| `test_tube_laws` | — | Breukels inflated-tube correlations and their fitted range |
+| `test_tube_laws` | — | Breukels inflated-tube correlations, their fitted range, and each law as its energy's derivative |
+| `test_tube_energy` | [`StrainEnergy`](@ref) | A tube's wrench is minus its energy's gradient, by automatic differentiation; a tube twisted at rest restores along its rest axes |
 | `test_aero_modes` | [`AbstractAeroModel`](@ref) | Mode dispatch and connector contract |
 | `test_continuous_aero` | [`ContinuousAero`](@ref) | Live symbolic force assembly |
 | `test_pressure_aero` | [`AeroPressure`](@ref) | Surface-traction scatter onto points |

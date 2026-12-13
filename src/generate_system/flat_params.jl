@@ -27,8 +27,9 @@ is_item_path(path) = length(path) >= 3 && is_collection(path[1]) && path[2] isa 
 """
     canonical_path(sam, path)
 
-`path` as the parameter it reads is named: a quantity of wing `w` of `sam` that is its
-body's, `(:wings, w, quantity)`, reads `(:bodies, wing_body(sam, w), quantity)`.
+`path` as the parameter it reads is named: a quantity of wing `wing_idx` of `sam` that is
+its body's, `(:wings, wing_idx, quantity)`, reads
+`(:bodies, wing_body(sam, wing_idx), quantity)`.
 """
 function canonical_path(sam, path)
     length(path) == 3 && path[1] === :wings && path[2] isa Int &&
@@ -216,6 +217,78 @@ function Base.getproperty(view::PathView, sym::Symbol)
     return leaf_param!(reg, path, leaf_reader(path, value), value)
 end
 
+"""
+    SourceRead(role, output, input)
+
+One read a component made from another: its `input` variable takes the `output` of the
+component it names `role`.
+"""
+struct SourceRead
+    role::Symbol
+    output::Symbol
+    input::Symbol
+end
+
+"""
+    InputRegistry(sources)
+
+The reads an [`InputView`](@ref) recorded: `sources` maps each role to the output
+variables of the component that fills it, `reads` and `vars` hold what was read.
+"""
+struct InputRegistry
+    sources::NamedTuple
+    reads::Vector{SourceRead}
+    vars::Dict{Symbol, Any}
+end
+
+InputRegistry(sources::NamedTuple) = InputRegistry(sources, SourceRead[], Dict())
+
+"""
+Top-level `inputs` view wrapping an [`InputRegistry`](@ref): `inputs.wing.com` declares
+the input `wing_com` and records that it takes the `com` output of the component in the
+role `wing`. A role the component has no source for is `nothing` (build-time only).
+"""
+struct InputView
+    reg::InputRegistry
+end
+
+"""The component in one role, on its way to an input."""
+struct SourceView
+    reg::InputRegistry
+    role::Symbol
+end
+
+function Base.getproperty(view::InputView, role::Symbol)
+    reg = getfield(view, :reg)
+    return haskey(reg.sources, role) ? SourceView(reg, role) : nothing
+end
+
+function Base.getproperty(view::SourceView, output::Symbol)
+    reg, role = getfield(view, :reg), getfield(view, :role)
+    input = Symbol(role, :_, output)
+    haskey(reg.vars, input) && return reg.vars[input]
+    reg.vars[input] = input_like(input, getproperty(reg.sources[role], output))
+    push!(reg.reads, SourceRead(role, output, input))
+    return reg.vars[input]
+end
+
+"""An input variable named `name`, shaped like the output `source` it takes."""
+input_like(name, source::Symbolics.Arr) =
+    only(@variables $name(t)[1:length(source)] [input = true])
+input_like(name, source) = only(@variables $name(t) [input = true])
+
+"""
+    input_unknowns(inputs)
+
+The input variables an `inputs` view declared, in the order they were read; none for
+`inputs = nothing`.
+"""
+function input_unknowns(inputs::InputView)
+    reg = getfield(inputs, :reg)
+    return Any[reg.vars[read.input] for read in reg.reads]
+end
+input_unknowns(::Nothing) = Any[]
+
 """The reader of the leaf `value` at `path`: a [`PathReader`](@ref), copying into a
 buffer of its own a vector built on read, and a [`StiffnessReader`](@ref) for a
 segment's numeric `unit_stiffness`."""
@@ -357,11 +430,11 @@ refresh changes: a sync at another attitude would turn it with the wing."""
 refreshed_path(path) = length(path) >= 3 && path[1] === :points && path[3] === :aero_force_b
 
 """The `(collection, field)` pairs whose parameters read a column of a run's `SysState`,
-or what follows from them."""
+or what follows from them, and the fields of a winch's model."""
 const LIVE_FIELDS = Set([(:points, :pos_w), (:points, :wind_vec), (:points, :total_mass),
     (:bodies, :wind_vec), (:wings, :aero_force_b), (:wings, :aero_moment_b),
     (:bodies, :pos_w), (:bodies, :Q_b_to_w), (:bodies, :com_w),
-    (:spanwise_stations, :twist), (:tethers, :len)])
+    (:spanwise_stations, :twist), (:tethers, :len), (:winches, :model)])
 
 """The fields of a wing an aerodynamic refresh changes: its aero mode and its engine's."""
 const AERO_FIELDS = Set([:aero, :aero_y, :aero_x, :aero_jac, :unsteady])
@@ -370,9 +443,11 @@ const AERO_FIELDS = Set([:aero, :aero_y, :aero_x, :aero_jac, :unsteady])
     sync_class(path) -> Symbol
 
 When the parameter read at `path` changes: `:live` every step, `:aero` with each
-aerodynamic refresh, `:run` only where a run writes it.
+aerodynamic refresh, `:run` only where a run writes it. A setting and a field of a
+winch's model are `:live`, so a change to them between steps reaches the next one.
 """
 function sync_class(path)
+    first(path) === :set && return :live
     length(path) >= 3 || return :run
     (path[1], path[3]) in LIVE_FIELDS && return :live
     (refreshed_path(path) || path[3] in AERO_FIELDS) && return :aero

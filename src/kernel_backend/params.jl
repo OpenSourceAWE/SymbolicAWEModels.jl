@@ -1,7 +1,7 @@
 # Copyright (c) 2025 Bart van de Lint
 # SPDX-License-Identifier: LGPL-3.0-only
 
-# The parameter object the runtime evaluates against, and the binding of a kernel's
+# The parameters the runtime evaluates against, and the binding of a kernel's
 # parameters to one instance. A kernel is compiled from one representative
 # component, so its parameters carry that component's index in their recorded path
 # (`(:points, 3, :extra_mass)`). Every other instance of the same kernel reads the
@@ -10,22 +10,8 @@
 # two reads of the same field name can never collide.
 #
 # This is the lowest layer that mentions the `SystemDefinition`: the runtime below it
-# sees only integers and buffers, and only ever reads `p.numeric` / `p.callables`.
-
-"""
-    KernelParams(numeric, callables)
-
-The parameter object the assembled `ODEProblem` carries. `numeric` is the flat
-buffer the generated kernels index — its layout is ours, `(instance, slot) → flat
-index`, so the same field read on two instances can never collide. `callables`
-holds the polars and rigidity laws, which cannot live in a numeric buffer: one
-entry per kernel, each a vector holding one instance's callables per element as a
-tuple, so every slot keeps its own type and calling a polar dispatches statically.
-"""
-struct KernelParams{C <: Tuple}
-    numeric::Vector{SimFloat}
-    callables::C
-end
+# sees only integers and buffers: the numeric buffer is the problem's `p`, and the
+# callable store is held by the right-hand side.
 
 """
     CallableSlot(store, position, slot)
@@ -94,11 +80,12 @@ end
 """
     KernelParamSync(live_groups, aero_groups, run_groups, callable_groups)
 
-Copies the parameters of a run into a [`KernelParams`](@ref): the
-[`ReaderGroup`](@ref)s of each sync class (see [`sync_class`](@ref)) supply `numeric`,
-the [`CallableGroup`](@ref)s, which an aerodynamic refresh changes, the callables. The
-[`KernelBackend`](@ref)'s counterpart of [`ParamSync`](@ref), grouped by type to stay
-allocation-free on the hot path.
+Copies the parameters of a run into the model: the [`ReaderGroup`](@ref)s of each sync
+class (see [`sync_class`](@ref)) into the problem's numeric buffer, the
+[`CallableGroup`](@ref)s, which an aerodynamic refresh changes, into the
+[`callable_store`](@ref) the right-hand side holds. The [`KernelBackend`](@ref)'s
+counterpart of [`ParamSync`](@ref), grouped by type to stay allocation-free on the hot
+path.
 """
 struct KernelParamSync
     live_groups::Vector{ReaderGroup}
@@ -108,7 +95,7 @@ struct KernelParamSync
 end
 
 function sync_params!(sync::KernelParamSync, target, sam)
-    numeric = target.p.numeric
+    numeric = target.p
     for group in sync.live_groups
         sync_readers!(group, numeric, sam)
     end
@@ -117,7 +104,7 @@ end
 
 function sync_aero_params!(sync::KernelParamSync, target, sam)
     for group in sync.aero_groups
-        sync_readers!(group, target.p.numeric, sam)
+        sync_readers!(group, target.p, sam)
     end
     for group in sync.callable_groups
         sync_callables!(group, sam)
@@ -127,7 +114,7 @@ end
 
 function sync_run_params!(sync::KernelParamSync, target, sam)
     for group in sync.run_groups
-        sync_readers!(group, target.p.numeric, sam)
+        sync_readers!(group, target.p, sam)
     end
     return sync_aero_params!(sync, target, sam)
 end
@@ -350,7 +337,7 @@ end
 """The value of the parameter `access` stands for in `integrator`: its first slot when
 each slot holds all of it, else the first slot holding each element."""
 function read_parameter(access::KernelParameter, integrator)
-    numeric = integrator.p.numeric
+    numeric = integrator.p
     all(iszero, access.elements) && return numeric[first(access.slots)]
     return [numeric[access.slots[findfirst(==(k), access.elements)]]
             for k in 1:maximum(access.elements)]
@@ -359,7 +346,7 @@ end
 """Write `value` to every slot `access` stands for in `integrator`: all of it, or the
 element the slot holds."""
 function write_parameter!(access::KernelParameter, integrator, value)
-    numeric = integrator.p.numeric
+    numeric = integrator.p
     for (slot, element) in zip(access.slots, access.elements)
         numeric[slot] = element == 0 ? value : value[element]
     end

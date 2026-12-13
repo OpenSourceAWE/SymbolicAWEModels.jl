@@ -18,6 +18,7 @@ options = [
     "saddle_form = include(\"saddle_form.jl\")",
     "airbag = include(\"airbag.jl\")",
     "inflated_beam_fit = include(\"inflated_beam_fit.jl\")",
+    "tube_formulations = include(\"tube_formulations.jl\")",
     "coupled_2plate_kite = include(\"coupled_2plate_kite.jl\")",
     "coupled_2plate_kite_linear_vsm = include(\"coupled_2plate_kite_linear_vsm.jl\")",
     "coupled_tether_deflection = include(\"coupled_tether_deflection.jl\")",

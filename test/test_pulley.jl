@@ -54,8 +54,8 @@ points:
   data:
     - [attach_left, [-2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
     - [attach_right, [2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
-    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 50.0, 0.0, 0.0, 0.0]
-    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 50.0, 0.0, 0.0, 0.0]
+    - [pulley_point, [0.5, 0.0, 5.0], DYNAMIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 0.0, 0.0, 0.0, 0.0]
 
 ###########################
 ## Segments ###############
@@ -106,8 +106,8 @@ points:
   data:
     - [attach_left, [-2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
     - [attach_right, [2.0, 0.0, 10.0], STATIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
-    - [pulley_point, [0.0, 0.0, 4.34], DYNAMIC, nothing, nothing, 0.0, 50.0, 0.0, 0.0, 0.0]
-    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 50.0, 0.0, 0.0, 0.0]
+    - [pulley_point, [0.0, 0.0, 4.34], DYNAMIC, nothing, nothing, 0.0, 0.0, 0.0, 0.0, 0.0]
+    - [weight, [0.0, 0.0, 0.0], DYNAMIC, nothing, nothing, 1.0, 0.0, 0.0, 0.0, 0.0]
 
 ###########################
 ## Segments ###############
@@ -224,8 +224,7 @@ system:
         @test point_type(pulley_point) == SymbolicAWEModels.DYNAMIC
         @test pulley_point.pos_ENU[1] == 0.5  # Off-center at x=0.5
         @test run_value(run, :points, :pulley_point, :extra_mass) == 0.0
-        @test run_value(run, :points, :pulley_point, :body_frame_damping) ==
-              KVec3(50.0, 50.0, 50.0)
+        @test run_value(run, :points, :pulley_point, :body_frame_damping) == zeros(KVec3)
 
         # Verify weight is DYNAMIC with 1.0 kg mass
         @test point_type(sys.points[:weight]) == SymbolicAWEModels.DYNAMIC
@@ -647,8 +646,6 @@ system:
 
         """Split speed over the first 30 ms of the transient, at this leg damping."""
         function transient(factor; dt=1e-5, n=3000)
-            sam.definition.points[:pulley_point].body_frame_damping = zeros(3)
-            sam.definition.points[:weight].body_frame_damping = zeros(3)
             place!(sam)
             init!(sam; prn=false)
             set_run_value!(sam, :segments, :left_leg, :unit_damping, factor * nominal)

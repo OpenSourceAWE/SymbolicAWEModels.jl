@@ -92,7 +92,8 @@ const STATION_QUANTITIES = (
     tether_force = Derived((sam, i) -> station_tether_load(sam, i).force),
     tether_moment = Derived((sam, i) -> station_tether_load(sam, i).moment),
     aero_moment = Derived((sam, i) -> station_aero_moment(sam, i)),
-    held_aero_moment = Parameter((sam, i) -> 0.0),
+    held_aero_moment = Parameter((sam, i) ->
+        something(station_vsm(sam, i, :station_moment), 0.0)),
     moment_frac = Parameter(Authored(:moment_frac, 0.0)),
     damping = Parameter(Authored(:damping, 50.0)),
     stiffness = Parameter(Authored(:stiffness, 0.0)),
@@ -182,7 +183,6 @@ const BODY_QUANTITIES = (
         run_value(sam, Val(:bodies), body_idx, Val(:ω_b))),
     com_w = Derived((sam, body_idx) -> body_com_w(sam, body_idx)),
     com_vel = Derived((sam, body_idx) -> body_com_vel(sam, body_idx)),
-    va_b = Derived((sam, body_idx) -> body_apparent_wind(sam, body_idx)),
     total_mass = Derived((sam, body_idx) -> body_mass_properties(sam, body_idx).total_mass),
     total_com_offset_b = Derived((sam, body_idx) ->
         body_mass_properties(sam, body_idx).com_offset_b),
@@ -218,6 +218,7 @@ const BODY_QUANTITIES = (
 
 """The run's quantities of each wing that are not its body's, by name."""
 const WING_QUANTITIES = (
+    va_b = Derived((sam, wing_idx) -> wing_apparent_wind(sam, wing_idx)),
     aero = Derived((sam, wing_idx) -> sam.aero[wing_idx]),
     aero_x = Derived((sam, wing_idx) -> sam.aero[wing_idx].aero_x),
     aero_y = Derived((sam, wing_idx) -> sam.aero[wing_idx].aero_y),
@@ -331,7 +332,9 @@ end
 
 Write `value` to `quantity` of item `id` of `collection` of the run `sam`: into the
 columns of its `SysState`, or into its integrator's parameter. Refuses a quantity that
-follows from others, and a parameter before `init!` or one compilation pruned.
+follows from others, and a parameter before `init!` or one compilation pruned. A
+parameter written here holds until the next `init!` or fresh [`reinit!`](@ref), which
+take it from `sam.definition`: write a value meant to outlast a reset there.
 """
 function set_run_value!(sam, collection::Symbol, id, quantity::Symbol, value)
     set_run_value!(sam, Val(collection), item_index(sam, collection, id), Val(quantity),
@@ -383,17 +386,83 @@ function set_spec_value!(spec::Columns{Names}, sam, ::Val, i, ::Val, value) wher
     end
     return value
 end
+
+"""The columns of `sysstate` named `names`, as a tuple."""
+@inline column_vectors(sysstate, names::Tuple) =
+    map(name -> getfield(sysstate, name), names)
+
+"""
+    column_entry(sam, collection::Val, i, quantity::Val) -> (columns, entry)
+
+The `SysState` columns of the run `sam` that hold `quantity` of item `i` of
+`collection`, and the entry of item `i` in them, as its table's [`Columns`](@ref) give
+them. A wing's quantity that is not its own is its body's.
+"""
+@inline function column_entry(sam, ::Val{C}, i, ::Val{Q}) where {C, Q}
+    if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
+        return column_entry(sam, Val(:bodies), wing_body(sam, i), Val(Q))
+    end
+    spec = getfield(getfield(QUANTITIES, C), Q)::Columns
+    return column_vectors(getfield(sam, :sysstate), column_names(spec)), spec.slot(sam, i)
+end
+
+"""The `SysState` column names of a [`Columns`](@ref) quantity."""
+column_names(::Columns{Names}) where {Names} = Names
+
+"""
+    copy_to_run!(sam, collection::Val, i, quantity::Val, source, idxs)
+
+Write `source[idxs[k]]` into component `k` of `quantity` of item `i` of `collection` in
+the `SysState` of the run `sam`; nothing for no `idxs`.
+"""
+@inline function copy_to_run!(sam, collection::Val, i, quantity::Val, source, idxs)
+    columns, entry = column_entry(sam, collection, i, quantity)
+    @inbounds for k in eachindex(idxs)
+        columns[k][entry] = source[idxs[k]]
+    end
+    return nothing
+end
+
+"""Every `SysState` column a table's [`Columns`](@ref) quantity is held in."""
+const QUANTITY_COLUMNS = Tuple(unique(name for table in QUANTITIES
+                                      for spec in table if spec isa Columns
+                                      for name in column_names(spec)))
+
+"""
+    copy_quantity_columns!(to::SysState, from::SysState, missing_value)
+
+Copy every column of [`QUANTITY_COLUMNS`](@ref) from `from` into `to`; a column whose
+length differs is filled with `missing_value` instead.
+"""
+@generated function copy_quantity_columns!(to, from, missing_value)
+    copies = [:(copy_column!(getfield(to, $(QuoteNode(name))),
+                             getfield(from, $(QuoteNode(name))), missing_value))
+              for name in QUANTITY_COLUMNS]
+    return Expr(:block, copies..., :(return to))
+end
+
+"""Copy `from` into `to`, or fill `to` with `missing_value` where their lengths differ."""
+copy_column!(to, from, missing_value) =
+    length(to) == length(from) ? copyto!(to, from) : fill!(to, missing_value)
 set_spec_value!(::Derived, sam, ::Val{C}, i, ::Val{Q}, value) where {C, Q} =
     error("$C $i: $Q follows from the rest of the run; set that instead")
 function set_spec_value!(::Parameter, sam, ::Val{C}, i, ::Val{Q}, value) where {C, Q}
     integrator = getfield(sam, :integrator)
     isnothing(integrator) && error("$C $i: $Q is a parameter of a run's integrator, " *
         "which init! builds; set it on the definition before init!")
+    check_settable(sam, Val(C), i, Val(Q))
     access = parameter_access(sam, (C, i, Q))
     isnothing(access) && error("$C $i: $Q is not a parameter of this model")
     write_parameter!(access, integrator, value)
     return value
 end
+
+"""Error where writing the parameter `quantity` of item `i` of `collection` of `sam` would
+leave the run inconsistent: the mass of a point whose body holds it."""
+check_settable(sam, collection, i, quantity) = nothing
+check_settable(sam, ::Val{:points}, i, ::Val{:extra_mass}) =
+    carrier_body_idx(sam, i) == 0 || error("points $i: its extra_mass is part of the " *
+        "mass and inertia its body starts a run with; set it on the definition before init!")
 
 """
     parameter_value(sam, path, default)
@@ -424,10 +493,10 @@ end
     run_topology(sys, n_corners)
 
 The lookups of the structure of definition `sys` a run reads its items by: each point's
-segments, membranes and wing, each segment's tether and pulley with its side of it, each
-wing's stations and body, each body's wing, the canopy faces that are membranes, and the
-slots of each group of `SysState` positions, `n_corners` of them for the wings' aero log
-points.
+segments, membranes, wing and [`damping_wings`](@ref), each segment's tether and pulley with
+its side of it, each wing's stations and body, each body's wing, the canopy faces that are
+membranes, and the slots of each group of `SysState` positions, `n_corners` of them for the
+wings' aero log points.
 """
 function run_topology(sys, n_corners)
     body_wings = zeros(Int, length(sys.bodies))
@@ -435,10 +504,12 @@ function run_topology(sys, n_corners)
         body_wings[wing.body] = wing_idx
     end
     slots = position_slots(sys, n_corners)
+    on_point = point_segments(sys)
+    wings = point_wings(sys, body_wings)
     membranes = membrane_faces(sys)
-    return (; point_segments = point_segments(sys), membranes,
-            point_membranes = point_membranes(sys, membranes),
-            point_wings = point_wings(sys, body_wings),
+    return (; point_segments = on_point, membranes,
+            point_membranes = point_membranes(sys, membranes), point_wings = wings,
+            damping_wings = damping_wings(sys, wings, body_wings, on_point),
             segment_tethers = segment_tethers(sys),
             segment_pulleys = segment_pulleys(sys),
             wing_stations = [station_indices(sys, wing_idx)
@@ -477,6 +548,87 @@ function point_wings(sys, body_wings)
         wings[point] = station.wing
     end
     return wings
+end
+
+"""
+    damping_wings(sys, wings, body_wings, on_point) -> Vector{Union{Nothing, Int}}
+
+For each point of `sys`, the wing whose [`small_earth_frame`](@ref) its body-frame damping
+acts against, `nothing` for none: its own wing of `wings`, else, for a free point of no
+wing that sets `body_frame_damping`, the wing its tether, bridle or KCU chain hangs from.
+Such a point belongs to a wing when the free points of no wing it is joined to by the
+segments `on_point`, without crossing a world-fixed point, touch points of that wing and
+of no other; a point riding a body counts for the body's wing, `body_wings`, or the wing
+its `wing` column names. A damped free point of no wing errors.
+"""
+function damping_wings(sys, wings, body_wings, on_point)
+    damping = copy(wings)
+    fixed = falses(length(sys.points))
+    for winch in sys.winches
+        fixed[winch.winch_point] = true
+    end
+    for (i, point) in enumerate(sys.points)
+        body = point.body
+        point.fixed && (fixed[i] = true)
+        isnothing(body) || (sys.bodies[body].fixed && (fixed[i] = true))
+    end
+    loose = [isnothing(wings[i]) && !fixed[i] && point_type(point) == DYNAMIC
+             for (i, point) in enumerate(sys.points)]
+    neighbours = [[only(setdiff(sys.segments[k].points, i)) for k in on_point[i]]
+                  for i in eachindex(sys.points)]
+    seen = falses(length(sys.points))
+    for start in findall(loose)
+        seen[start] && continue
+        chain, touched = loose_chain!(seen, neighbours, loose, start), Set{Int}()
+        for i in chain, next in neighbours[i]
+            (loose[next] || fixed[next]) && continue
+            wing = rides_wing(sys, wings, body_wings, next)
+            isnothing(wing) || push!(touched, wing)
+        end
+        length(touched) == 1 || continue
+        for i in chain
+            isnothing(sys.points[i].body_frame_damping) || (damping[i] = only(touched))
+        end
+    end
+    for (i, point) in enumerate(sys.points)
+        loose[i] && isnothing(damping[i]) && !iszero(per_axis(point.body_frame_damping)) &&
+            error("Point $(point.name) sets body_frame_damping but belongs to no wing, " *
+                  "so it has no frame to damp in.")
+    end
+    return damping
+end
+
+"""The wing point `i` of `sys` is part of: its own of `wings`, else the wing whose body it
+rides (`body_wings`), else the wing its body's `wing` column names; `nothing` for none."""
+function rides_wing(sys, wings, body_wings, i)
+    isnothing(wings[i]) || return wings[i]
+    body = sys.points[i].body
+    isnothing(body) && return nothing
+    body_wings[body] == 0 || return body_wings[body]
+    parent = sys.bodies[body].wing
+    isnothing(parent) && return nothing
+    return parent isa Integer ? Int(parent) : KiteGeometry.row_index(sys.wings, parent)
+end
+
+"""
+    loose_chain!(seen, neighbours, loose, start) -> Vector{Int}
+
+The `loose` points joined to `start` through `loose` points by their segment
+`neighbours`, marking each `seen`.
+"""
+function loose_chain!(seen, neighbours, loose, start)
+    chain, queue = Int[], [start]
+    seen[start] = true
+    while !isempty(queue)
+        i = pop!(queue)
+        push!(chain, i)
+        for next in neighbours[i]
+            (loose[next] && !seen[next]) || continue
+            seen[next] = true
+            push!(queue, next)
+        end
+    end
+    return chain
 end
 
 """The pulley each segment of `sys` runs over and its side of it, `(0, 0)` for none."""
@@ -525,6 +677,16 @@ point_wing(sam, i) = sam.topology.point_wings[i]
 
 """The wing whose body is body `body_idx` of `sam`, 0 for none."""
 body_wing(sam, body_idx) = sam.topology.body_wings[body_idx]
+
+"""The wing whose frame point `i` of `sam` is damped in ([`damping_wings`](@ref)),
+`nothing` for none."""
+damping_wing(sam, i) = sam.topology.damping_wings[i]
+
+"""The body of the wing whose frame point `i` of `sam` is damped in, 0 for none."""
+function damping_wing_body(sam, i)
+    wing_idx = damping_wing(sam, i)
+    return isnothing(wing_idx) ? 0 : wing_body(sam, wing_idx)
+end
 
 """The body of wing `wing_idx` of `sam`."""
 wing_body(sam, wing_idx) = getfield(sam, :topology).wing_bodies[wing_idx]
@@ -619,11 +781,14 @@ function body_com_vel(sam, body_idx)
               R * body_mass_properties(sam, body_idx).com_offset_b)
 end
 
-"""The apparent wind on body `body_idx` of `sam` in its body frame [m/s]."""
-body_apparent_wind(sam, body_idx) = SVector{3}(body_rotation(sam, body_idx)' *
-    (run_value(sam, Val(:bodies), body_idx, Val(:wind_vec)) -
-     run_value(sam, Val(:bodies), body_idx, Val(:vel_w)) +
-     run_value(sam, Val(:bodies), body_idx, Val(:wind_disturb))))
+"""The apparent wind on wing `wing_idx` of `sam` in its body frame [m/s]."""
+function wing_apparent_wind(sam, wing_idx)
+    body_idx = wing_body(sam, wing_idx)
+    return SVector{3}(body_rotation(sam, body_idx)' *
+        (run_value(sam, Val(:bodies), body_idx, Val(:wind_vec)) -
+         run_value(sam, Val(:bodies), body_idx, Val(:vel_w)) +
+         run_value(sam, Val(:bodies), body_idx, Val(:wind_disturb))))
+end
 
 """Reference points of the origin of wing `wing_idx` of `sam`, pairs of point index and
 weight, `nothing` for its body's position."""
@@ -635,7 +800,8 @@ wing_frame(sam, wing_idx) = wing_spec(sam.definition.wings[wing_idx].model).fram
 
 """The stations of wing `wing_idx` of definition `sys`, in row order."""
 station_indices(sys, wing_idx) =
-    [s for (s, station) in enumerate(sys.spanwise_stations) if station.wing == wing_idx]
+    [station_idx for (station_idx, station) in enumerate(sys.spanwise_stations)
+     if station.wing == wing_idx]
 
 """The stations of wing `wing_idx` of `sam`, in row order."""
 wing_station_idxs(sam, wing_idx) = sam.topology.wing_stations[wing_idx]
@@ -715,8 +881,10 @@ end
 The mass of body `body_idx` of `sam` with the points it carries ([`carrier_body_idx`](@ref))
 as point masses of their `total_mass` at their anchors: `(; total_mass, com_offset_b,
 inertia_principal, R_b_to_p)`, its centre of mass from its origin and its principal inertia
-about it. The body of a particle wing has the mass of the wing's free points and of the
-bodies sharing a tube with its structure (KiteGeometry's `particle_wing_parts`).
+about it. An integrator keeps the ones its run started with, while these follow the mass of
+a tether reeled in or out on a carried point. The body of a particle wing has the mass of
+the wing's free points and of the bodies sharing a tube with its structure
+(KiteGeometry's `particle_wing_parts`).
 """
 function body_mass_properties(sam, body_idx)
     if body_type(sam, body_idx) == KINEMATIC
@@ -1015,7 +1183,8 @@ function flap_rest_delta(sam, station_idx)
         fore, hinge, aft = station.flap_points
         return point_flap_angle(sam, station_idx, positions[fore], positions[hinge],
                                 positions[aft],
-                                initial_rotation(sam.definition.wings[station.wing]))
+                                initial_rotation(sam.definition.bodies[
+                                    wing_body(sam, station.wing)]))
     end
     has_body_flap(station) || return 0.0
     bodies = sam.definition.bodies
@@ -1034,6 +1203,10 @@ model's, else those of a [`TimoshenkoTubeModel`](@ref) with every column unset.
 """
 tube_columns(tube) =
     tube.model isa KiteGeometry.NoModel ? TimoshenkoTubeModel() : tube.model
+
+"""The [`TubeFormulation`](@ref) of tube `tube_idx` of `sam`."""
+tube_formulation(sam, tube_idx) =
+    tube_formulation(tube_columns(sam.definition.tubes[tube_idx]))
 
 """
     tube_column(sam, tube_idx, column, fallback)
@@ -1128,8 +1301,7 @@ function tube_rest(::ElasticTubeModel, R_a, R_b, anchor_a_w, anchor_b_w)
 end
 
 function tube_rest(::TimoshenkoTubeModel, R_a, R_b, x_a, x_b)
-    e1, e2, e3, len = timoshenko_element_frame(x_a, x_b, R_a)
-    element_frame = [e1 e2 e3]
+    element_frame, len = element_frame_matrix(x_a, x_b, R_a)
     return (; rest_length = len, R_a_rel0 = Matrix{SimFloat}(element_frame' * R_a),
             R_b_rel0 = Matrix{SimFloat}(element_frame' * R_b))
 end
@@ -1158,10 +1330,19 @@ end
 
 """The turn rate and the rates of elevation and azimuth of wing `wing_idx` of `sam`, from
 its body's pose and motion and its base point."""
-function wing_rates(sam, wing_idx)
+wing_rates(sam, wing_idx) = wing_scalars(sam, wing_idx;
+    base_point=transform_base_point(sam.transforms, wing_body(sam, wing_idx)))
+
+"""
+    wing_scalars(sam, wing_idx; base_point=0, alpha_b=zeros(3), twist_offset=0.0)
+
+The [`wing_scalar_kinematics`](@ref) of wing `wing_idx` of `sam` at the pose and motion of
+its body, about the point `base_point`, 0 for the origin, with the body-frame angular
+acceleration `alpha_b` and the twist `twist_offset` of its middle section.
+"""
+function wing_scalars(sam, wing_idx; base_point=0, alpha_b=zeros(3), twist_offset=0.0)
     body_idx = wing_body(sam, wing_idx)
     body(quantity) = collect(run_value(sam, Val(:bodies), body_idx, Val(quantity)))
-    base_point = transform_base_point(sam.transforms, body_idx)
     rel_pos = base_point == 0 ? body(:pos_w) :
         body(:pos_w) .- collect(run_value(sam, Val(:points), base_point, Val(:pos_w)))
     R_b_to_w = collect(body_rotation(sam, body_idx))
@@ -1169,8 +1350,8 @@ function wing_rates(sam, wing_idx)
     return wing_scalar_kinematics(; rel_pos, e_x,
         R_t_to_w = KiteGeometry.calc_R_t_to_w(rel_pos),
         R_v_to_w = calc_R_v_to_w(rel_pos, e_x), R_b_to_w, vel = body(:vel_w),
-        acc = body(:acc_w), omega_b = body(:ω_b), alpha_b = zeros(3),
-        va_b = collect(body_apparent_wind(sam, body_idx)), twist_offset = 0.0)
+        acc = body(:acc_w), omega_b = body(:ω_b), alpha_b = collect(alpha_b),
+        va_b = collect(wing_apparent_wind(sam, wing_idx)), twist_offset)
 end
 
 # ==================== STATE VECTOR ==================== #

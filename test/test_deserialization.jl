@@ -13,9 +13,9 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3, MVec3, PARTICLE_DYNAMICS,
-    VortexStepMethod, KiteGeometry, SerializedModel, model_key, load_serialized_model!,
-    WindFactorReader, WingModel, default_sparse, default_analytic_jacobian
+using SymbolicAWEModels: KVec3, VortexStepMethod, KiteGeometry, SerializedModel,
+    model_key, load_serialized_model!,
+    WindFactorReader, default_sparse, default_analytic_jacobian
 using KiteUtils
 using LinearAlgebra
 using Serialization
@@ -27,6 +27,12 @@ default_flags(sam) = (; sparse=default_sparse(sam.backend),
 """A bin at `path` holding no compiled model, only the key of `sam`'s and `callables`."""
 write_bin(path, sam; callables=Pair{Any, Any}[]) =
     serialize(path, SerializedModel(; key=model_key(sam; default_flags(sam)...), callables))
+
+@testset "a type enters the key under its full name" begin
+    type = KiteGeometry.Point{PointModel}
+    @test String(copy(SymbolicAWEModels.type_text(type))) ==
+          "KiteGeometry.Point{SymbolicAWEModels.PointModel};"
+end
 
 """Whether `changed` takes the bin of the model compiled for `built`."""
 function reuses_bin(built, changed; callables=Pair{Any, Any}[])
@@ -285,14 +291,14 @@ system:
             points = KiteGeometry.Point[
                 Point(; name=:mass, pos_ENU=[0.0, 0.0, -100.0], extra_mass=5.0),
                 Point(; name=:anchor, pos_ENU=[0.0, 0.0, 0.0], fixed=true)]
-            segments, materials = KiteGeometry.Segment[], KiteGeometry.MaterialTable()
+            segments = KiteGeometry.Segment[]
             tethers = [KiteGeometry.expand_tether!(points, segments, fill(nothing, 2),
-                :line, :mass, :anchor, 1, set, materials; model=KiteGeometry.NoModel(),
+                :line, :mass, :anchor, 1, set; model=KiteGeometry.NoModel(),
                 segment_model=SegmentSpring())]
             winches = [Winch(; name=:winch, tethers=[:line], winch_point=:anchor,
                              model=WinchModel(; dynamics))]
-            sys = system_definition("deser_winch", set; points, segments, materials,
-                                    tethers, winches)
+            sys = system_definition("deser_winch", set; points, segments, tethers,
+                                    winches)
             return SymbolicAWEModel(set, sys)
         end
         plate_dir = joinpath(mktempdir(), "2plate_kite")
