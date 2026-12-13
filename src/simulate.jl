@@ -141,8 +141,8 @@ function sim!(
 end
 
 """
-    sim_reposition!(sam; dt, total_time, reposition_interval_s, target_elevation_deg,
-                    target_azimuth_deg, prn)
+    sim_reposition!(sam; dt, total_time, reposition_interval_s, target_elevation,
+                    target_azimuth, target_heading, prn)
 
 Run a simulation that periodically resets the kite's elevation and azimuth.
 
@@ -179,7 +179,7 @@ function sim_reposition!(
     steps = Int(round(total_time / dt))
     reposition_interval_steps = Int(round(reposition_interval_s / dt))
     set_values = zeros(Float64, steps, length(sam.definition.winches))
-    vsm_interval = 1 ÷ dt
+    vsm_interval = round(Int, 1 / dt)
     
     logger = Logger(sam, steps+1)
     sys_state = SysState(sam)
@@ -218,10 +218,9 @@ function sim_reposition!(
             if sam.prob isa ProbWithAttributes
                 SymbolicAWEModels.reinit!(sam, sam.integrator)
             end
+            next_step!(sam; dt=dt, set_values=set_values[step, :], vsm_interval)
 
             if prn
-                # Verify the new pose after one step
-                next_step!(sam; dt=dt, set_values=set_values[step, :], vsm_interval)
                 updated_elevation_deg = rad2deg(run_value(sam, :wings, 1, :elevation))
                 updated_azimuth_deg = rad2deg(run_value(sam, :wings, 1, :azimuth))
                 updated_heading_deg = rad2deg(run_value(sam, :wings, 1, :heading))
@@ -265,7 +264,7 @@ function update_sys_state!(sys_state, y::AbstractVector, sam::SymbolicAWEModel, 
     for (i, sym) in enumerate(outputs)
         if isequal(sym, sys.heading[1])
             sys_state.heading = y[i]
-        elseif isequal(sym, sys.body_ω_b[3, 1])
+        elseif isequal(sym, sys.body_ω_b[3, wing_body(sam, 1)])
             sys_state.turn_rates[3] = y[i]
         elseif isequal(sym, sys.tether_len[1])
             sys_state.l_tether[1] = y[i]

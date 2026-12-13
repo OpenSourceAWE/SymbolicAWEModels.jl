@@ -25,8 +25,8 @@ using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, refresh_particle_aero!, SimFloat,
                          loft_contour_node, aero_inflow_groups, wing_points,
-                         aero_scatter_entries, surface_node_forces,
-                         pressure_couple, wing_body, initial_rotation, origin_ENU
+                         aero_scatter_entries, pressure_couple,
+                         wing_body, initial_rotation, origin_ENU
 using KiteUtils
 using LinearAlgebra
 
@@ -55,9 +55,10 @@ function panel_node_forces(mode, va_b, panel, i, column)
     couple = pressure_couple(panel_couple, force, mode.traction_net[:, i],
         mode.traction_moment[:, i], mode.residual_arm[:, i],
         x_axis, y_axis, z_axis, panel.chord)
-    nodes = surface_node_forces(mode.traction, column + 1, length(xc), force,
-        mode.traction_net[:, i], couple, mode.node_couple_shape[i],
-        mode.node_residual_share[i])
+    residual = force .- mode.traction_net[:, i]
+    nodes = [mode.traction[:, column + node] .+
+             mode.node_residual_share[i][node] .* residual .+
+             mode.node_couple_shape[i][node] .* couple for node in eachindex(xc)]
     return (; xc, yc, force, panel_couple, couple, x_axis, y_axis, nodes)
 end
 
@@ -152,8 +153,8 @@ end
     # same loads at the surface node they came from separates nearest-node lumping
     # from a wrong distribution. Both residuals are load-centre offsets in chords,
     # ‖ΔM‖/(‖F‖·c): ‖M‖ about the body origin passes through zero inside the flight
-    # range, so normalising by it would divide by a vanishing quantity. Both sides
-    # use src (`aero_scatter_entries`, `surface_node_forces`), not a re-derivation.
+    # range, so normalising by it would divide by a vanishing quantity. The
+    # applied side is the scatter the component uses (`aero_scatter_entries`).
     @testset "moment placement (per VSM panel and total)" begin
         sol = mode.vsm_solver.sol
         panels = mode.vsm_aero.panels

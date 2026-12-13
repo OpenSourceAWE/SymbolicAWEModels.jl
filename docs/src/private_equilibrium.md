@@ -40,5 +40,6 @@ SymbolicAWEModels.settle_structure
 SymbolicAWEModels.coordinate_change
 SymbolicAWEModels.next_input
 SymbolicAWEModels.kite_load
+SymbolicAWEModels.carried_mass
 SymbolicAWEModels.settle!
 ```

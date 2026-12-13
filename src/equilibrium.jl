@@ -585,10 +585,19 @@ The kite's weight plus the size of its wings' aerodynamic force [N], the scale a
 residual is judged against.
 """
 kite_load(sam::SymbolicAWEModel) =
-    sam.set.g_earth * sum(idx -> run_value(sam, :points, idx, :total_mass),
-                          eachindex(sam.definition.points)) +
+    sam.set.g_earth * carried_mass(sam) +
     sum(idx -> norm(run_value(sam, :wings, idx, :aero_force_b)),
         eachindex(sam.definition.wings); init = 0.0)
+
+"""The mass [kg] of every point of `sam` that no body carries and of every body its
+points do not make up."""
+carried_mass(sam::SymbolicAWEModel) =
+    sum(idx -> run_value(sam, :points, idx, :total_mass),
+        (idx for idx in eachindex(sam.definition.points)
+         if carrier_body_idx(sam, idx) == 0); init = 0.0) +
+    sum(idx -> run_value(sam, :bodies, idx, :total_mass),
+        (idx for idx in eachindex(sam.definition.bodies)
+         if body_type(sam, idx) != KINEMATIC); init = 0.0)
 
 """
     settle!(sam, u)

@@ -7,8 +7,8 @@
     AeroLinearized()
 
 First-order Taylor expansion using the Jacobian from VSM linearization
-(`RIGID_DYNAMICS` only). Carries a [`VSMEngine`](@ref); the no-arg form is the
-engine-less marker filled in during wing construction.
+(`RIGID_DYNAMICS` only). Carries a [`VSMEngine`](@ref); `AeroLinearized()` selects the
+mode for a wing ([`AeroSpec`](@ref)).
 """
 mutable struct AeroLinearized{E} <: AbstractVSMAero
     engine::E
@@ -87,20 +87,19 @@ end
 
 Linearized rigid-wing refresh of wing `wing_idx` of `sam`. Computes the baseline wind-axis
 coefficients at the operating point ([`rigid_aero_baseline`](@ref)), then the
-`ForwardDiff` Jacobian `d(coeffs)/d(inputs)` and stores it in the mode's `aero_jac`. The
+`ForwardDiff` Jacobian `d(coeffs)/d(inputs)`, and stores them in the mode's `aero_y`,
+`aero_x` and `aero_jac` once both have converged. The
 compiled RHS uses that Jacobian to reconstruct forces via a first-order Taylor expansion
 about the operating point. The wing's `aero_force_b`/`aero_moment_b` are set to the
 operating-point force so the reported value tracks the VSM solve; between refreshes
 `update_run_state!` overwrites it with the RHS-applied linearized force.
 """
 function refresh_rigid_aero!(mode::AeroLinearized, sam, wing_idx; vsm_min_wind=0.5)
-    baseline = rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind)
-    (; y0, gamma, va_mag, moment_frac, shadow_ref) = baseline
-    f_dual = y -> vsm_aero_coeffs(mode, y, va_mag, moment_frac, shadow_ref;
-                                  gamma_init=gamma)
-    jacobian = ForwardDiff.jacobian(f_dual, y0)
-    store_rigid_baseline!(mode, sam, wing_idx, baseline)
-    mode.aero_jac .= jacobian
+    ctx = rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind)
+    f_dual = y -> vsm_aero_coeffs(mode, y, ctx.va_mag, ctx.moment_frac, ctx.shadow_ref;
+                                  gamma_init=ctx.gamma)
+    mode.aero_jac .= ForwardDiff.jacobian(f_dual, ctx.aero_y)
+    store_baseline!(mode, sam, wing_idx, ctx)
     if norm(wing_apparent_wind(sam, wing_idx)) < vsm_min_wind
         set_run_value!(sam, :wings, wing_idx, :aero_force_b, zero(SVec3))
         set_run_value!(sam, :wings, wing_idx, :aero_moment_b, zero(SVec3))

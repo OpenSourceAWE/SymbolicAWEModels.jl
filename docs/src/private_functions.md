@@ -40,6 +40,7 @@ SymbolicAWEModels.scratch_fields
 SymbolicAWEModels.key_walk!
 SymbolicAWEModels.key_write!
 SymbolicAWEModels.TYPE_TEXT
+SymbolicAWEModels.type_text
 SymbolicAWEModels.callables_fit
 SymbolicAWEModels.callable_types
 ```
@@ -302,8 +303,9 @@ SymbolicAWEModels.refresh_particle_aero!
 SymbolicAWEModels.build_point_to_vsm_point_mapping
 SymbolicAWEModels.update_vsm_wing_from_structure!
 SymbolicAWEModels.distribute_panel_forces_to_points!
+SymbolicAWEModels.compute_aerostruc_loads
 SymbolicAWEModels.rigid_aero_baseline
-SymbolicAWEModels.store_rigid_baseline!
+SymbolicAWEModels.store_baseline!
 SymbolicAWEModels.apply_direct_forces!
 SymbolicAWEModels.vsm_aero_coeffs
 SymbolicAWEModels.vsm_solve_objects
@@ -323,7 +325,6 @@ SymbolicAWEModels.freeze_panel_loads!
 SymbolicAWEModels.store_trailed_loads!
 SymbolicAWEModels.set_particle_panel_va!
 SymbolicAWEModels.set_refined_panel_va!
-SymbolicAWEModels.surface_node_forces
 SymbolicAWEModels.couple_shape
 SymbolicAWEModels.build_mesh_maps!
 SymbolicAWEModels.store_induced_velocity!
