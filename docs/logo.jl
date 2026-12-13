@@ -10,7 +10,7 @@ Create a logo visualization of the V3 kite in Julia's official colors.
 - Right: Julia Purple (#9558B2)
 
 Usage:
-    julia --project=examples examples/logo.jl
+    julia --project=examples docs/logo.jl path/to/kite.obj
 """
 
 using CairoMakie
@@ -48,8 +48,7 @@ FIG_HEIGHT = 400
 # =================================================
 
 # Load the OBJ file
-obj_path = joinpath(@__DIR__, "..", "data", "v3", "V3_25.obj")
-mesh_3d = load(obj_path)
+mesh_3d = load(only(ARGS))
 
 # Rotation matrices
 function rot_x(angle)

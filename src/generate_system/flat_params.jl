@@ -429,11 +429,11 @@ refresh changes: a sync at another attitude would turn it with the wing."""
 refreshed_path(path) = length(path) >= 3 && path[1] === :points && path[3] === :aero_force_b
 
 """The `(collection, field)` pairs whose parameters read a column of a run's `SysState`,
-or what follows from them."""
+or what follows from them, and the fields of a winch's model."""
 const LIVE_FIELDS = Set([(:points, :pos_w), (:points, :wind_vec), (:points, :total_mass),
     (:bodies, :wind_vec), (:wings, :aero_force_b), (:wings, :aero_moment_b),
     (:bodies, :pos_w), (:bodies, :Q_b_to_w), (:bodies, :com_w),
-    (:spanwise_stations, :twist), (:tethers, :len)])
+    (:spanwise_stations, :twist), (:tethers, :len), (:winches, :model)])
 
 """The fields of a wing an aerodynamic refresh changes: its aero mode and its engine's."""
 const AERO_FIELDS = Set([:aero, :aero_y, :aero_x, :aero_jac, :unsteady])
@@ -442,8 +442,8 @@ const AERO_FIELDS = Set([:aero, :aero_y, :aero_x, :aero_jac, :unsteady])
     sync_class(path) -> Symbol
 
 When the parameter read at `path` changes: `:live` every step, `:aero` with each
-aerodynamic refresh, `:run` only where a run writes it. A setting is `:live`, so a
-change to the model's settings between steps reaches the next one.
+aerodynamic refresh, `:run` only where a run writes it. A setting and a field of a
+winch's model are `:live`, so a change to them between steps reaches the next one.
 """
 function sync_class(path)
     first(path) === :set && return :live

@@ -125,6 +125,25 @@ function validate_run(sam)
 end
 
 """
+    validate_point_carriers(sam)
+
+Error on a point of the run `sam` whose rows say two things about what carries it: one
+both fixed in the world and on a body, or one riding a tube that is no Timoshenko tube.
+"""
+function validate_point_carriers(sam)
+    (; points, tubes) = sam.definition
+    for point in points
+        point.fixed && !isnothing(point.body) && error("Point $(point.name) is fixed in " *
+            "the world and rides body $(point.body); give it one of the two")
+        isnothing(point.tube) && continue
+        tube = tubes[point.tube]
+        tube_columns(tube) isa TimoshenkoTubeModel || error("Point $(point.name) rides " *
+            "tube $(tube.name), which is not a Timoshenko tube")
+    end
+    return nothing
+end
+
+"""
     set_unstretched_length!(sam, tether, len)
 
 Set the unstretched length [m] of tether `tether` of the run `sam`, an index or a name,
@@ -144,10 +163,10 @@ end
 """
     seed_per_point_wind!(sam)
 
-Give every point and every body of the run `sam` the ground wind `set.wind_vec` as its
-own wind, so a [`PerPointWind`](@ref) model that is never written to flies in the uniform
-wind the settings describe. Called from [`init_wind!`](@ref); from then on these winds
-belong to the caller, who writes them between steps.
+Give every point and every wing's body of the run `sam` the ground wind `set.wind_vec` as
+its own wind, so a [`PerPointWind`](@ref) model that is never written to flies in the
+uniform wind the settings describe. Called from [`init_wind!`](@ref); from then on these
+winds belong to the caller, who writes them between steps.
 """
 function seed_per_point_wind!(sam)
     for i in eachindex(sam.definition.points)
@@ -219,7 +238,7 @@ function init_wind!(sam)
     if per_point_wind(sam)
         seed_per_point_wind!(sam)
     else
-        wind_factor = WindFactor(sam.am, set.profile_law)
+        wind_factor = WindFactor(sam.am)
         for w in eachindex(sam.definition.wings)
             b = wing_body(sam, w)
             height = run_value(sam, :bodies, b, :pos_w)[3]
@@ -432,8 +451,8 @@ Copy the state a `SysState` carries into the run `sam`: every column a run quant
 held in, at the slots and frames [`update_sys_state!`](@ref) logs them, and the wings'
 circulation, e.g. to plot one snapshot of a `SysLog` with the Makie extension or to
 resume from it. A column the log lacks reads zero, its spring forces `NaN`. Fields
-`SysState` cannot supply (winch forces, a rigid VSM wing's linearisation and held twist
-moments) are left as they are. The ground wind stays that of the settings: the log's
+`SysState` cannot supply (a rigid VSM wing's linearisation and held twist moments) are
+left as they are. The ground wind stays that of the settings: the log's
 `v_wind_gnd` is not read.
 
 `sam` must have been created with the same model configuration as the simulation that

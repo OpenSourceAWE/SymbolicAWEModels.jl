@@ -336,6 +336,8 @@ aero_poses = [
                 solver = sam.aero[wing].vsm_solver
                 rtol, max_iterations = solver.rtol, solver.max_iterations
                 gamma = copy(SymbolicAWEModels.circulation(sam, wing))
+                mode = sam.aero[wing]
+                frozen = copy.((mode.aero_y, mode.aero_x, mode.aero_jac))
                 solver.rtol, solver.max_iterations = 0.0, 2
 
                 @test_throws VortexStepMethod.SolveFailure next_step!(
@@ -351,6 +353,7 @@ aero_poses = [
                                                record.message), logs) == 2
                 @test solver.lr.gamma_new != gamma
                 @test SymbolicAWEModels.circulation(sam, wing) == gamma
+                @test (mode.aero_y, mode.aero_x, mode.aero_jac) == frozen
 
                 solver.rtol, solver.max_iterations = rtol, max_iterations
                 next_step!(sam; dt=0.05, vsm_interval=1)
@@ -497,5 +500,58 @@ aero_poses = [
     end
 
     rm(tmpdir; recursive=true)
+end
+
+@testset "A rigid wing's baseline" begin
+    sys, set, vsm_set, transforms = load_2plate_sys("rigid_baseline";
+        geometry="rigid_structural_geometry.yaml")
+    set_data_path(mktempdir())
+    set.v_wind = 15.0
+    """The 2plate kite as a rigid body under `mode`, initialised."""
+    function rigid_kite(mode)
+        sam = SymbolicAWEModel(set, sys; transforms, vsm_set, aero=Dict(:main_wing => mode))
+        init!(sam; prn=false)
+        return sam
+    end
+    station_moments(sam) = [run_value(sam, :spanwise_stations, i, :aero_moment)
+                            for i in eachindex(sam.definition.spanwise_stations)]
+    direct = rigid_kite(AeroDirect())
+
+    @testset "AeroDirect twists its stations as AeroLinearized does" begin
+        linearized = station_moments(rigid_kite(AeroLinearized()))
+        @test norm(linearized) > 1.0
+        @test station_moments(direct) ≈ linearized rtol=1e-3
+    end
+
+    @testset "a solve leaves the run's circulation to the refresh that stores it" begin
+        gamma = SymbolicAWEModels.circulation(direct, 1)
+        solved = copy(gamma)
+        gamma .= 0.9 .* solved
+        start = copy(gamma)
+        SymbolicAWEModels.rigid_aero_baseline(direct.aero[1], direct, 1)
+        @test gamma == start
+        gamma .= solved
+    end
+
+    @testset "init! without a solve keeps the last one's loads in another wind" begin
+        force() = run_value(direct, :wings, 1, :aero_force_b)
+        moments, held_force = station_moments(direct), copy(force())
+        aero_y = copy(direct.aero[1].aero_y)
+        (; v_wind, upwind_dir) = set
+        set.v_wind, set.upwind_dir = 1.3v_wind, upwind_dir + 5.0
+        init!(direct; prn=false, lin_vsm=false)
+        @test direct.aero[1].aero_y == aero_y
+        @test station_moments(direct) ≈ moments rtol=1e-9
+        @test force() ≈ held_force rtol=1e-9
+        set.v_wind, set.upwind_dir = v_wind, upwind_dir
+    end
+
+    @testset "remaking the VSM wing with another number of panels is refused" begin
+        vsm_wing = direct.vsm_set.wings[1]
+        n_panels = vsm_wing.n_panels
+        vsm_wing.n_panels = 2n_panels
+        @test_throws "VSM panels" init!(direct; prn=false, remake_vsm=true)
+        vsm_wing.n_panels = n_panels
+    end
 end
 nothing

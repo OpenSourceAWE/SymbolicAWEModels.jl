@@ -17,14 +17,12 @@ assembles their equations into a single `System`.
 # Returns
 - `set_values`: The symbolic variable representing the control inputs (winch torques).
 """
-function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
+function create_sys!(s::SymbolicAWEModel; prn=true)
     eqs = Equation[]
     defaults = Pair{Num, Any}[]
 
     (; points, segments, pulleys, tethers, winches, wings, bodies) = s.definition
     stations = s.definition.spanwise_stations
-
-    validate_station_modes(s)
 
     # Per-mode structural validation (e.g. VSM particle point↔panel mapping)
     for (wing_idx, mode) in enumerate(s.aero)
@@ -39,11 +37,6 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
     initial_registry = InitialRegistry()
     initial = InitialView(initial_registry, s)
 
-    if tunable_params
-        @parameters fix_wing = false
-    else
-        @parameters (fix_wing = false), [tunable = false]
-    end
     @variables begin
         # Control inputs
         set_values(t)[eachindex(winches)] = zeros(length(winches))
@@ -189,7 +182,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
     # 2. Station equations (deformable wing sections with twist dynamics)
     eqs, defaults = station_eqs!(
         s, eqs, defaults, params, initial;
-        R_b_to_w, fix_wing, twist_angle, twist_ω, station_aero_moment,
+        R_b_to_w, twist_angle, twist_ω, station_aero_moment,
         point_force, point_mass, station_y_airf, station_chord, station_le_pos
     )
 
@@ -239,7 +232,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
         s, eqs, params;
         aero_force_b, aero_moment_b, station_aero_moment,
         twist_angle, twist_ω, va_wing_b, wing_pos, ω_b, R_b_to_w,
-        pos, vel, va_point_b, height, aero_force_point_b,
+        pos, vel, va_point_b, aero_force_point_b,
         station_delta
     )
 
@@ -250,7 +243,7 @@ function create_sys!(s::SymbolicAWEModel; prn=true, tunable_params::Bool=false)
         wing_pos, wing_vel, wing_acc,
         com_w, com_vel, com_acc, Q_p_to_w, ω_p, α_p,
         Q_b_to_w=body_Q_b_to_w, moment_p=body_moment_p, Q_p_vel=body_Q_p_vel,
-        fix_wing, pos, vel, acc
+        pos, vel, acc
     )
 
     # Rigid wing aero wrench (body→world, transported to COM) into body loads.
