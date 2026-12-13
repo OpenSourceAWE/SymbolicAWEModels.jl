@@ -110,6 +110,7 @@
 - `examples/kps4_comparison.jl` is gone.
 - A station that names a wing is one of its sections, a flap station included; give a flap that spans several pairs of leading and trailing edge points one station per pair.
 - The exported name `animate`, which had no method, is gone.
+- The `KernelBackend`'s analytical Jacobian differentiates a component in passes of at most 12 of its states and inputs. A wide component, such as a particle wing's aero with unsteady lags (60), compiled its derivative in 5 to 20 minutes and now does so in about one; the Jacobian is unchanged.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 

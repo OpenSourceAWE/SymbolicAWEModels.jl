@@ -16,11 +16,11 @@
 """
     KernelDuals{W, T}
 
-One kernel's forward-mode workspace, at that kernel's own width
-`W = states + inputs`. Every instance of a kernel owns a disjoint slice of `u`, of
-`input` and of `output`, so seeding partial `j` on local slot `j` of *every* instance
-at once returns all of their blocks from a single pass without the seeds mixing — a
-compressed differentiation whose colouring is the local slot index.
+One kernel's forward-mode workspace over its `states + inputs` local slots, carried
+`W` at a time, `W` at most [`DUAL_CHUNK`](@ref). Every instance of a kernel owns a
+disjoint slice of `u`, of `input` and of `output`, so seeding partial `j` on local
+slot `j` of *every* instance at once returns all of their blocks without the seeds
+mixing — a compressed differentiation whose colouring is the local slot index.
 
 The buffers are packed, one instance after another, and `instances` is the kernel's
 instance list rebased onto them, so no kernel holds a set of duals over the scattered
@@ -35,6 +35,7 @@ struct KernelDuals{W, T}
     n_state::Int
     n_input::Int
     n_output::Int
+    width::Int
     state::Vector{T}
     input::Vector{T}
     output::Vector{T}
@@ -42,6 +43,12 @@ struct KernelDuals{W, T}
     seeds::NTuple{W, ForwardDiff.Partials{W, SimFloat}}
     blocks::Array{SimFloat, 3}
 end
+
+"""
+Most partials one dual pass of [`fill_blocks!`](@ref) carries, ForwardDiff's chunk
+threshold; a wider kernel is differentiated in several passes.
+"""
+const DUAL_CHUNK = ForwardDiff.DEFAULT_CHUNK_THRESHOLD
 
 """The slice packed buffers give the `position`-th instance of a `width`-slot buffer."""
 packed_slice(position::Int, width::Int) = ((position - 1) * width + 1):(position * width)
@@ -51,7 +58,8 @@ function KernelDuals(system::KernelSystem, kernel_idx::Int, batch::Vector{Int})
     n_state, n_input = length(kernel.states), length(kernel.inputs)
     n_output = length(kernel.outputs)
     width = n_state + n_input
-    dual = ForwardDiff.Dual{Nothing, SimFloat, width}
+    chunk = min(width, DUAL_CHUNK)
+    dual = ForwardDiff.Dual{Nothing, SimFloat, chunk}
     count = length(batch)
     rebased = [ComponentInstance(kernel_idx, system.instances[index].position,
                                  packed_slice(position, n_state),
@@ -60,11 +68,11 @@ function KernelDuals(system::KernelSystem, kernel_idx::Int, batch::Vector{Int})
                                  system.instances[index].observables,
                                  system.instances[index].params)
                for (position, index) in enumerate(batch)]
-    return KernelDuals{width, dual}(kernel_idx, batch, rebased, collect(1:count),
-        n_state, n_input, n_output, zeros(dual, count * n_state),
+    return KernelDuals{chunk, dual}(kernel_idx, batch, rebased, collect(1:count),
+        n_state, n_input, n_output, width, zeros(dual, count * n_state),
         zeros(dual, count * n_input), zeros(dual, count * n_output),
         zeros(dual, count * n_state),
-        ForwardDiff.construct_seeds(ForwardDiff.Partials{width, SimFloat}),
+        ForwardDiff.construct_seeds(ForwardDiff.Partials{chunk, SimFloat}),
         zeros(SimFloat, n_output + n_state, width, count))
 end
 
@@ -73,47 +81,73 @@ end
 
 Run one kernel's output and derivative maps over duals seeded on its own slots,
 leaving every instance's local Jacobian in `duals.blocks`. One pass per kernel
-*type*, at that kernel's width, and nothing per model state.
+*type* and [`DUAL_CHUNK`](@ref) local slots, and nothing per model state.
 """
 function fill_blocks!(duals::KernelDuals{W, T}, kernel::ComponentKernel,
                       system::KernelSystem, u, input, numeric, callables,
                       t) where {W, T}
-    seeds = duals.seeds
-    n_state, n_input, n_output = duals.n_state, duals.n_input, duals.n_output
+    for offset in 0:W:(duals.width - 1)
+        seed_chunk!(duals, system, u, input, offset)
+        duals.n_output == 0 || kernel.out!(duals.output, duals.state, duals.input,
+                                           numeric, callables, duals.instances,
+                                           duals.positions, t)
+        kernel.rhs! === nothing || kernel.rhs!(duals.derivative, duals.state,
+                                               duals.input, numeric, callables,
+                                               duals.instances, duals.positions, t)
+        store_chunk!(duals, kernel.rhs! !== nothing, offset)
+    end
+    return nothing
+end
+
+"""
+    seed_chunk!(duals, system, u, input, offset)
+
+Load every instance's states and inputs into `duals`, seeding partial `j` on local slot
+`offset + j` and leaving the other slots constant.
+"""
+function seed_chunk!(duals::KernelDuals{W, T}, system::KernelSystem, u, input,
+                     offset) where {W, T}
+    seeds, n_state, n_input = duals.seeds, duals.n_state, duals.n_input
     @inbounds for (position, index) in enumerate(duals.batch)
         instance = system.instances[index]
         base = (position - 1) * n_state
         for j in 1:n_state
-            duals.state[base + j] = T(u[instance.states[j]], seeds[j])
+            duals.state[base + j] = T(u[instance.states[j]],
+                                      chunk_seed(seeds, j - offset))
         end
         base = (position - 1) * n_input
         for j in 1:n_input
-            duals.input[base + j] = T(input[instance.inputs[j]], seeds[n_state + j])
+            duals.input[base + j] = T(input[instance.inputs[j]],
+                                      chunk_seed(seeds, n_state + j - offset))
         end
     end
+    return nothing
+end
 
-    n_output == 0 || kernel.out!(duals.output, duals.state, duals.input, numeric,
-                                 callables, duals.instances, duals.positions, t)
-    kernel.rhs! === nothing || kernel.rhs!(duals.derivative, duals.state, duals.input,
-                                           numeric, callables, duals.instances,
-                                           duals.positions, t)
+"""The seed of the pass's `slot`-th partial, or no partial for a slot outside the pass."""
+chunk_seed(seeds::NTuple{W, ForwardDiff.Partials{W, SimFloat}}, slot) where {W} =
+    1 <= slot <= W ? seeds[slot] : zero(ForwardDiff.Partials{W, SimFloat})
 
-    blocks = duals.blocks
+"""
+    store_chunk!(duals, stateful, offset)
+
+Copy the partials of one pass into columns `offset + 1` onward of `duals.blocks`: the
+outputs' rows, then the state derivatives' where the kernel is `stateful`.
+"""
+function store_chunk!(duals::KernelDuals{W}, stateful, offset) where {W}
+    n_state, n_output, blocks = duals.n_state, duals.n_output, duals.blocks
+    columns = min(W, duals.width - offset)
     @inbounds for position in eachindex(duals.batch)
         base = (position - 1) * n_output
-        for row in 1:n_output
-            partials = ForwardDiff.partials(duals.output[base + row])
-            for slot in 1:W
-                blocks[row, slot, position] = partials[slot]
-            end
+        for row in 1:n_output, slot in 1:columns
+            blocks[row, offset + slot, position] =
+                ForwardDiff.partials(duals.output[base + row])[slot]
         end
-        kernel.rhs! === nothing && continue
+        stateful || continue
         base = (position - 1) * n_state
-        for row in 1:n_state
-            partials = ForwardDiff.partials(duals.derivative[base + row])
-            for slot in 1:W
-                blocks[n_output + row, slot, position] = partials[slot]
-            end
+        for row in 1:n_state, slot in 1:columns
+            blocks[n_output + row, offset + slot, position] =
+                ForwardDiff.partials(duals.derivative[base + row])[slot]
         end
     end
     return nothing

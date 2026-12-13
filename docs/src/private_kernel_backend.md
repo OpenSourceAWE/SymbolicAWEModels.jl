@@ -125,8 +125,12 @@ SymbolicAWEModels.build_jacobian
 SymbolicAWEModels.check_jacobian_finite
 SymbolicAWEModels.wrap_jacobian
 SymbolicAWEModels.KernelDuals
+SymbolicAWEModels.DUAL_CHUNK
 SymbolicAWEModels.packed_slice
 SymbolicAWEModels.fill_blocks!
+SymbolicAWEModels.seed_chunk!
+SymbolicAWEModels.chunk_seed
+SymbolicAWEModels.store_chunk!
 SymbolicAWEModels.InputGather
 SymbolicAWEModels.self_feeding_instances
 SymbolicAWEModels.output_owners

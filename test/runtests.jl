@@ -35,6 +35,8 @@ KERNEL_SKIP_FILES = Dict(
     "test_backend_parity.jl" => "builds both backends itself, so the " *
                                 "monolith run already covers it",
     "test_section_loops.jl" => "picks its own backend for the one wing it builds",
+    "test_unsteady_aero.jl" => "names the backend of every model it builds, so the " *
+                               "monolith run already covers it",
 )
 
 backend_name = lowercase(strip(get(ENV, "SYMAWE_TEST_BACKEND", "")))
