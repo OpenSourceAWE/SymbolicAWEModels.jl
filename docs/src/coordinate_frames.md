@@ -219,7 +219,7 @@ rebuilt aero geometry lands the same way:
 2. **Rotate**: apply the inverse of the wing's authored orientation to all section
    LE/TE points (`rotate_vsm_sections!`)
 3. **Z-offset** (RIGID_DYNAMICS only): shift the panels by `aero_z_offset` along
-   body `+z` (`apply_aero_z_offset!`), which changes the arm of the aerodynamic
+   body `+z` (`aero_offset_b`), which changes the arm of the aerodynamic
    force and nothing else ([`WingModel`](@ref))
 
 After this transformation, all VSM geometry is expressed in the body

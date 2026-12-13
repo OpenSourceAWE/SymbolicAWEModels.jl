@@ -228,7 +228,7 @@ SymbolicAWEModels.carried_position_b
 SymbolicAWEModels.initial_rotation
 SymbolicAWEModels.initial_body_position
 SymbolicAWEModels.adjust_vsm_panels_to_origin!
-SymbolicAWEModels.apply_aero_z_offset!
+SymbolicAWEModels.aero_offset_b
 SymbolicAWEModels.principal_frame
 SymbolicAWEModels.calc_inertia_y_rotation
 SymbolicAWEModels.point_mass_inertia

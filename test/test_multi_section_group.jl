@@ -88,8 +88,9 @@ station_value(sam, id, quantity) = run_value(sam, :spanwise_stations, id, quanti
 
     # Inject a 4th unrefined section by duplicating an
     # existing one. Now n_stations (3) < n_unrefined (4).
-    extra = deepcopy(vsm_w.unrefined_sections[2])
-    push!(vsm_w.unrefined_sections, extra)
+    (; LE_point, TE_point, aero_model, aero_data) = vsm_w.unrefined_sections[2]
+    push!(vsm_w.unrefined_sections,
+          VortexStepMethod.Section(copy(LE_point), copy(TE_point), aero_model, aero_data))
     vsm_w.n_unrefined_sections = Int16(4)
     mode.wing_segments = nothing
 
@@ -169,31 +170,28 @@ function offset_model(offset)
     return SymbolicAWEModel(set, sys; vsm_set)
 end
 
-@testset "aero_z_offset moves a rigid wing's panels, not its stations' leading edges" begin
-    plain, shifted = offset_model(0.0), offset_model(1.0)
-    panel_center(sam) = sam.aero[1].vsm_aero.panels[1].aero_center
-    @test panel_center(shifted) - panel_center(plain) ≈ [0.0, 0.0, 1.0]
-    @test all(station_value(shifted, s, :le_pos) ≈ station_value(plain, s, :le_pos)
-              for s in eachindex(plain.definition.spanwise_stations))
-end
-
 """The aerodynamic force [N] on the rigid wing of `sam`, its moment about the body's centre
 of mass and the twist moment on each station [N·m], with the body turning at `omega`
 [rad/s] in a 15 m/s wind at 25° angle of attack, its stations twisted apart."""
 function wing_loads(sam, omega)
     mode = sam.aero[1]
     twists = [0.02, -0.01, 0.03]
-    coeffs = vsm_aero_coeffs(mode, [deg2rad(25); 0.05; omega; twists], 15.0, 0.25,
-                             Ref{Any}(nothing))
-    (; sol, density) = mode.vsm_solver
-    q_area = density * 15.0^2 / 2 * mode.vsm_aero.projected_area
+    vsm_aero_coeffs(mode, [deg2rad(25); 0.05; omega; twists], 15.0, 0.25, Ref{Any}(nothing))
+    sol = mode.vsm_solver.sol
     com = run_value(sam, :bodies, wing_body(sam, 1), :total_com_offset_b)
     return (; force=Vector(sol.force), moment=sol.moment - cross(com, sol.force),
-            twist_moments=q_area * mode.vsm_aero.c_ref * coeffs[7:end])
+            twist_moments=[sum(sol.moment_dist[panel_idxs])
+                           for panel_idxs in mode.engine.station_panels])
 end
 
-@testset "aero_z_offset changes a rigid body's moment by offset × force, nothing else" begin
+@testset "aero_z_offset moves a rigid wing's panels and so its moment arm, nothing else" begin
     plain, shifted = offset_model(0.0), offset_model(1.0)
+    panel_center(sam) = sam.aero[1].vsm_aero.panels[1].aero_center
+    @test panel_center(shifted) - panel_center(plain) ≈ [0.0, 0.0, 1.0]
+    @test all(station_value(shifted, station_idx, :le_pos) ≈
+              station_value(plain, station_idx, :le_pos)
+              for station_idx in eachindex(plain.definition.spanwise_stations))
+
     for omega in (zeros(3), [0.3, 0.5, -0.4])
         loads, shifted_loads = wing_loads(plain, omega), wing_loads(shifted, omega)
         @test minimum(abs, loads.twist_moments) > 1

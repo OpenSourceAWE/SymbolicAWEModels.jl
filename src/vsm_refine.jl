@@ -320,7 +320,7 @@ function compute_station_geometry!(sam, wing_idx)
     engine.station_y_airf = [zero(KVec3) for _ in station_idxs]
     sections = engine.vsm_wing.refined_sections
     n_sec = length(sections)
-    offset_vec = [0.0, 0.0, engine.aero_z_offset]
+    offset_vec = aero_offset_b(engine)
     for (k, station_idx) in enumerate(station_idxs)
         isnothing(sam.definition.spanwise_stations[station_idx].chord) || continue
         center = station_center_b(sam, wing_idx, station_idx)

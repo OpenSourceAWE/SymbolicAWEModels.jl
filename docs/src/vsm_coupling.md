@@ -148,7 +148,7 @@ stored in the run and read back as flat parameters during ODE evaluation:
    each station's twist moment: `q∞ · A · c_ref · cm`
 3. Forces are stored in the wing's run values `aero_force_b` and `aero_moment_b`
    (`run_value(sam, :wings, wing_idx, :aero_force_b)`; RIGID_DYNAMICS) or per-point via `distribute_panel_forces_to_points!`
-   (PARTICLE_DYNAMICS)
+   (PARTICLE_DYNAMICS), and the twist moments in each station's `held_aero_moment`
 4. Between VSM updates (controlled by `vsm_interval`), forces are held constant
 
 The component reads those buffers through its `params` view —

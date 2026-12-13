@@ -93,9 +93,10 @@ the quarter chord its stations twist about.
 function station_twist_moments(sam)
     moment_dist = sam.aero[1].vsm_solver.sol.moment_dist
     stations = eachindex(sam.definition.spanwise_stations)
-    station(s, quantity) = run_value(sam, :spanwise_stations, s, quantity)
-    return [station(s, :aero_moment) for s in stations],
-           [sum(moment_dist[station(s, :panel_idxs)]) for s in stations]
+    station_values(quantity) = [run_value(sam, :spanwise_stations, station_idx, quantity)
+                                for station_idx in stations]
+    return station_values(:aero_moment),
+           [sum(moment_dist[panel_idxs]) for panel_idxs in station_values(:panel_idxs)]
 end
 
 """

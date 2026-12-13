@@ -25,7 +25,7 @@ function compute_spatial_station_mapping!(sam, w)
         "Reduce stations or increase aero resolution.")
 
     station_centers = [station_center_b(sam, w, s) for s in station_idxs]
-    offset_vec = [0.0, 0.0, engine.aero_z_offset]
+    offset_vec = aero_offset_b(engine)
     unrefined_centers = [(section.LE_point + section.TE_point) / 2 .- offset_vec
                          for section in the_vsm_wing.unrefined_sections[1:n_unrefined]]
 
