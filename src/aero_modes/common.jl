@@ -1248,7 +1248,7 @@ function write_wing_scalars!(sam, wing_idx; base_point=0, alpha_b=zeros(3))
 end
 
 """
-    refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, vsm_warn_on_fail=false)
+    refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, vsm_warn_on_fail=true)
 
 Refresh each wing's aerodynamic state, dispatching on the wing's aero mode
 ([`refresh_rigid_aero!`](@ref) / [`refresh_particle_aero!`](@ref)), and re-spread
@@ -1269,9 +1269,9 @@ Each VSM solve starts from the wing's [`circulation`](@ref) in the run's state a
 leaves its converged circulation there.
 
 `vsm_warn_on_fail` downgrades a `VortexStepMethod.SolveFailure` to a counted warning
-([`warn_or_rethrow`](@ref)).
+([`warn_or_rethrow`](@ref)); `false` throws it.
 """
-function refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, vsm_warn_on_fail=false)
+function refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, vsm_warn_on_fail=true)
     isempty(sam.aero) && return nothing
     for (wing_idx, mode) in enumerate(sam.aero)
         sync_aero_density!(mode, sam, wing_idx)

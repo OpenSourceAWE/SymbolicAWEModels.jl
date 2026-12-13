@@ -530,7 +530,7 @@ function loads_at!(problem::EquilibriumProblem, u, rtol)
     misses = sam.vsm_misses
     settle!(sam, u)
     if has_vsm_wing(sam)
-        refresh_aero!(sam; vsm_warn_on_fail = true)
+        refresh_aero!(sam)
         sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
     end
     force = generalized_force(problem, u)

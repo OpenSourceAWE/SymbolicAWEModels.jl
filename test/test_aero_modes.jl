@@ -425,6 +425,9 @@ aero_poses = [
                 @test solver.lr.gamma_new != gamma
                 @test SymbolicAWEModels.circulation(sam, wing) == gamma
                 @test (mode.aero_y, mode.aero_x, mode.aero_jac) == frozen
+                init!(sam; remake=false, prn=false)
+                @test sam.vsm_misses == 1
+                @test SymbolicAWEModels.circulation(sam, wing) == gamma
 
                 solver.rtol, solver.max_iterations = rtol, max_iterations
                 next_step!(sam; dt=0.05, vsm_interval=1)
@@ -438,8 +441,6 @@ aero_poses = [
                 fill!(SymbolicAWEModels.circulation(sam, wing), 0.0)
                 solver.max_iterations = 3
                 @test_throws VortexStepMethod.SolveFailure refresh_aero!(sam)
-                @test_throws VortexStepMethod.SolveFailure refresh_aero!(sam;
-                                                              vsm_warn_on_fail=true)
                 solver.max_iterations = max_iterations
                 refresh_aero!(sam)
                 @test any(!iszero, SymbolicAWEModels.circulation(sam, wing))

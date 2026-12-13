@@ -43,7 +43,7 @@
 
 ### Changed
 
-- `next_step!` flies on through a VSM solve that does not converge, on the circulation and forces of the last one that did, with a warning and the miss counted in `sam.vsm_misses`. It threw a `SolveFailure`, which `vsm_warn_on_fail=false` still gives, as does a failure before any solve converged.
+- `next_step!` and `init!` fly on through a VSM solve that does not converge, on the circulation and forces of the last one that did, with a warning and the miss counted in `sam.vsm_misses`. They threw a `SolveFailure`, which `next_step!(sam; vsm_warn_on_fail=false)` still gives, as does a failure before any solve converged.
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8.1. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |

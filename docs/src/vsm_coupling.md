@@ -274,8 +274,8 @@ a solve converged, so it still holds the last converged solve: it is the start o
 next attempt, and what a live polar re-centres its knots on
 ([`circulation_alpha`](@ref)).
 
-[`next_step!`](@ref) turns that into a warning, counts it in `sam.vsm_misses`, and the
-simulation goes on. Each mode solves before it writes anything frozen, so the
+[`next_step!`](@ref) and [`init!`](@ref) turn that into a warning, count it in
+`sam.vsm_misses`, and the simulation goes on. Each mode solves before it writes anything frozen, so the
 wing keeps the forces of its last converged solve, or with [`AeroLinearized`](@ref) its
 last linearisation. `vsm_interval` is untouched, so
 the next scheduled update solves again. `next_step!(sam; vsm_warn_on_fail=false)`

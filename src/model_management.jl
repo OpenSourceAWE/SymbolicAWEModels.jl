@@ -477,6 +477,8 @@ start from the design geometry again, [`place!`](@ref) the structure first.
   stale BDF history taints the next run.
 - `vsm_min_wind=0.5`: minimum |va| [m/s] for the initial VSM solve. Below this the
   solve is skipped and the wing's aero outputs are zeroed.
+  A missed initial solve is counted in `sam.vsm_misses` and the wing keeps its last
+  converged circulation, as in [`next_step!`](@ref).
 - `sparse`: give the solver a Jacobian sparsity pattern, so the
   finite-difference Jacobian is coloured and its factorization sparse. The
   [`MonolithBackend`](@ref) takes MTK's structural pattern, the
