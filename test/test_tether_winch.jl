@@ -16,7 +16,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3
+using SymbolicAWEModels: KVec3, KernelBackend, MonolithBackend, KiteGeometry
 using KiteUtils
 using LinearAlgebra
 using ModelingToolkit
@@ -655,6 +655,31 @@ environment:
         bad_subsys = bad_builder(sys_l, 1; name=:bad)
         @test_throws ErrorException validate_winch_component(
             bad_subsys, sys_l.winches[1])
+    end
+
+    @testset "a winch gain set between steps reaches the next, $(nameof(typeof(backend)))" for
+            backend in (MonolithBackend(), KernelBackend())
+        points = [Point(; name=:ground, pos_ENU=zeros(3), fixed=true),
+                  Point(; name=:mass, pos_ENU=[0.0, 0.0, -50.0], extra_mass=10.0)]
+        segments = [KiteGeometry.line_segment(:line, (:ground, :mass), set;
+            rest_length=50.0, diameter=0.005, unit_stiffness=50000.0,
+            model=SegmentSpring(; unit_damping=500.0))]
+        tethers = [Tether(; name=:tether, segments=[:line], init_stretched_length=50.0)]
+        winches = [Winch(; name=:winch, tethers=[:tether], winch_point=:ground,
+            model=WinchModel(; dynamics=CascadedLengthWinch(; v_max=2.0,
+                position_gain=0.0, velocity_gain=100.0)))]
+        reeled = SymbolicAWEModel(set, system_definition("live_winch_gain", set;
+            points, segments, tethers, winches); backend)
+        test_init!(reeled; prn=false)
+        reel(steps) = for _ in 1:steps
+            next_step!(reeled; set_values=[40.0], dt=0.01, vsm_interval=0)
+        end
+        speed() = run_value(reeled, :winches, :winch, :vel)
+        reel(50)
+        @test abs(speed()) < 0.2
+        reeled.definition.winches[:winch].model.dynamics.position_gain = 5.0
+        reel(50)
+        @test speed() < -1.0
     end
 
     # ============================================================

@@ -38,7 +38,7 @@ function generate_prob_getters(sam, sys, param_registry=nothing,
     definition = sam.definition
     (; points, wings, pulleys, winches, tethers, segments, bodies) = definition
     stations = definition.spanwise_stations
-    get_aero_input, set_set_values, get_set_values = nothing, nothing, nothing
+    set_set_values, get_set_values = nothing, nothing
 
     specs = NamedTuple[]
     if length(points) > 0
@@ -73,15 +73,6 @@ function generate_prob_getters(sam, sys, param_registry=nothing,
             :aero_force_b => sys.aero_force_b, :aero_moment_b => sys.aero_moment_b,
             :elevation => sys.elevation, :azimuth => sys.azimuth, :heading => sys.heading,
             :turn_acc => sys.turn_acc, :course => sys.course, :aoa => sys.angle_of_attack))
-
-        # aero_input exists only for wings whose component exposes the connector.
-        aero_inputs = [
-            getproperty(sys, Symbol("aero_$wing_idx")).aero_input
-            for wing_idx in eachindex(wings)
-            if body_dynamics_type(sam, wing_body(sam, wing_idx)) === RIGID_DYNAMICS &&
-                hasproperty(getproperty(sys, Symbol("aero_$wing_idx")), :aero_input)]
-        get_aero_input = isempty(aero_inputs) ? nothing :
-            getu(sys, collect.(aero_inputs))
     end
     if length(bodies) > 0
         push!(specs, scatter_spec(:bodies, :Q_b_to_w => sys.body_Q_b_to_w,
@@ -96,8 +87,7 @@ function generate_prob_getters(sam, sys, param_registry=nothing,
     initial_sync = isnothing(initial_registry) ? nothing :
         build_initial_sync(sys, initial_registry)
 
-    return (; get_aero_input, set_set_values, get_set_values, get_all_state,
-            param_sync, initial_sync)
+    return (; set_set_values, get_set_values, get_all_state, param_sync, initial_sync)
 end
 
 """
@@ -482,7 +472,7 @@ start from the design geometry again, [`place!`](@ref) the structure first.
   keeps the forces and linearisation the model's engines last worked out, which for a run
   resumed by [`update_from_sysstate!`](@ref) is not the logged run's linearisation.
 - `remake_vsm`: rebuild the VSM wing/aero from settings (after editing
-  `aero_geometry.yaml` etc.).
+  `aero_geometry.yaml` etc.), with the number of panels the model was built with.
 - `reset_integrator`: discard the existing integrator and build a fresh one, so no
   stale BDF history taints the next run.
 - `vsm_min_wind=0.5`: minimum |va| [m/s] for the initial VSM solve. Below this the
@@ -540,6 +530,8 @@ function init!(sam::SymbolicAWEModel;
 
         remake_vsm && remake_wing_aero!(sam)
         sam.topology = run_topology(sam)
+        validate_station_modes(sam)
+        validate_point_carriers(sam)
         if !(sam.backend isa MonolithBackend)
             integrator = init_backend!(sam.backend, sam, solver;
                 adaptive, prn, reset_integrator, vsm_min_wind,
@@ -669,6 +661,7 @@ function reinit!(
             save_on=false, save_everystep=false)
         prn && @info "RHS compiled & integrator built in $(round(jit_time; digits=1)) s."
         sam.integrator = integrator
+        lin_vsm || apply_apparent_mass!(sam)
     else
         integrator = existing
         sync_aero_params!(prob.param_sync, integrator, sam)

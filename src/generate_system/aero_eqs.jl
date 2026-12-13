@@ -14,7 +14,7 @@ function aero_eqs!(
     sam, eqs, params;
     aero_force_b, aero_moment_b, station_aero_moment,
     twist_angle, twist_ω, va_wing_b, wing_pos, ω_b, R_b_to_w,
-    pos, vel, va_point_b, height, aero_force_point_b=nothing,
+    pos, vel, va_point_b, aero_force_point_b=nothing,
     station_delta=nothing
 )
     aero_subsystems = Any[]

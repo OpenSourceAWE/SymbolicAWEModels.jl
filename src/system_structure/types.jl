@@ -161,6 +161,8 @@ the linearization state, and the structural↔panel mapping.
 - `station_sections`, `station_panels`: the unrefined sections and the panels each
   station takes ([`compute_spatial_station_mapping!`](@ref)).
 - `station_body_mass`: each station's share of the mass of the wing's body [kg].
+- `station_moment`: the twist moment the last refresh held each station at [N·m], empty
+  where none did ([`hold_station_moments!`](@ref)).
 
 The station vectors are indexed by a station's position among its wing's stations.
 """
@@ -182,6 +184,7 @@ mutable struct VSMEngine{BA, W, SL}
     station_sections::Vector{Vector{Int}}
     station_panels::Vector{Vector{Int}}
     station_body_mass::Vector{SimFloat}
+    station_moment::Vector{SimFloat}
 end
 
 
@@ -242,7 +245,8 @@ function model_aero(spec::AeroSpec{M}, wing, n_stations, set, vsm_set) where {M}
     unsteady = haskey(options, :unsteady) ? copy_unsteady(options.unsteady) : UnsteadyAero()
     return M(build_vsm_engine(set, vsm_set, wing_dynamics_type(wing); n_stations,
         aero_scale_chord=something(wing.model.aero_scale_chord, 0.0),
-        aero_z_offset=something(wing.model.aero_z_offset, 0.0), unsteady);
+        aero_z_offset=wing_dynamics_type(wing) == RIGID_DYNAMICS ?
+            something(wing.model.aero_z_offset, 0.0) : 0.0, unsteady);
         Base.structdiff(options, NamedTuple{(:unsteady,)})...)
 end
 
@@ -315,10 +319,9 @@ function point_type(point)
     return isnothing(point.body) && isnothing(point.tube) ? DYNAMIC : BODY_STATIC
 end
 
-"""A per-axis damping as a column of one value per axis, zero for `nothing`."""
-axis_column(::Nothing) = zeros(3)
+"""A per-axis damping as a column of one value per axis."""
 axis_column(value::Real) = fill(Float64(value), 3)
-axis_column(values::AbstractVector) = Vector{Float64}(values)
+axis_column(values::AbstractVector) = Vector(SVector{3, Float64}(values))
 
 # ==================== SEGMENT ==================== #
 

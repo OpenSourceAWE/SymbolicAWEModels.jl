@@ -27,8 +27,10 @@ $(TYPEDFIELDS)
     anchor_b::Union{Nothing, Vector{Float64}} = nothing
     "Entrained-air mass resisting acceleration without adding weight [kg]."
     apparent_mass::Union{Nothing, Float64} = nothing
-    "The `wings` row whose frame a bridle or pulley point is damped in."
+    "The `wings` row whose frame a bridle or pulley point is damped in; 0 is none."
     wing_idx::Union{Nothing, KiteGeometry.NameRef} = nothing
+    PointModel(columns...) =
+        new(Base.front(columns)..., last(columns) == 0 ? nothing : last(columns))
 end
 
 KiteGeometry.model_columns(::Type{PointModel}) = fieldnames(PointModel)
@@ -99,7 +101,7 @@ $(TYPEDFIELDS)
     y_airf::Union{Nothing, Vector{Float64}} = nothing
     "Surface area of a flat-plate section [m²]."
     area::Union{Nothing, Float64} = nothing
-    "Twist angle a run starts from, held for a `STATIC` station [rad]."
+    "Twist angle a `STATIC` station is held at [rad]; any other starts untwisted."
     twist::Union{Nothing, Float64} = nothing
     "Reference chord directions `[main, flap]` of a body flap, each body's frame."
     flap_chord_refs::Union{Nothing, Vector{Vector{Float64}}} = nothing
@@ -137,8 +139,6 @@ $(TYPEDFIELDS)
     z_ref_points::Any = nothing
     "The two weighted point groups the wing's y-axis runs between."
     y_ref_points::Any = nothing
-    "Origin of the wing's body frame in the authoring frame [m]."
-    pos_cad::Union{Nothing, Vector{Float64}} = nothing
     "Centre of the wing's own mass in the authoring frame [m]."
     com::Union{Nothing, Vector{Float64}} = nothing
     "Inertia per unit mass [m²], `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of
@@ -404,8 +404,7 @@ function register_definition_models()
                      "rad", "-");
                     default=true)
     register_model!(:wings, "sam_wing", WingModel,
-                    ("-", "1/s", "-", "m", "-", "-", "-", "-", "-", "m", "m", "m^2", "-",
-                     "-");
+                    ("-", "1/s", "-", "m", "-", "-", "-", "-", "-", "m", "m^2", "-", "-");
                     default=true)
     register_model!(:pulleys, "sam_pulley", PulleyModel,
                     ("-", "-", "N*s/m", "-", "m/s"); default=true)

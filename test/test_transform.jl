@@ -742,4 +742,6 @@ nothing
     @test SymbolicAWEModels.mid_span_twist(twist, [4]) ≈ 0.4
     @test SymbolicAWEModels.mid_span_twist(twist, 3:5) ≈ 0.4
     @test SymbolicAWEModels.mid_span_twist(twist, 3:6) ≈ 0.45
+    @test SymbolicAWEModels.mid_span_twist(twist, [1, 5, 9]) ≈ 0.5
+    @test SymbolicAWEModels.mid_span_twist(twist, [1, 4, 8, 9]) ≈ 0.6
 end

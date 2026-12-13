@@ -465,10 +465,9 @@ two middle ones, and zero for a wing with no station. `twist(i)` is station `i`'
 """
 function mid_span_twist(twist, station_idxs)
     isempty(station_idxs) && return 0.0
-    first_station = first(station_idxs)
     n_stations = length(station_idxs)
-    return 0.5 * twist(first_station + (n_stations - 1) ÷ 2) +
-           0.5 * twist(first_station + n_stations ÷ 2)
+    return 0.5 * twist(station_idxs[(n_stations + 1) ÷ 2]) +
+           0.5 * twist(station_idxs[n_stations ÷ 2 + 1])
 end
 
 """
@@ -2540,19 +2539,16 @@ at its leading edge, driven by the aerodynamic moment its wing's aero returns an
 the bridle couple its points deliver, restrained by the surface's own stiffness and
 damping. Its inertia `⅓·m·L²` takes the mass of those same points as an input, plus
 the surface's `body_mass`, so the component reads only its own surface's parameters.
-The monolith's `fix_wing` freeze is not carried over: it is a parameter nothing ever
-sets.
 """
 function StationDOF(sam, params, idx; name)
     vars = @variables begin
         aero_moment_in(t), [input = true]
         node_moment_in(t), [input = true]
-        node_force_in(t), [input = true]
         node_mass_in(t), [input = true]
     end
-    aero_moment_in, node_moment_in, node_force_in, node_mass_in = vars
+    aero_moment_in, node_moment_in, node_mass_in = vars
     io = twist_variables()
-    report = station_diagnostics()
+    @variables aero_moment(t)
     state = @variables free_twist_angle(t) twist_omega(t)
     surface = params.spanwise_stations[idx]
     twist = station_dynamics(; free_angle = state[1], twist_vel = state[2],
@@ -2567,11 +2563,9 @@ function StationDOF(sam, params, idx; name)
         io.twist_vel ~ state[2]
         D(state[1]) ~ state[2]
         D(state[2]) ~ twist.twist_vel_rate
-        report[1] ~ node_force_in
-        report[2] ~ node_moment_in
-        report[3] ~ aero_moment_in
+        aero_moment ~ aero_moment_in
     ]
-    return System(eqs, t, [vars; io.twist_angle; io.twist_vel; report; state],
+    return System(eqs, t, [vars; io.twist_angle; io.twist_vel; aero_moment; state],
                   param_unknowns(params); name)
 end
 
@@ -2587,16 +2581,6 @@ function twist_variables()
 end
 
 """
-    station_diagnostics()
-
-The three quantities `get_all_state` copies out of a station beyond its twist:
-the bridle couple's `tether_force` and `tether_moment` about the hinge, and the
-`aero_moment` its wing's aero returns. Observed, never read by any equation.
-"""
-station_diagnostics() =
-    @variables tether_force(t) tether_moment(t) aero_moment(t)
-
-"""
     PrescribedTwist(sam, params, idx; name)
 
 A `STATIC` station's prescribed section twist: no state and no inputs, just
@@ -2606,13 +2590,11 @@ whether its surface twists dynamically ([`StationDOF`](@ref)) or not.
 function PrescribedTwist(sam, params, idx; name)
     aero_moment_in = scalar_input(:aero_moment_in)
     io = twist_variables()
-    report = station_diagnostics()
+    @variables aero_moment(t)
     eqs = [io.twist_angle ~ params.spanwise_stations[idx].twist
            io.twist_vel ~ 0
-           report[1] ~ 0
-           report[2] ~ 0
-           report[3] ~ aero_moment_in]
-    return System(eqs, t, [aero_moment_in; io.twist_angle; io.twist_vel; report],
+           aero_moment ~ aero_moment_in]
+    return System(eqs, t, [aero_moment_in; io.twist_angle; io.twist_vel; aero_moment],
                   param_unknowns(params); name)
 end
 
@@ -2726,17 +2708,15 @@ function TwistNodeWrench(sam, params, inputs, idx; name, surface_idx = 0, gated 
     if surface_idx > 0
         point = params.points[idx]
         surface = params.spanwise_stations[surface_idx]
-        node_force = scalar_output(:node_force)
         node_moment = scalar_output(:node_moment)
         node_mass = scalar_output(:node_mass)
         couple = twist_bridle_couple(surface, point.pos_undeformed_b,
                                      station_twist(inputs, surface_idx),
                                      reshape(collect(inputs.pose.frame), 3, 3))
         eqs = [eqs
-               node_force ~ load.load ⋅ couple.direction
-               node_moment ~ couple.arm * node_force
+               node_moment ~ couple.arm * (load.load ⋅ couple.direction)
                node_mass ~ load.mass]
-        append!(extra, Any[node_force, node_moment, node_mass])
+        append!(extra, Any[node_moment, node_mass])
     end
     return System(eqs, t, [io.all; vars; extra; input_unknowns(inputs)],
                   param_unknowns(params); name)
@@ -2811,21 +2791,22 @@ tether's base point `base_w` [m]: `z` along `r = kite_pos − base_w`, `y` the k
 span axis `kite_span` made orthogonal to `z`, and `x = y × z`. Returns its position
 `pos` [m] and velocity `vel` [m/s] at the kite, its rotation `spin` [rad/s], which
 includes the heading rate the kite's world spin `kite_spin` [rad/s] gives about `z`,
-and its radial `stretch = ṙ/|r|` [1/s]. `base_w = nothing`, for a kite no transform
-moves, gives a frame that moves with the kite and neither turns nor stretches.
+and its radial `stretch = ṙ/|r|` [1/s]. Where the span comes within about 2 degrees of
+`z` the heading rate fades to zero, and a kite at its base point gets a frame that
+neither turns nor stretches, as does `base_w = nothing`, for a kite no transform moves.
 """
 function small_earth_frame(base_w, kite_pos, kite_vel, kite_span, kite_spin)
     pos, vel = collect(kite_pos), collect(kite_vel)
     isnothing(base_w) && return (; pos, vel, spin = zeros(3), stretch = 0.0)
     radius = pos .- collect(base_w)
-    radius_sq = radius ⋅ radius
+    radius_sq = max(radius ⋅ radius, 1e-6)
     stretch = (radius ⋅ vel) / radius_sq
     z = radius ./ sqrt(radius_sq)
     z_rate = (vel .- stretch .* radius) ./ sqrt(radius_sq)
     span, spin = collect(kite_span), collect(kite_spin)
     span_z = span ⋅ z
     heading_rate = (spin ⋅ z - span_z * (spin ⋅ span - (span × z) ⋅ z_rate)) /
-        (1 - span_z^2)
+        max(1 - span_z^2, 1e-3)
     return (; pos, vel, spin = (radius × vel) ./ radius_sq .+ heading_rate .* z,
             stretch)
 end

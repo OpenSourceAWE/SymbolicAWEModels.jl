@@ -13,7 +13,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod, RIGID_DYNAMICS,
+using SymbolicAWEModels: VortexStepMethod,
     compute_spatial_station_mapping!,
     match_aero_sections_to_structure!, wing_body, initial_body_position
 using KiteUtils
@@ -152,10 +152,11 @@ end
         "      aero_z_offset: 0.0" => "      aero_z_offset: 0.0\n      extra_mass: 2.0")
     both_yaml = joinpath(data_path, "rigid_both_masses.yaml")
     write(both_yaml, wing_yaml)
-    load_both() = load_authoring(
-        both_yaml; name="rigid_total_mass", set)
-    both, _ = @test_logs min_level=Base.CoreLogging.Warn load_both()
-    both_sam = SymbolicAWEModel(set, both; vsm_set)
+    function build_both()
+        both, _ = load_authoring(both_yaml; name="rigid_total_mass", set)
+        return SymbolicAWEModel(set, both; vsm_set)
+    end
+    both_sam = @test_logs min_level=Base.CoreLogging.Warn build_both()
     @test run_value(both_sam, :wings, 1, :extra_mass) == 2.0
     @test run_value(both_sam, :wings, 1, :total_mass) ≈ 2.0 + riding_mass(both_sam)
 end
