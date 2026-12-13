@@ -2,7 +2,7 @@
 
 julia_version = "1.12.7"
 manifest_format = "2.0"
-project_hash = "63d752cacd62339d66ccb2f9eae08aec57400d3d"
+project_hash = "f6fc208f570dfdf23148b4c0ef3fddef776dfe2b"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -1502,9 +1502,9 @@ version = "0.6.12"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "6509b293f16c2a01db907877b7ae52599fa929c5"
+git-tree-sha1 = "27493d72778e3b0939299cea96c4e735b31174ad"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
-version = "0.8.0"
+version = "0.8.1"
 
 [[deps.KiteUtils]]
 deps = ["Arrow", "CSV", "DocStringExtensions", "LinearAlgebra", "OrderedCollections", "Parameters", "Parsers", "Pkg", "PrecompileTools", "RecursiveArrayTools", "ReferenceFrameRotations", "Rotations", "StaticArrays", "StructArrays", "StructTypes", "YAML"]
@@ -3365,7 +3365,7 @@ version = "1.29.0"
 
 [[deps.VortexStepMethod]]
 deps = ["Arrow", "Colors", "DefaultApplication", "DelimitedFiles", "DifferentiationInterface", "FiniteDiff", "ForwardDiff", "Interpolations", "LaTeXStrings", "LinearAlgebra", "Logging", "Measures", "NPZ", "NonlinearSolve", "Parameters", "Pkg", "PreallocationTools", "PrecompileTools", "Printf", "RecursiveArrayTools", "SciMLBase", "Serialization", "StaticArrays", "Statistics", "StructMapping", "Timers", "Xfoil", "YAML"]
-git-tree-sha1 = "e8fe8e8821eb2d9a8b29da36b239aa0ae4fe7b41"
+git-tree-sha1 = "51e6b4b934bb31cf23226121791e4cbde82a2326"
 repo-rev = "agent/SymbolicAWEModels.jl-511"
 repo-url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl"
 uuid = "ed3cd733-9f0f-46a9-93e0-89b8d4998dd9"

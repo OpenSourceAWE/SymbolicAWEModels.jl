@@ -34,7 +34,7 @@ KERNEL_SKIP_FILES = Dict(
                        "zero-allocation RHS through test_init!",
     "test_backend_parity.jl" => "builds both backends itself, so the " *
                                 "monolith run already covers it",
-    "test_section_loops.jl" => "builds a section model of its own, no backend",
+    "test_section_loops.jl" => "picks its own backend for the one wing it builds",
 )
 
 backend_name = lowercase(strip(get(ENV, "SYMAWE_TEST_BACKEND", "")))

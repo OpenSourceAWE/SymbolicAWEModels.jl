@@ -160,6 +160,21 @@ end
     @test run_value(both_sam, :wings, 1, :total_mass) ≈ 2.0 + riding_mass(both_sam)
 end
 
+@testset "aero_z_offset moves a rigid wing's panels, not its stations' leading edges" begin
+    function offset_model(offset)
+        path = joinpath(data_path, "rigid_offset.yaml")
+        write(path, replace(read(struc_yaml, String),
+            "      aero_z_offset: 0.0" => "      aero_z_offset: $offset"))
+        sys, _ = load_authoring(path; name="rigid_offset", set)
+        return SymbolicAWEModel(set, sys; vsm_set)
+    end
+    plain, shifted = offset_model(0.0), offset_model(1.0)
+    panel_center(sam) = sam.aero[1].vsm_aero.panels[1].aero_center
+    @test panel_center(shifted) - panel_center(plain) ≈ [0.0, 0.0, 1.0]
+    @test all(station_value(shifted, s, :le_pos) ≈ station_value(plain, s, :le_pos)
+              for s in eachindex(plain.definition.spanwise_stations))
+end
+
 @testset "n_stations > n_unrefined errors" begin
     sys, _ = load_authoring(
         struc_yaml; name="too_many_stations", set)
