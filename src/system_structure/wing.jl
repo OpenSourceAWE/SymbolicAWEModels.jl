@@ -162,9 +162,8 @@ end
 """
     apply_aero_z_offset!(vsm_wing, aero_z_offset)
 
-Shift the panels of `vsm_wing` by `aero_z_offset` [m] along body-frame `+z`, which moves a
-`RIGID_DYNAMICS` wing's centre of pressure and so its moment arm. Apply after the COM
-adjustment.
+Shift the panels of `vsm_wing` by `aero_z_offset` [m] along body-frame `+z`
+([`WingModel`](@ref)). Apply after the COM adjustment.
 """
 function apply_aero_z_offset!(vsm_wing, aero_z_offset)
     abs(aero_z_offset) > 1e-10 || return nothing

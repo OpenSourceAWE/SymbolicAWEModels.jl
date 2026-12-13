@@ -1378,8 +1378,8 @@ setup_aero!(::AbstractAeroModel, sam, wing_idx; prn=false) = nothing
 Move the VSM sections/panels of the aero `mode` of wing `wing_idx` of `sam` from the frame
 its aero geometry is authored in into the body frame, given the body origin and orientation
 in that frame (`mesh_origin_b`, `R_b_to_mesh`), record both in `T_cad_body` /
-`R_cad_body`, and reinit the panels. With `aero_z_offset` set, also apply the chordwise
-aero z-offset (RIGID wings); PARTICLE wings pass `nothing`. Not idempotent: an engine is
+`R_cad_body`, and reinit the panels. With `aero_z_offset` set, also shift the panels by it
+along body `+z` (RIGID wings); PARTICLE wings pass `nothing`. Not idempotent: an engine is
 transformed once.
 """
 function transform_vsm_sections_to_body!(mode, sam, wing_idx; aero_z_offset=nothing)
@@ -1988,7 +1988,8 @@ Run one VSM solve of a wing flown with the VSM aero `mode` at operating-point in
 `y = [α, β, ω₁, ω₂, ω₃, θ_twist…]` and return the wind-axis coefficient vector
 `[CL, CD, CS, CM₁, CM₂, CM₃, cm_twist…]`, normalised by the dynamic pressure of `va_mag`,
 one twist and one `cm` per station, mapped onto the sections and panels of the engine's
-`station_sections` and `station_panels`.
+`station_sections` and `station_panels`. The panels see the wind of a body turning at `ω` as
+they would without the mode's `aero_z_offset`, which so changes `CM` alone.
 `ForwardDiff.Dual`-aware via `vsm_solve_objects`: for a Dual eltype it solves on a
 cached dual shadow of the VSM solver, so the same routine yields the Jacobian
 under AD.
@@ -2021,7 +2022,8 @@ function vsm_aero_coeffs(mode, y::AbstractVector{T}, va_mag, moment_frac,
         VortexStepMethod.unrefined_deform!(wing_c, theta; smooth=false)
         VortexStepMethod.reinit!(body_aero_c; init_aero=false)
     end
-    set_va!(body_aero_c, va_b_local, ω)
+    set_va!(body_aero_c, va_b_local, ω;
+            reference_point=SVector(0.0, 0.0, mode.aero_z_offset))
     safe_vsm_solve!(solver_c, body_aero_c, gamma_init; moment_frac)
 
     # VSM's own coefficients are scaled by the panel inflow, which carries ω × r.

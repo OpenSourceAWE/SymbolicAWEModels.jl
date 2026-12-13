@@ -77,10 +77,25 @@ model output.
 """
 function vsm_reference_force_moment(sam, wing)
     mode = sam.aero[wing]
-    VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero)
+    VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero; moment_frac=0.25)
     scale = particle_force_scale(sam, wing)
     sol = mode.vsm_solver.sol
     return scale .* Vector(sol.force), scale .* Vector(sol.moment)
+end
+
+"""
+    station_twist_moments(sam)
+
+Aerodynamic twist moment [N·m] on each station of `sam`'s only wing, a rigid one: as the
+model produces it, and summed over the station's panels in the wing's last VSM solve, about
+the quarter chord its stations twist about.
+"""
+function station_twist_moments(sam)
+    moment_dist = sam.aero[1].vsm_solver.sol.moment_dist
+    stations = eachindex(sam.definition.spanwise_stations)
+    station(s, quantity) = run_value(sam, :spanwise_stations, s, quantity)
+    return [station(s, :aero_moment) for s in stations],
+           [sum(moment_dist[station(s, :panel_idxs)]) for s in stations]
 end
 
 """
@@ -286,6 +301,10 @@ aero_poses = [
                     moment_tol = component_moment_tol(case, moment_ref, force_ref)
                     for axis in 1:3
                         @test abs(moment[axis] - moment_ref[axis]) <= moment_tol
+                    end
+                    if case.dynamics == RIGID_DYNAMICS
+                        twist_moments, twist_moments_ref = station_twist_moments(sam)
+                        @test twist_moments ≈ twist_moments_ref rtol=case.moment_rtol
                     end
                     max_relM = max(max_relM,
                         norm(moment .- moment_ref) / norm(moment_ref))

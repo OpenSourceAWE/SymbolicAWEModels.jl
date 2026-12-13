@@ -81,6 +81,7 @@ SymbolicAWEModels.segment_diameter
 SymbolicAWEModels.segment_unit_damping
 SymbolicAWEModels.station_aero_moment
 SymbolicAWEModels.hold_station_moments!
+SymbolicAWEModels.baseline_q_area
 SymbolicAWEModels.point_anchor_b
 SymbolicAWEModels.pulley_sum_len
 SymbolicAWEModels.winch_setting

@@ -79,10 +79,11 @@ end
 """Hold each station of wing `wing_idx` of `sam` that has sections at the twist moment [N·m]
 the baseline coefficients `aero_x` of its aero `mode` give, until the next refresh."""
 function hold_station_moments!(mode, sam, wing_idx)
+    moment_scale = baseline_q_area(mode, sam, wing_idx) * mode.vsm_aero.c_ref
     for (k, station_idx) in enumerate(wing_station_idxs(sam, wing_idx))
         isempty(mode.engine.station_sections[k]) && continue
         set_run_value!(sam, :spanwise_stations, station_idx, :held_aero_moment,
-                       mode.aero_x[6 + k])
+                       moment_scale * mode.aero_x[6 + k])
     end
     return nothing
 end
@@ -123,6 +124,16 @@ vsm_min_wind=0.5)
     return nothing
 end
 
+"""The force [N] a unit coefficient of the aero `mode` of wing `wing_idx` of `sam` gives:
+the dynamic pressure of the body's apparent wind times the wing's projected area."""
+function baseline_q_area(mode, sam, wing_idx)
+    body_idx = wing_body(sam, wing_idx)
+    va_b = run_value(sam, Val(:bodies), body_idx, Val(:va_b))
+    height = run_value(sam, Val(:bodies), body_idx, Val(:pos_w))[3]
+    return 0.5 * air_density(sam.am, height) * dot(va_b, va_b) *
+           mode.vsm_aero.projected_area
+end
+
 """Set the frozen body-frame force and moment of wing `wing_idx` of `sam` from the wind-axis
 coefficients `x0` of its aero `mode`."""
 function apply_direct_forces!(mode, sam, wing_idx, x0)
@@ -131,10 +142,7 @@ function apply_direct_forces!(mode, sam, wing_idx, x0)
     if any(!isfinite, x0) || any(!isfinite, va_b)
         throw(AssertionError("AeroDirect: non-finite input on wing $wing_idx"))
     end
-    height = run_value(sam, Val(:bodies), body_idx, Val(:pos_w))[3]
-    q_inf = 0.5 * air_density(sam.am, height) * dot(va_b, va_b)
-    area = mode.vsm_aero.projected_area
-    c_ref = mode.vsm_aero.c_ref
+    q_area = baseline_q_area(mode, sam, wing_idx)
 
     CL, CD, CS = x0[1], x0[2], x0[3]
     span = SVector(0.0, 1.0, 0.0)
@@ -144,8 +152,9 @@ function apply_direct_forces!(mode, sam, wing_idx, x0)
     drag_frac = run_value(sam, Val(:bodies), body_idx, Val(:drag_frac))
 
     set_run_value!(sam, :wings, wing_idx, :aero_force_b,
-                   q_inf * area * (CL .* lift_dir .+ CD * drag_frac .* drag_dir .+
-                                   CS .* side_dir))
-    set_run_value!(sam, :wings, wing_idx, :aero_moment_b, q_inf * area * c_ref .* x0[4:6])
+                   q_area * (CL .* lift_dir .+ CD * drag_frac .* drag_dir .+
+                             CS .* side_dir))
+    set_run_value!(sam, :wings, wing_idx, :aero_moment_b,
+                   q_area * mode.vsm_aero.c_ref .* x0[4:6])
     return nothing
 end
