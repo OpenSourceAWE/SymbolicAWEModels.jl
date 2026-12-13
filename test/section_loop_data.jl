@@ -1,37 +1,92 @@
 # Copyright (c) 2025 Bart van de Lint
 # SPDX-License-Identifier: LGPL-3.0-only
 
-# Helpers of test_section_loops.jl and scripts/section_loop_figures.jl: the NACA 0012 pitch
-# oscillations of the University of Glasgow dynamic stall database (Green & Giuni 2017,
-# doi:10.5525/gla.researchdata.464) and the section model run at their angles.
+# Helpers of test_section_loops.jl and scripts/section_loop_figures.jl: published lift loops
+# of sections pitching through stall, and the section model run at their angles.
 
 using DelimitedFiles
 using SymbolicAWEModels
 using VortexStepMethod
 
-const GLASGOW_DIR = joinpath(@__DIR__, "data", "glasgow_naca0012")
+"""
+    LOOP_SETS
+
+The measured lift loops, one entry per section and tunnel. `runs` gives each file of
+`test/data/<directory>` its reduced frequency `ωc/(2V)` and `static` the files of the static
+lift, each with the angles [deg] it is read between. `glasgow_naca0012` is the set the
+constants are fitted on; the others only judge them.
+
+- `glasgow_*`: Green & Giuni (2017), doi:10.5525/gla.researchdata.464; 10° ± 8° then
+  15° ± 8°, Reynolds number 1.5·10⁶, Mach 0.12.
+- `ames_slow`, `ames_fast`: NACA 0012 of McAlister, Pucci, McCroskey & Carr (1982), NASA
+  TM-84245, read off its plots: Mach 0.07–0.18 and 0.22–0.30, Reynolds number
+  1–2.5·10⁶ and 3–3.9·10⁶.
+- `piziali_naca0015`: the two-dimensional model of Piziali (1994), NASA TM-4632, tripped,
+  read off its plots, mean of the stations 0.263, 0.5 and 0.842 of the tunnel width; 13° and
+  15° ± 4°, Reynolds number 1.95·10⁶, Mach 0.29.
+- `osu_s809`: Ramsay, Hoffman & Gregorek (1995), NREL/TP-442-7817, from
+  doi:10.5281/zenodo.1135424; three mean angles at ± 5.5° then ± 10°, Reynolds number 10⁶.
+"""
+const LOOP_SETS = (;
+    glasgow_naca0012=(; label="NACA 0012, Glasgow", directory="glasgow_naca0012",
+        static=["11000011" => (-Inf, Inf)],
+        runs=["11011982" => 0.0097507, "11012072" => 0.050294, "11012152" => 0.098965,
+              "11012232" => 0.14881, "11013011" => 0.0099886, "11013321" => 0.050529,
+              "11013631" => 0.10015, "11013941" => 0.14892]),
+    glasgow_naca0015=(; label="NACA 0015, Glasgow", directory="glasgow_naca0015",
+        static=["05000051" => (-Inf, Inf)],
+        runs=["05012021" => 0.0106, "05012101" => 0.0524, "05012181" => 0.1041,
+              "05012261" => 0.1562, "05012481" => 0.0103, "05012761" => 0.0508,
+              "05013041" => 0.1023, "05013321" => 0.1544]),
+    ames_slow=(; label="NACA 0012, Ames, Mach ≤ 0.18", directory="mcalister_naca0012",
+        static=["12102" => (-Inf, 11), "12020" => (11, Inf)],
+        runs=["9112" => 0.050, "8114" => 0.099, "8116" => 0.149, "8214" => 0.100,
+              "8220" => 0.099, "8222" => 0.149]),
+    ames_fast=(; label="NACA 0012, Ames, Mach ≥ 0.22", directory="mcalister_naca0012",
+        static=["12102" => (-Inf, 11), "12020" => (11, Inf)],
+        runs=["9202" => 0.098, "9203" => 0.098, "9222" => 0.0241, "9223" => 0.0481,
+              "9307" => 0.1447, "10022" => 0.0976, "9214" => 0.0488, "9217" => 0.0983,
+              "9218" => 0.1509, "10118" => 0.1020, "10208" => 0.0990]),
+    piziali_naca0015=(; label="NACA 0015, Piziali, Mach 0.29", directory="piziali_naca0015",
+        static=["static_2d" => (-Inf, Inf)],
+        runs=["R0802" => 0.096, "R0805" => 0.038, "R0806" => 0.096, "R0807" => 0.134]),
+    glasgow_naca0021=(; label="NACA 0021, Glasgow", directory="glasgow_naca0021",
+        static=["07000051" => (-Inf, Inf)],
+        runs=["07012021" => 0.0104, "07012101" => 0.0521, "07012181" => 0.1047,
+              "07012261" => 0.1562, "07012481" => 0.0101, "07012761" => 0.0511,
+              "07013041" => 0.1008, "07013321" => 0.1475]),
+    osu_s809=(; label="S809, Ohio State", directory="osu_s809",
+        static=["static" => (-Inf, Inf)],
+        runs=["C$(amplitude)$(speed)_$mean" => k for (amplitude, frequencies) in
+                  ((5, (0.026, 0.050, 0.077)), (10, (0.026, 0.052, 0.078)))
+              for mean in (8, 14, 20) for (speed, k) in zip("lmh", frequencies)]))
 
 """
-    GLASGOW_RUNS
+    read_lift(set, file) -> (; alpha, cl, phases)
 
-The Glasgow NACA 0012 sine pitch runs: mean angle [deg], reduced frequency `ωc/(2V)`
-from each run's header. Amplitude 8°, Reynolds number 1.4–1.5·10⁶, Mach 0.12.
+The angle of attack [rad] and lift in `file` of the [`LOOP_SETS`](@ref) entry `set`, and
+the pitch phase [rad] of each sample: the file's own, or one cycle in even steps.
 """
-const GLASGOW_RUNS = [
-    "11011982" => (10, 0.0097507), "11012072" => (10, 0.050294),
-    "11012152" => (10, 0.098965), "11012232" => (10, 0.14881),
-    "11013011" => (15, 0.0099886), "11013321" => (15, 0.050529),
-    "11013631" => (15, 0.10015), "11013941" => (15, 0.14892)]
+function read_lift(set, file)
+    table, header = readdlm(joinpath(@__DIR__, "data", set.directory, "$file.csv"), ',',
+                            Float64; header=true)
+    column(name) = table[:, findfirst(==(name), vec(header))]
+    n = size(table, 1)
+    phases = "phase_deg" in header ? deg2rad.(column("phase_deg")) : 2π .* (0:(n - 1)) ./ n
+    return (; alpha=deg2rad.(column("alpha_deg")), cl=column("Cl"), phases)
+end
 
 """
-    glasgow_run(run) -> NamedTuple
+    measured_loops(set) -> Vector
 
-The measured `alpha` [rad] and lift `cl` of the Glasgow run `run`, one phase-averaged
-cycle.
+Each run of the [`LOOP_SETS`](@ref) entry `set`: its samples `alpha` [rad] and `cl`, the
+pitch `case` [`section_lift_loop`](@ref) takes and the `phases` of the samples in it.
 """
-function glasgow_run(run)
-    table = readdlm(joinpath(GLASGOW_DIR, "$run.csv"), ',', Float64; skipstart=1)
-    return (alpha=deg2rad.(table[:, 1]), cl=table[:, 4])
+measured_loops(set) = map(set.runs) do (file, reduced_frequency)
+    run = read_lift(set, file)
+    fit = pitch_fit(run.alpha, run.phases)
+    return (; run.alpha, run.cl, fit.phases,
+            case=(; fit.alpha_mean, fit.amplitude, reduced_frequency))
 end
 
 """
@@ -51,31 +106,34 @@ function section_panel(alpha, cl)
 end
 
 """
-    glasgow_static_panel(; upstroke=true) -> panel
+    static_panel(set; upstroke=true) -> panel
 
-[`section_panel`](@ref) on one stroke of the Glasgow static NACA 0012 sweep, the upstroke
-or the downstroke.
+[`section_panel`](@ref) on one stroke of the static lift of the [`LOOP_SETS`](@ref) entry
+`set`, the upstroke or the downstroke.
 """
-function glasgow_static_panel(; upstroke=true)
-    static = glasgow_run("11000011")
-    top = argmax(static.alpha)
-    stroke = upstroke ? (1:top) : (length(static.alpha):-1:(top + 1))
-    return section_panel(static.alpha[stroke], static.cl[stroke])
+function static_panel(set; upstroke=true)
+    alpha, cl = Float64[], Float64[]
+    for (file, (low, high)) in set.static
+        sweep = read_lift(set, file)
+        top = argmax(sweep.alpha)
+        stroke = upstroke ? (1:top) : (length(sweep.alpha):-1:(top + 1))
+        kept = filter(i -> low <= rad2deg(sweep.alpha[i]) < high, stroke)
+        append!(alpha, sweep.alpha[kept])
+        append!(cl, sweep.cl[kept])
+    end
+    return section_panel(alpha, cl)
 end
 
 """
-    pitch_fit(alpha) -> (; alpha_mean, amplitude, phases)
+    pitch_fit(alpha, phases) -> (; alpha_mean, amplitude, phases)
 
-The sine `alpha_mean + amplitude·sin(phase)` through one sampled cycle `alpha`, and the
-phase of each sample.
+The sine `alpha_mean + amplitude·sin(phase)` closest to the samples `alpha` at `phases`
+[rad], and the phase of each sample in it.
 """
-function pitch_fit(alpha)
-    n = length(alpha)
-    phase = 2π .* (0:(n - 1)) ./ n
-    sine = 2 / n * sum(alpha .* sin.(phase))
-    cosine = 2 / n * sum(alpha .* cos.(phase))
-    return (alpha_mean=sum(alpha) / n, amplitude=hypot(sine, cosine),
-            phases=phase .+ atan(cosine, sine))
+function pitch_fit(alpha, phases)
+    alpha_mean, sine, cosine = [ones(length(alpha)) sin.(phases) cos.(phases)] \ alpha
+    return (; alpha_mean, amplitude=hypot(sine, cosine),
+            phases=phases .+ atan(cosine, sine))
 end
 
 """
@@ -86,66 +144,63 @@ Root mean square of `model - measured`.
 rms_error(model, measured) = sqrt(sum(abs2, model .- measured) / length(model))
 
 """
-    glasgow_loop_errors(model; separation_chords=nothing) -> (errors, loops)
+    loop_errors(model, set; constants...) -> (errors, loops)
 
-The root mean square lift error of [`section_lift_loop`](@ref) of `model` against each of
-[`GLASGOW_RUNS`](@ref), and the loops themselves.
+The root mean square lift error of [`section_lift_loop`](@ref) of `model` against each run
+of the [`LOOP_SETS`](@ref) entry `set`, and the loops themselves.
 """
-function glasgow_loop_errors(model; separation_chords=nothing)
-    measured = [glasgow_run(run) for (run, _) in GLASGOW_RUNS]
-    loops = map(zip(GLASGOW_RUNS, measured)) do ((_, (_, k)), run)
-        fit = pitch_fit(run.alpha)
-        case = (; fit.alpha_mean, fit.amplitude, reduced_frequency=k)
-        section_lift_loop(model, case; phases=fit.phases, separation_chords)
-    end
-    errors = [rms_error(loop.cl, run.cl) for (loop, run) in zip(loops, measured)]
-    return errors, loops
+function loop_errors(model, set; constants...)
+    measured = measured_loops(set)
+    loops = [section_lift_loop(model, run.case; run.phases, constants...)
+             for run in measured]
+    return [rms_error(loop.cl, run.cl) for (loop, run) in zip(loops, measured)], loops
 end
+
+"The root mean square of `errors`, which weights every run equally."
+shared_error(errors) = sqrt(sum(abs2, errors) / length(errors))
 
 "The separation time constants [chords] tried by [`separation_chords_fit`](@ref)."
 const FIT_CHORDS = [1:20; 25:5:60]
 
 """
-    separation_chords_fit(model) -> (; errors, each, shared)
+    separation_chords_fit(model, set) -> (; errors, each, shared)
 
-The separation time constants of [`FIT_CHORDS`](@ref) with the least lift error on
-[`GLASGOW_RUNS`](@ref): `errors[run, i]` at `FIT_CHORDS[i]`, the index `each[run]` of the
+The separation time constants of [`FIT_CHORDS`](@ref) with the least lift error on the
+[`LOOP_SETS`](@ref) entry `set`: `errors[run, i]` at `FIT_CHORDS[i]`, the index `each[run]` of the
 best for that run alone, and the index `shared` of the best for all runs together, weighted
 equally.
 """
-function separation_chords_fit(model)
-    errors = stack(glasgow_loop_errors(model; separation_chords)[1]
+function separation_chords_fit(model, set)
+    errors = stack(loop_errors(model, set; separation_chords)[1]
                    for separation_chords in FIT_CHORDS)
     return (; errors, each=[argmin(row) for row in eachrow(errors)],
             shared=argmin(vec(sum(abs2, errors; dims=1))))
 end
 
 """
-    free_separation_errors(panel)
+    free_separation_errors(panel, set)
 
-The root mean square lift error left on each of [`GLASGOW_RUNS`](@ref) when the separation
-takes, at every sample, the value in `[0, 1]` that brings the lift of `panel` closest to the
-measured one.
+The root mean square lift error left on each run of the [`LOOP_SETS`](@ref) entry `set` when
+the separation takes, at every sample, the value in `[0, 1]` that brings the lift of `panel`
+closest to the measured one.
 """
-free_separation_errors(panel) = map(GLASGOW_RUNS) do (run, _)
-    measured = glasgow_run(run)
+free_separation_errors(panel, set) = map(measured_loops(set)) do measured
     separated = VortexStepMethod.separated_cl.(Ref(panel), measured.alpha)
     attached = VortexStepMethod.attached_cl.(Ref(panel), measured.alpha)
     rms_error(clamp.(measured.cl, separated, attached), measured.cl)
 end
 
 """
-    static_loop_errors()
+    static_loop_errors(set)
 
-The root mean square lift error on each of [`GLASGOW_RUNS`](@ref) of the Glasgow static
-sweep without lags, read on its upstroke while the section pitches up and on its downstroke
+The root mean square lift error on each run of the [`LOOP_SETS`](@ref) entry `set` of its
+static sweep without lags, read on its upstroke while the section pitches up and on its downstroke
 while it pitches down.
 """
-function static_loop_errors()
-    up, down = glasgow_static_panel(), glasgow_static_panel(; upstroke=false)
-    return map(GLASGOW_RUNS) do (run, _)
-        measured = glasgow_run(run)
-        rising = cos.(pitch_fit(measured.alpha).phases) .> 0
+function static_loop_errors(set)
+    up, down = static_panel(set), static_panel(set; upstroke=false)
+    return map(measured_loops(set)) do measured
+        rising = cos.(measured.phases) .> 0
         cl = VortexStepMethod.calculate_cl.(ifelse.(rising, Ref(up), Ref(down)),
                                             measured.alpha)
         rms_error(cl, measured.cl)

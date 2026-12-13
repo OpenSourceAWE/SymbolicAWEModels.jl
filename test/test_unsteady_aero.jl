@@ -26,6 +26,11 @@
 #   - a steady start that is the static wing, up to the unit sharing one value
 #   - a relaxation rate that goes as 1/separation_chords, tunable without a rebuild
 #
+# What its stall delay owes:
+#   - nothing in steady flow, and a start from there
+#   - static separation read at the angle the wing had, so later, while it pitches
+#   - a shift that grows with the pitch rate and stays bounded through a jump
+#
 # Both lags, at each scope, give the same run on either backend.
 
 using Pkg
@@ -45,7 +50,7 @@ using KiteUtils
 using LinearAlgebra
 
 """
-    build_unsteady_case(root, tag; apparent_mass, wagner, separation, rates)
+    build_unsteady_case(root, tag; apparent_mass, wagner, separation, stall_delay, rates)
 
 Fresh data directory, `Settings`, `SystemDefinition`, its placing transforms, VSM settings
 and the model's aero choice for the particle-dynamics 2plate kite, flown with the unsteady
@@ -53,7 +58,7 @@ corrections set as given. Each build gets its own `system_name`, so no two share
 compiled model.
 """
 function build_unsteady_case(root, tag; apparent_mass=0.0, wagner=NO_LAG,
-                             separation=NO_LAG, rates=(0.0455, 0.3))
+                             separation=NO_LAG, stall_delay=false, rates=(0.0455, 0.3))
     data_path = joinpath(root, tag, "2plate_kite")
     mkpath(dirname(data_path))
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force=true)
@@ -68,7 +73,8 @@ function build_unsteady_case(root, tag; apparent_mass=0.0, wagner=NO_LAG,
     sys, transforms = load_authoring(
         joinpath(data_path, "particle_structural_geometry.yaml");
         name=tag, set)
-    unsteady = UnsteadyAero(; apparent_mass, wagner, separation, wagner_rates=rates)
+    unsteady = UnsteadyAero(; apparent_mass, wagner, separation, stall_delay,
+                            wagner_rates=rates)
     aero = Dict{Symbol, SymbolicAWEModels.AbstractAeroModel}(
         :main_wing => ContinuousAero(; unsteady))
     return set, sys, transforms, vsm_set, aero
@@ -228,17 +234,20 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         unsteady.wagner_gains = [0.2, 0.4]
         unsteady.separation_chords = 8.0
         unsteady.separation_start = 0.0
+        unsteady.stall_delay_chords = 5.0
         @test key(slow_sam) == slow_key
 
-        for (wagner, separation) in ((NO_LAG, SECTION_LAG), (WING_LAG, WING_LAG))
+        for (wagner, separation, stall_delay) in ((NO_LAG, SECTION_LAG, false),
+                (WING_LAG, WING_LAG, false), (WING_LAG, SECTION_LAG, true))
             other_set, other, _, vsm_set, other_aero = build_unsteady_case(root,
-                "lag_tune"; wagner, separation)
+                "lag_tune"; wagner, separation, stall_delay)
             @test key(SymbolicAWEModel(other_set, other; vsm_set, aero=other_aero)) !=
                 slow_key
         end
     end
 
     @testset "lags: refused where a wing cannot carry them" begin
+        @test_throws ArgumentError UnsteadyAero(; stall_delay=true)
         set, sys, _, vsm_set, _ = build_unsteady_case(root, "lag_refused")
         direct = SymbolicAWEModel(set, sys; vsm_set,
             aero=Dict{Symbol, SymbolicAWEModels.AbstractAeroModel}(
@@ -258,20 +267,28 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
     end
 
     @testset "lags: each setting on each backend" begin
-        # Wagner adds two states per unit and the separation lag one; at their steady
-        # start neither moves the wing off the static one by more than the units'
+        # Wagner adds two states per unit, the separation lag one and its stall delay
+        # one; at their steady start neither moves the wing off the static one by more than the units'
         # sharing of one separation costs, and both backends fly the same run. The
         # kernel builds a lagged wing the same way at either scope, so it runs one.
         runs = Dict()
+        # The stall delay is on per section and off per wing.
         settings = [(NO_LAG, MonolithBackend()), (WING_LAG, MonolithBackend()),
                     (SECTION_LAG, MonolithBackend()), (NO_LAG, KernelBackend()),
                     (SECTION_LAG, KernelBackend())]
         for (scope, backend) in settings
             set, sys, transforms, vsm_set, aero = build_unsteady_case(root,
                 "lag_$(scope)_$(nameof(typeof(backend)))"; wagner=scope,
-                separation=scope)
+                separation=scope, stall_delay=scope == SECTION_LAG)
             sam = SymbolicAWEModel(set, sys; transforms, backend, vsm_set, aero)
             test_init!(sam; remake=true, prn=false)
+            slots = sam.prob.lag_slots[1]
+            if scope == SECTION_LAG
+                @test sam.integrator.u[slots.delayed_alpha] ≈
+                      slots.stall_alpha(sam.integrator) atol = 1e-6
+            else
+                @test isempty(slots.delayed_alpha)
+            end
             next_step!(sam; dt=1e-5, vsm_interval=1)
             mode = sam.aero[1]
             force = copy(run_value(sam, :wings, 1, :aero_force_b))
@@ -298,7 +315,7 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
             scope == NO_LAG && continue
             off = runs[(NO_LAG, backend)]
             run = runs[(scope, backend)]
-            @test run.states - off.states == 3 * run.units
+            @test run.states - off.states == (scope == SECTION_LAG ? 4 : 3) * run.units
             @test norm(run.force .- off.force) < 0.02 * norm(off.force)
         end
         @test runs[(WING_LAG, :MonolithBackend)].units == 1
@@ -334,6 +351,37 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         @test abs(rates[1][1]) < 1e-3 * abs(rates[1][2])
         @test rates[1][2] > 0
         @test rates[1][2] / rates[2][2] ≈ 2 rtol=1e-6
+    end
+
+    @testset "stall delay: shifts the static separation while the angle moves" begin
+        # A delayed angle below the wing's own is a wing pitching up: its flow still holds
+        # on as at a lower angle, so f rises where it would otherwise be steady.
+        set, sys, transforms, vsm_set, aero = build_unsteady_case(root, "stall_delay";
+            separation=WING_LAG, stall_delay=true)
+        sam = SymbolicAWEModel(set, sys; transforms, backend=MonolithBackend(), vsm_set,
+                               aero)
+        test_init!(sam; remake=true, prn=false)
+        slots = sam.prob.lag_slots[1]
+        held, delayed = only(slots.separation), only(slots.delayed_alpha)
+        integrator = sam.integrator
+        rate(lead) = begin
+            u, du = copy(integrator.u), zero(integrator.u)
+            u[delayed] -= lead
+            integrator.f(du, u, integrator.p, integrator.t)
+            (du[held], du[delayed])
+        end
+        steady = rate(0.0)
+        rising = rate(deg2rad(1))
+        @test abs(steady[1]) < 1e-3 * rising[1]
+        @test abs(steady[2]) < 1e-6 * rising[2]
+        @test rising[1] > 0
+        @test rate(deg2rad(-1))[1] < 0
+        @test rate(deg2rad(2))[2] ≈ 2 * rising[2] rtol = 1e-6
+
+        shift = SymbolicAWEModels.stall_angle_shift
+        @test shift(7.0, 1e-5) ≈ 7e-5 rtol = 1e-6
+        @test shift(7.0, 0.5) < SymbolicAWEModels.STALL_SHIFT_LIMIT + 1e-12
+        @test shift(7.0, -0.02) == -shift(7.0, 0.02)
     end
 
     @testset "Wagner: indicial response" begin

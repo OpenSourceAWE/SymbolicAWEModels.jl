@@ -208,7 +208,7 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
             separation=panel_separation,
             separation_polars=separation_polars(params, wing_idx))
     lag_eqs, lag_vars, lag_defaults =
-        separation_wing_eqs(sam, wing_idx, separation, lag_slots, params)
+        separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params)
     append!(eqs, wagner_eqs, lag_eqs)
     vars = particle_unknowns(connectors)
     append!(vars, panel_vars)

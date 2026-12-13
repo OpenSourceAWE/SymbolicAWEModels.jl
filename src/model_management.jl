@@ -110,13 +110,14 @@ function monolith_lag_slots(sam, sys, wing_idx)
     mode = sam.aero[wing_idx]
     aero = getproperty(sys, Symbol("aero_$(wing_idx)"))
     index(var) = variable_index(sys, var)
-    separation = separation_enabled(mode) ?
-        index.(collect(getproperty(aero, :separation))) : Int[]
-    if wagner_enabled(mode)
-        return LagSlots(separation, index.(collect(getproperty(aero, :wagner_state))),
-                        getu(sys, collect(getproperty(aero, :wagner_alpha))))
-    end
-    return LagSlots(separation, zeros(Int, 2, 0), nothing)
+    slots(name) = index.(collect(getproperty(aero, name)))
+    reader(name) = getu(sys, collect(getproperty(aero, name)))
+    separation = separation_enabled(mode) ? slots(:separation) : Int[]
+    delayed_alpha, stall_alpha = stall_delay_enabled(mode) ?
+        (slots(:delayed_alpha), reader(:stall_alpha)) : (Int[], nothing)
+    wagner, wagner_alpha = wagner_enabled(mode) ?
+        (slots(:wagner_state), reader(:wagner_alpha)) : (zeros(Int, 2, 0), nothing)
+    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha)
 end
 
 """
@@ -707,6 +708,7 @@ function reinit!(
         end
         prn && @info "Initial aero solved in $(round(aero_time; digits=1)) s."
         sync_aero_params!(prob.param_sync, integrator, sam)
+        settle_stall_delay!(integrator, sam)
     end
     validate_run(sam)
     return integrator, true

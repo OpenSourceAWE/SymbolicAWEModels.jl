@@ -173,7 +173,7 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
             separation=panel_separation,
             separation_polars=separation_polars(params, wing_idx))
     lag_eqs, lag_vars, lag_defaults =
-        separation_wing_eqs(sam, wing_idx, separation, lag_slots, params)
+        separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params)
     append!(eqs, wagner_eqs, lag_eqs)
     column_of(p, i) = [p[c, i] for c in 1:3]
     @variables scatter_couple(t)[1:3, 1:n_panels]

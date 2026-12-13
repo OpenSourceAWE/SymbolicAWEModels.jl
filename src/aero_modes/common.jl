@@ -198,7 +198,8 @@ carries the `VortexStepMethod.flow_curvature_cm` increment, or `nothing` to leav
 `deficiency` is each panel's Wagner lag ([`wagner_wing_eqs`](@ref)), subtracted from
 its angle of attack before the polars are read; `nothing` leaves them steady.
 
-`separation` is each panel's held separation ([`separation_states`](@ref)) and
+`separation` is each panel's held separation and stall delay
+([`separation_states`](@ref)) and
 `separation_polars` the wing's `(cl_attached, cl_separated, static_separation)`
 callables; the panels then read their lift between attached and separated flow and
 fill the returned `lag_slots` ([`separation_panel_eqs`](@ref)), which are `nothing`
@@ -214,7 +215,7 @@ function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
     eqs = Equation[]
     for i in 1:n_panels
         held = separation === nothing ? nothing :
-            (separation[i], PanelPolar(separation_polars[1], i),
+            (separation[i].held, PanelPolar(separation_polars[1], i),
              PanelPolar(separation_polars[2], i))
         append!(eqs, panel_force_eqs(slots, i,
             (sec_le[i], sec_te[i], sec_le[i + 1], sec_te[i + 1]),
@@ -227,7 +228,7 @@ function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
             delta === nothing ? nothing : delta[i],
             deficiency === nothing ? 0.0 : deficiency[i], held))
         separation === nothing || append!(eqs, separation_panel_eqs(lag_slots, slots, i,
-            PanelPolar(separation_polars[3], i)))
+            PanelPolar(separation_polars[3], i), separation[i].stall_shift))
     end
 
     return eqs, panel_force_vars(slots), slots.panel_force, slots.panel_couple,
@@ -403,6 +404,14 @@ Whether a wing flown with aero `mode` carries the separation lag
 ([`separation_lag_eqs`](@ref)).
 """
 separation_enabled(mode) = unsteady_aero(mode).separation != NO_LAG
+
+"""
+    stall_delay_enabled(mode) -> Bool
+
+Whether the separation lag of a wing flown with aero `mode` also delays stall
+([`stall_delay_eqs`](@ref)).
+"""
+stall_delay_enabled(mode) = separation_enabled(mode) && unsteady_aero(mode).stall_delay
 
 """
     panel_chord_width(mode) -> (chord, width)
@@ -682,6 +691,7 @@ function lag_params(sam, wing_idx, params)
     separation_enabled(mode) && append!(declared, Any[aero.unsteady.separation_chords,
         aero.unsteady.separation_start, aero.cl_attached, aero.cl_separated,
         aero.static_separation])
+    stall_delay_enabled(mode) && push!(declared, aero.unsteady.stall_delay_chords)
     return declared
 end
 
@@ -734,39 +744,52 @@ end
     separation_states(mode) -> (separation, panel_separation)
 
 The separation lag states of aero `mode`'s wing, one per lag unit ([`lag_units`](@ref)),
-and the one each refined panel reads, or `nothing` twice for a wing without the lag.
+and what each refined panel reads of its unit: the separation `held` and the `stall_shift`
+[rad] of [`stall_delay_eqs`](@ref), zero without a stall delay. `nothing` twice for a wing
+without the lag.
 """
 function separation_states(mode)
     units = lag_units(mode, unsteady_aero(mode).separation)
     isempty(units) && return nothing, nothing
-    @variables separation(t)[1:length(units)]
+    @variables separation(t)[1:length(units)] stall_shift(t)[1:length(units)]
     panel_separation = Vector{Any}(undef, Int(mode.vsm_wing.n_panels))
     for (unit, panels) in enumerate(units)
-        panel_separation[panels] .= Ref(separation[unit])
+        panel_separation[panels] .= Ref((; held=separation[unit],
+            stall_shift=stall_delay_enabled(mode) ? stall_shift[unit] : 0.0))
     end
     return separation, panel_separation
 end
 
 """
-    separation_wing_eqs(sam, wing_idx, separation, lag_slots, params)
+    separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params)
         -> (eqs, vars, initial)
 
 The separation lag of wing `wing_idx` of `sam`: each lag unit's state `separation` relaxes
 toward its panels' mean static separation, at their mean speed and chord, from the panel
 quantities [`separation_panel_eqs`](@ref) wrote into `lag_slots`
-([`separation_lag_eqs`](@ref)). Empty for a wing without the lag.
+([`separation_lag_eqs`](@ref)). A stall delay follows each unit's mean effective angle of
+attack in the [`panel_force_slots`](@ref) `slots` ([`stall_delay_eqs`](@ref)). Empty for a
+wing without the lag.
 """
-function separation_wing_eqs(sam, wing_idx, separation, lag_slots, params)
+function separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params)
     separation === nothing && return (Equation[], Any[], Dict())
     mode = sam.aero[wing_idx]
     units = lag_units(mode, unsteady_aero(mode).separation)
     unsteady = params.wings[wing_idx].aero.unsteady
+    unit_mean(values) = [panel_mean(values, panels) for panels in units]
+    speed, chord = unit_mean(lag_slots.speed), unit_mean(lag_slots.lag_chord)
     eqs, defaults = separation_lag_eqs(unsteady.separation_chords,
-        unsteady.separation_start, separation,
-        [panel_mean(lag_slots.static_separation, panels) for panels in units],
-        [panel_mean(lag_slots.speed, panels) for panels in units],
-        [panel_mean(lag_slots.lag_chord, panels) for panels in units])
-    return eqs, Any[separation; values(lag_slots)...], defaults
+        unsteady.separation_start, separation, unit_mean(lag_slots.static_separation),
+        speed, chord)
+    vars = Any[separation; values(lag_slots)...]
+    if stall_delay_enabled(mode)
+        delay_eqs, delay_vars, delay_defaults = stall_delay_eqs(
+            unsteady.stall_delay_chords, unit_mean(slots.alpha_eff), speed, chord)
+        append!(eqs, delay_eqs)
+        append!(vars, delay_vars)
+        merge!(defaults, delay_defaults)
+    end
+    return eqs, vars, defaults
 end
 
 """The mean of the symbolic per-panel `values` over `panels`."""
@@ -800,6 +823,46 @@ function separation_lag_eqs(chords, start, separation, static, speed, chord)
     return eqs, Dict(separation => fill(start, length(static)))
 end
 
+"Chords travelled over which [`stall_delay_eqs`](@ref) measures an angle's rate."
+const STALL_RATE_CHORDS = 1.0
+
+"Largest shift [rad] of the angle static separation is read at ([`stall_angle_shift`](@ref))."
+const STALL_SHIFT_LIMIT = deg2rad(10)
+
+"""
+    stall_angle_shift(chords, lead)
+
+How far [rad] an angle of attack leads the one its static separation is read at, from its
+`lead` [rad] over the angle [`STALL_RATE_CHORDS`](@ref) chords earlier: its rise over
+`chords` chords at that rate, bent so it stays within [`STALL_SHIFT_LIMIT`](@ref).
+"""
+stall_angle_shift(chords, lead) =
+    STALL_SHIFT_LIMIT * tanh(chords * lead / (STALL_RATE_CHORDS * STALL_SHIFT_LIMIT))
+
+"""
+    stall_delay_eqs(chords, alpha, speed, chord) -> (eqs, vars, initial)
+
+The stall delay of Goman and Khrabrov, one state per lag unit: while a unit pitches, its
+static separation is read at the angle `stall_alpha[u] - stall_shift[u]` it had about
+`chords` chords of travel earlier, so both stall and reattachment come later. `alpha[u]`
+is the unit's effective angle of attack [rad]; `delayed_alpha[u]` follows it
+[`STALL_RATE_CHORDS`](@ref) chords behind, and their difference gives the shift
+([`stall_angle_shift`](@ref)) without a time derivative. Steady flow has no shift, which
+is what the returned defaults set.
+"""
+function stall_delay_eqs(chords, alpha, speed, chord)
+    n = length(alpha)
+    vars = @variables(delayed_alpha(t)[1:n], stall_alpha(t)[1:n], stall_shift(t)[1:n])
+    eqs = Equation[]
+    for unit in 1:n
+        lead = stall_alpha[unit] - delayed_alpha[unit]
+        push!(eqs, stall_alpha[unit] ~ alpha[unit],
+              D(delayed_alpha[unit]) ~ speed[unit] / (STALL_RATE_CHORDS * chord[unit]) * lead,
+              stall_shift[unit] ~ stall_angle_shift(chords, lead))
+    end
+    return eqs, Any[vars...], Dict(delayed_alpha => alpha)
+end
+
 """
     separation_slots(n_panels)
 
@@ -814,14 +877,15 @@ function separation_slots(n_panels::Int)
 end
 
 """
-    separation_panel_eqs(lag_slots, slots, i, static_polar)
+    separation_panel_eqs(lag_slots, slots, i, static_polar, stall_shift)
 
 Panel `i`'s column of the [`separation_slots`](@ref) `lag_slots`, from the
 [`panel_force_slots`](@ref) `slots` its panel equations wrote: `static_polar` at its
-effective angle of attack, the norm of its effective velocity and its chord.
+effective angle of attack less `stall_shift` [rad], the norm of its effective velocity and
+its chord.
 """
-separation_panel_eqs(lag_slots, slots, i, static_polar) = [
-    lag_slots.static_separation[i] ~ static_polar(slots.alpha_eff[i]);
+separation_panel_eqs(lag_slots, slots, i, static_polar, stall_shift) = [
+    lag_slots.static_separation[i] ~ static_polar(slots.alpha_eff[i] - stall_shift);
     lag_slots.speed[i] ~ smooth_norm(collect(slots.v_eff[:, i]));
     lag_slots.lag_chord[i] ~ slots.chord[i]]
 
@@ -2131,18 +2195,39 @@ end
 Start every wing's unsteady lags in the initial state of the ODE `problem` from the run
 `sam`: each separation state at its `separation_start`, each Wagner state `xᵢ` at the
 steady `α/bᵢ` of its unit's reference angle ([`wagner_lag_eqs`](@ref)) at that initial
-state. `prob` holds where they sit ([`LagSlots`](@ref)).
+state, each stall delay at its unit's angle there ([`stall_delay_eqs`](@ref)). `prob`
+holds where they sit ([`LagSlots`](@ref)).
 """
 function seed_lag_states!(problem, prob, sam)
     for (wing_idx, slots) in enumerate(prob.lag_slots)
         unsteady = unsteady_aero(sam.aero[wing_idx])
         problem.u0[slots.separation] .= unsteady.separation_start
-        isnothing(slots.wagner_alpha) && continue
-        alpha = slots.wagner_alpha(problem)
-        for unit in axes(slots.wagner, 2), i in 1:2
-            problem.u0[slots.wagner[i, unit]] = alpha[unit] / unsteady.wagner_rates[i]
+        if !isnothing(slots.wagner_alpha)
+            alpha = slots.wagner_alpha(problem)
+            for unit in axes(slots.wagner, 2), i in 1:2
+                problem.u0[slots.wagner[i, unit]] = alpha[unit] / unsteady.wagner_rates[i]
+            end
         end
+        isnothing(slots.stall_alpha) ||
+            (problem.u0[slots.delayed_alpha] .= slots.stall_alpha(problem))
     end
+    return nothing
+end
+
+"""
+    settle_stall_delay!(integrator, sam)
+
+Restart `integrator` with every stall delay of `sam` steady at the angle of attack its
+panels have with the induced velocity last solved ([`stall_delay_eqs`](@ref)).
+"""
+function settle_stall_delay!(integrator, sam)
+    all(slots -> isnothing(slots.stall_alpha), sam.prob.lag_slots) && return nothing
+    u0 = copy(integrator.u)
+    for slots in sam.prob.lag_slots
+        isnothing(slots.stall_alpha) ||
+            (u0[slots.delayed_alpha] .= slots.stall_alpha(integrator))
+    end
+    OrdinaryDiffEqCore.reinit!(integrator, u0; t0=integrator.t, reinit_dae=true)
     return nothing
 end
 

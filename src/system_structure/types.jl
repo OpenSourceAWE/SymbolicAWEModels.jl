@@ -117,17 +117,20 @@ refined panels inside it.
 
 """
     UnsteadyAero(; apparent_mass=0.0, wagner=NO_LAG, wagner_gains=(0.165, 0.335),
-                 wagner_rates=(0.0455, 0.3), separation=NO_LAG, separation_chords=4.0,
-                 separation_start=1.0)
+                 wagner_rates=(0.0455, 0.3), separation=NO_LAG,
+                 stall_delay=false, separation_chords=stall_delay ? 2.5 : 4.0,
+                 separation_start=1.0, stall_delay_chords=7.0)
 
 Unsteady corrections a wing adds on top of its frozen-circulation VSM forces, held
 by the wing's [`VSMEngine`](@ref) and off by default. `apparent_mass` scales the
 entrained-air inertia [`apply_apparent_mass!`](@ref) puts on the wing nodes, `1`
 being the thin-plate value and `0` disabling it. `wagner` places the two-state
 Wagner lift lag ([`wagner_lag_eqs`](@ref)) and `separation` the Øye separation lag
-([`separation_lag_eqs`](@ref)), each with a [`LagScope`](@ref). Their constants are
-registered parameters, so retuning them is a sync and not a rebuild; only the two
-scopes are structural, because they add or remove states.
+([`separation_lag_eqs`](@ref)), each with a [`LagScope`](@ref); `stall_delay` lets the
+separation follow the angle of attack of some chords earlier
+([`stall_delay_eqs`](@ref)). Their constants are registered parameters, so retuning them
+is a sync and not a rebuild; only the two scopes and `stall_delay` are structural, because
+they add or remove states.
 
 $(TYPEDFIELDS)
 """
@@ -142,18 +145,27 @@ mutable struct UnsteadyAero
     wagner_rates::KVec2
     "Which panels share a separation lag state."
     separation::LagScope
+    "Whether the separation lag also delays stall and reattachment while pitching."
+    stall_delay::Bool
     "Separation time constant in chords travelled: `τ = separation_chords·c/V`."
     separation_chords::SimFloat
     "Separation each lag state starts from, 1 attached and 0 fully separated."
     separation_start::SimFloat
+    "Chords travelled by which `stall_delay` holds stall and reattachment back."
+    stall_delay_chords::SimFloat
 end
 
-UnsteadyAero(; apparent_mass=0.0, wagner=NO_LAG, wagner_gains=(0.165, 0.335),
-             wagner_rates=(0.0455, 0.3), separation=NO_LAG, separation_chords=4.0,
-             separation_start=1.0) =
-    UnsteadyAero(SimFloat(apparent_mass), wagner, KVec2(wagner_gains...),
-                 KVec2(wagner_rates...), separation, SimFloat(separation_chords),
-                 SimFloat(separation_start))
+function UnsteadyAero(; apparent_mass=0.0, wagner=NO_LAG, wagner_gains=(0.165, 0.335),
+                      wagner_rates=(0.0455, 0.3), separation=NO_LAG, stall_delay=false,
+                      separation_chords=stall_delay ? 2.5 : 4.0, separation_start=1.0,
+                      stall_delay_chords=7.0)
+    stall_delay && separation == NO_LAG && throw(ArgumentError(
+        "`stall_delay` delays the separation lag: give `separation` a LagScope."))
+    return UnsteadyAero(SimFloat(apparent_mass), wagner, KVec2(wagner_gains...),
+                        KVec2(wagner_rates...), separation, stall_delay,
+                        SimFloat(separation_chords), SimFloat(separation_start),
+                        SimFloat(stall_delay_chords))
+end
 
 """
     mutable struct VSMEngine{BA, W, SL}

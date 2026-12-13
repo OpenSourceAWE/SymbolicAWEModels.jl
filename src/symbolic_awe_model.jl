@@ -64,15 +64,18 @@ function (g::InplaceGetter)(integ, sam)
 end
 
 """
-    LagSlots(separation, wagner, wagner_alpha)
+    LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha)
 
-Where one wing's unsteady lag states sit in the integrator's state: `separation` one
-slot per separation lag unit, `wagner` two rows of slots per Wagner lag unit, both
-empty without the lag. `wagner_alpha` reads each Wagner unit's reference angle of
-attack [rad] at an ODE problem's initial state, `nothing` without the lag.
+Where one wing's unsteady lag states sit in the integrator's state: `separation` and, with
+a stall delay, `delayed_alpha` one slot per separation lag unit, `wagner` two rows of slots
+per Wagner lag unit, each empty without its lag. `stall_alpha` and `wagner_alpha` read the
+angle of attack [rad] each separation and Wagner unit lags, at an ODE problem's initial
+state or an integrator's current one, `nothing` without the lag.
 """
 struct LagSlots
     separation::Vector{Int}
+    delayed_alpha::Vector{Int}
+    stall_alpha::Any
     wagner::Matrix{Int}
     wagner_alpha::Any
 end
