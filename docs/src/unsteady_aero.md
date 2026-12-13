@@ -256,7 +256,9 @@ Hansen, Gaunaa & Madsen (2004), Eqs. 14–19:
 - `attached_cl` is linear through the zero-lift angle, at the steepest slope
   `max cl/(α - α0)` of the polar (their Eq. 16), so it is never below it. They take the
   maximum over the attached-flow range only; VortexStepMethod takes it over every angle
-  the polar is sampled at;
+  the polar is sampled at, so a sample close to zero lift can set it. Piziali's polar, read
+  off a plot, gets 8.9 per radian from its sample at -0.5°, and its attached flow then reads
+  `f` near 0.35 rather than 1;
 - `separated_cl` follows from Kirchhoff's flat-plate relation
   `cl = cl_att·((1 + √f)/2)²` (their Eq. 14, citing Thwaites 1960) as
   `cl_att·(1 + 3√f)/(4(1 + √f))` (their Eq. 18 with Eq. 15). VortexStepMethod then
@@ -321,6 +323,8 @@ The filter and the limit `L` are this package's own. A sudden gust moves `α - �
 whole step, and without the limit `Δ` would be seven times that step; `L` is fixed, and
 all results below include it. In steady flow `α_l = α`, so `Δ = 0` and the static polar is
 unchanged; `init!` starts `α_l` there.
+
+An earlier angle is not always a more attached one. The lift curve of the 2plate kite's section is flat below zero lift and steepest near 1.5°, so its `f_st` is 0.55 at zero lift (-1.7°), 1 at 1.5° and 0.84 at 5°. Pitched up quickly from near zero lift it reads the low value of the angle it came from, which holds `f` and the lift down. In the section model on that polar, with both lags on, the delay moves the lift by at most 0.09 in `cl` while the section pitches 4° ± 3° or 5° ± 3° at `k ≤ 0.1`. Pitching 4° ± 6°, which passes through zero lift, it moves it by at most 0.05 at `k = 0.02` and 0.28 at `k = 0.1`. No measurement used here tests that: at the lowest angle the measured loops below reach, `f_st` is within about 0.2 of its highest value below stall.
 
 The lift itself gains no extra term. While `f` is still high past the static stall angle,
 the section reads its lift close to the attached line, which is where the lift of the

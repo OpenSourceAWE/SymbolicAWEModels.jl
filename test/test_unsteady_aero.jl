@@ -353,9 +353,7 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         @test rates[1][2] / rates[2][2] ≈ 2 rtol=1e-6
     end
 
-    @testset "stall delay: shifts the static separation while the angle moves" begin
-        # A delayed angle below the wing's own is a wing pitching up: its flow still holds
-        # on as at a lower angle, so f rises where it would otherwise be steady.
+    @testset "stall delay: reads the static separation at the angle chords earlier" begin
         set, sys, transforms, vsm_set, aero = build_unsteady_case(root, "stall_delay";
             separation=WING_LAG, stall_delay=true)
         sam = SymbolicAWEModel(set, sys; transforms, backend=MonolithBackend(), vsm_set,
@@ -370,15 +368,32 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
             integrator.f(du, u, integrator.p, integrator.t)
             (du[held], du[delayed])
         end
-        steady = rate(0.0)
-        rising = rate(deg2rad(1))
+
+        mode = sam.aero[1]
+        VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero;
+                                separation=panel_separation(sam, 1))
+        alphas = copy(mode.vsm_solver.lr.alpha_dist)
+        unsteady = unsteady_aero(mode)
+        static(delay) = sum(VortexStepMethod.static_separation.(
+            mode.vsm_aero.panels, alphas .- delay)) / length(alphas)
+        shift = SymbolicAWEModels.stall_angle_shift
+        speed_over_chord = rate(0.01)[2] / 0.01
+        # Both directions, and far enough to pass the angle of most attached flow.
+        for lead in deg2rad.((-1, -0.5, 0.5, 1, 2))
+            separating, following = rate(lead)
+            change = static(shift(unsteady.stall_delay_chords, lead)) - static(0.0)
+            @test following ≈ speed_over_chord * lead rtol = 1e-6
+            @test separating ≈
+                  speed_over_chord / unsteady.separation_chords * change rtol = 0.02
+        end
+
+        # Between its most attached angle and stall a wing pitching up holds on, and one
+        # pitching down reattaches later.
+        steady, rising, falling = rate(0.0), rate(deg2rad(0.5)), rate(deg2rad(-0.5))
+        @test falling[1] < 0 < rising[1]
         @test abs(steady[1]) < 1e-3 * rising[1]
         @test abs(steady[2]) < 1e-6 * rising[2]
-        @test rising[1] > 0
-        @test rate(deg2rad(-1))[1] < 0
-        @test rate(deg2rad(2))[2] ≈ 2 * rising[2] rtol = 1e-6
 
-        shift = SymbolicAWEModels.stall_angle_shift
         @test shift(7.0, 1e-5) ≈ 7e-5 rtol = 1e-6
         @test shift(7.0, 0.5) < SymbolicAWEModels.STALL_SHIFT_LIMIT + 1e-12
         @test shift(7.0, -0.02) == -shift(7.0, 0.02)
