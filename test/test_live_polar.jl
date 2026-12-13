@@ -141,6 +141,28 @@ using LinearAlgebra
         @test mode.live.source.alpha_ref ≈ solved rtol=1e-4
     end
 
+    # In this sideslip a tip panel's geometric angle is further from the one it flies at
+    # than its samples reach.
+    @testset "a solve from a useless circulation finds the same angles" begin
+        settled = SimFloat[]
+        for start in (zeros(SimFloat, length(panels)), 20 .* (-1.0) .^ eachindex(panels))
+            set_apparent_wind!(sam, wing_idx, SimFloat[15.0, 4.0, -1.0])
+            slipping = repeat(Vector(run_value(sam, :wings, wing_idx, :va_b)), 1,
+                              length(sys.points))
+            SymbolicAWEModels.circulation(sam, wing_idx) .= start
+            for _ in 1:3
+                refresh_particle_aero!(mode, sam, wing_idx, slipping)
+                @test AirfoilAero.polar_drift(mode.live.source,
+                    collect(mode.vsm_solver.lr.alpha_dist)) <= 1.0
+            end
+            alpha = collect(SimFloat, mode.vsm_solver.lr.alpha_dist)
+            @test maximum(abs, alpha) < deg2rad(8)
+            isempty(settled) ? append!(settled, alpha) : @test alpha ≈ settled rtol=1e-3
+        end
+        set_apparent_wind!(sam, wing_idx, va_b)
+        refresh_particle_aero!(mode, sam, wing_idx, va_vals)
+    end
+
     @testset "chord frame coordinates" begin
         panel = panels[1]
         weight = SymbolicAWEModels.corner_chord_weights(mode)[1]

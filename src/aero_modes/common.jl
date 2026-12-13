@@ -1881,11 +1881,20 @@ continuous VSM modes. The solve starts from the wing's [`circulation`](@ref) and
 on a failure before anything frozen is written ([`solve_circulation!`](@ref)).
 """
 function solve_and_freeze_circulation!(mode, sam, wing_idx)
-    solver = mode.vsm_solver
-    body_aero = mode.vsm_aero
-    solve_circulation!(sam, wing_idx, solver, body_aero)
-    store_induced_velocity!(mode.v_ind, body_aero, solver.lr.gamma_new)
-    store_chord_weights!(mode.chord_weight, body_aero)
+    solve_circulation!(sam, wing_idx, mode.vsm_solver, mode.vsm_aero)
+    freeze_circulation!(mode)
+    return nothing
+end
+
+"""
+    freeze_circulation!(mode)
+
+Write the induced velocity and the chord blend weights of the last solve of `mode` into
+its `v_ind` and `chord_weight`.
+"""
+function freeze_circulation!(mode)
+    store_induced_velocity!(mode.v_ind, mode.vsm_aero, mode.vsm_solver.lr.gamma_new)
+    store_chord_weights!(mode.chord_weight, mode.vsm_aero)
     return nothing
 end
 
