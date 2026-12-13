@@ -27,11 +27,13 @@
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 - An aero solve in deep stall converges with VortexStepMethod's artificial viscosity on, in every aero mode that uses VortexStepMethod. With VortexStepMethod 6.1 and the viscosity on, a 20-panel 2-plate kite in 20° of sideslip stopped converging from 28° angle of attack.
+- A run that holds no circulation solves from the solver's initial distribution. It could start from an earlier run's solution.
 - How the VSM solver iterates, such as its `max_iterations`, `rtol` or artificial viscosity, no longer decides which cached model a run takes. Changing one recompiled the model.
 - The Jacobian of `AeroLinearized` no longer throws on a wing with so many stations that it is worked out in more than one pass.
 
 ### Changed
 
+- `next_step!` flies on through a VSM solve that does not converge, on the circulation and forces of the last one that did, with a warning and the miss counted in `sam.vsm_misses`. It threw a `SolveFailure`, which `vsm_warn_on_fail=false` still gives, as does a failure before any solve converged. `find_equilibrium!` goes only part of the way to a shape whose solve misses, never reports such a shape as converged, and returns the count as `vsm_misses`.
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8.1. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |
