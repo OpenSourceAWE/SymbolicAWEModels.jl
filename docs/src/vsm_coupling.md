@@ -351,7 +351,7 @@ frame**):
 The wiring layer drives the inputs and reads the outputs; the component is
 flattened by `mtkcompile`, so its connectors become inlined unknowns (no array
 crosses a registered-function boundary). `validate_aero_component` checks the
-contract at build time. 
+contract at build time.
 A custom model returns `false` from [`is_builtin_aero`](@ref) by default, so its
 equations bypass the compiled-model cache and `init!` rebuilds (via
 `has_custom_component`). Every field of a mode enters the compiled model's key
