@@ -69,7 +69,8 @@ function refresh_rigid_aero!(mode::AeroDirect, sam, wing_idx; vsm_min_wind=0.5)
         set_run_value!(sam, :wings, wing_idx, :aero_force_b, zero(SVec3))
         set_run_value!(sam, :wings, wing_idx, :aero_moment_b, zero(SVec3))
     else
-        rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind)
+        baseline = rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind)
+        store_rigid_baseline!(mode, sam, wing_idx, baseline)
         apply_direct_forces!(mode, sam, wing_idx, mode.aero_x)
     end
     hold_station_moments!(mode, sam, wing_idx)

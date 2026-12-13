@@ -299,7 +299,8 @@ SymbolicAWEModels.refresh_particle_aero!
 SymbolicAWEModels.build_point_to_vsm_point_mapping
 SymbolicAWEModels.update_vsm_wing_from_structure!
 SymbolicAWEModels.distribute_panel_forces_to_points!
-SymbolicAWEModels.rigid_aero_baseline!
+SymbolicAWEModels.rigid_aero_baseline
+SymbolicAWEModels.store_rigid_baseline!
 SymbolicAWEModels.apply_direct_forces!
 SymbolicAWEModels.vsm_aero_coeffs
 SymbolicAWEModels.vsm_solve_objects
@@ -307,7 +308,7 @@ SymbolicAWEModels.safe_vsm_solve!
 SymbolicAWEModels.circulation
 SymbolicAWEModels.circulation_alpha
 SymbolicAWEModels.n_vsm_panels
-SymbolicAWEModels.circulation_start
+SymbolicAWEModels.circulation_start!
 SymbolicAWEModels.solve_circulation!
 SymbolicAWEModels.warn_or_rethrow
 SymbolicAWEModels.solve_and_freeze_circulation!

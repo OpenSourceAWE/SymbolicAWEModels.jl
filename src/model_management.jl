@@ -657,6 +657,7 @@ function reinit!(
     if fresh
         # A fresh run starts from the run's state, not from an earlier integrator.
         sam.integrator = nothing
+        sam.vsm_misses = 0
         # A trailing reinit! would re-solve the DAE init and discard this synced state.
         sync_run_params!(prob.param_sync, prob.prob, sam)
         sync_initial!(prob.initial_sync, prob.prob, sam)

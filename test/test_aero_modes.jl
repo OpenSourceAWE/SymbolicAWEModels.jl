@@ -13,9 +13,8 @@
 #   (B) loose dynamic run — a short next_step! loop; assert the force/moment
 #       stay finite and bounded every step (catches blow-ups and that each
 #       combination actually steps).
-#   (C) failed VSM solve — `next_step!(...; vsm_warn_on_fail=true)` warns and
-#       reuses the last converged solve rather than erroring, on every mode
-#       that solves.
+#   (C) failed VSM solve — `next_step!` warns, counts it and reuses the last
+#       converged solve rather than erroring, on every mode that solves.
 #
 # Reference point for the moment is the WING BODY ORIGIN (wing.pos_w), not the
 # COM: VSM's sol.moment is about reference_point=(0,0,0)=body origin, and the
@@ -405,15 +404,19 @@ aero_poses = [
                 rtol, max_iterations = solver.rtol, solver.max_iterations
                 gamma = copy(SymbolicAWEModels.circulation(sam, wing))
                 solver.rtol, solver.max_iterations = 0.0, 2
+                mode = sam.aero[wing]
+                operating_point = deepcopy((mode.aero_y, mode.aero_x, mode.aero_jac))
 
                 @test_throws VortexStepMethod.SolveFailure next_step!(
-                    sam; dt=0.05, vsm_interval=1)
+                    sam; dt=0.05, vsm_interval=1, vsm_warn_on_fail=false)
+                misses = sam.vsm_misses
                 logs, _ = Test.collect_test_logs() do
                     for _ in 1:4
-                        next_step!(sam; dt=0.05, vsm_interval=2,
-                                   vsm_warn_on_fail=true)
+                        next_step!(sam; dt=0.05, vsm_interval=2)
                     end
                 end
+                @test sam.vsm_misses == misses + 2
+                @test (mode.aero_y, mode.aero_x, mode.aero_jac) == operating_point
                 # One warning per scheduled update, so the schedule is intact.
                 @test count(record -> occursin("Reusing the last converged",
                                                record.message), logs) == 2
@@ -423,6 +426,20 @@ aero_poses = [
                 solver.rtol, solver.max_iterations = rtol, max_iterations
                 next_step!(sam; dt=0.05, vsm_interval=1)
                 @test SymbolicAWEModels.circulation(sam, wing) != gamma
+            end
+
+            case.reference == :vsm &&
+            @testset "a run without circulation solves cold, whatever came before" begin
+                solver = sam.aero[wing].vsm_solver
+                (; max_iterations) = solver
+                fill!(SymbolicAWEModels.circulation(sam, wing), 0.0)
+                solver.max_iterations = 3
+                @test_throws VortexStepMethod.SolveFailure refresh_aero!(sam)
+                @test_throws VortexStepMethod.SolveFailure refresh_aero!(sam;
+                                                              vsm_warn_on_fail=true)
+                solver.max_iterations = max_iterations
+                refresh_aero!(sam)
+                @test any(!iszero, SymbolicAWEModels.circulation(sam, wing))
             end
 
             # Gamma is the aerodynamic state: a refresh from the run's

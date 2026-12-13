@@ -15,6 +15,7 @@ using SymbolicAWEModels
 using SymbolicAWEModels: KernelBackend, EquilibriumProblem, loads_at!, next_input
 using KiteUtils
 using LinearAlgebra
+using Base.CoreLogging: NullLogger, with_logger
 
 """
     kernel_2plate(geometry) -> SymbolicAWEModel
@@ -117,6 +118,46 @@ rigid = kernel_2plate("rigid_structural_geometry.yaml")
         @test all(iszero, sam.integrator.u[problem.rows])
         resolved = loads_at!(problem, copy(sam.integrator.u), 1e-4)
         @test resolved.residual <= resolved.tolerance
+    end
+
+    @testset "a shape the aerodynamics miss is approached in part" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        problem = EquilibriumProblem(particle)
+        solved = copy(particle.integrator.u)
+        gamma = SymbolicAWEModels.circulation(particle, 1)
+        start_gamma = copy(gamma)
+        stretch!(particle, 1.05)
+        target = copy(particle.integrator.u)
+        solver = particle.aero[1].vsm_solver
+        (; max_iterations) = solver
+        function attempt(solve, cap)
+            copyto!(gamma, start_gamma)
+            solver.max_iterations = cap
+            return with_logger(solve, NullLogger())
+        end
+        enough = findfirst(1:max_iterations) do cap
+            attempt(() -> loads_at!(problem, target, 1e-4).solved, cap)
+        end
+        u, loads = attempt(enough - 1) do
+            SymbolicAWEModels.loads_towards!(problem, solved, target, 1e-4)
+        end
+        solver.max_iterations = max_iterations
+        @test loads.solved
+        share = norm(u .- solved) / norm(target .- solved)
+        @test 0 < share < 0.51
+    end
+
+    @testset "loads of a missed solve are no equilibrium" begin
+        start_at!(particle; elevation = 50.0, v_wind = 15.51)
+        solver = particle.aero[1].vsm_solver
+        (; rtol, max_iterations) = solver
+        solver.rtol, solver.max_iterations = 0.0, 2
+        result = with_logger(NullLogger()) do
+            find_equilibrium!(particle; max_rounds = 3)
+        end
+        solver.rtol, solver.max_iterations = rtol, max_iterations
+        @test !result.converged
+        @test result.vsm_misses > 0
     end
 
     @testset "damping does not move the equilibrium" begin

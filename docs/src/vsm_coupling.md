@@ -276,15 +276,14 @@ a solve converged, so it still holds the last converged solve: it is the start o
 next attempt, and what a live polar re-centres its knots on
 ([`circulation_alpha`](@ref)).
 
-`next_step!(sam; vsm_warn_on_fail=true)` downgrades that to a warning and the
+[`next_step!`](@ref) turns that into a warning, counts it in `sam.vsm_misses`, and the
 simulation goes on. Each mode solves before it writes anything frozen, so the
-wing keeps the forces of its last converged solve; the one exception is
-[`AeroLinearized`](@ref), where a solve that fails during the Jacobian pass
-keeps the baseline coefficients of the operating point it just refreshed and
-the Jacobian columns the pass had not reached. `vsm_interval` is untouched, so
-the next scheduled update solves again. The assertions on an already corrupted
-frozen state — a non-finite point force or traction pattern — are
-`AssertionError` and stay fatal.
+wing keeps the forces of its last converged solve. `vsm_interval` is untouched, so
+the next scheduled update solves again. `next_step!(sam; vsm_warn_on_fail=false)`
+throws instead, as does a wing none of whose solves has converged yet.
+[`find_equilibrium!`](@ref) goes only part of the way to a shape whose solve misses.
+The assertions on an already corrupted frozen state — a non-finite point force
+or traction pattern — are `AssertionError` and stay fatal.
 
 ## Swappable aero components (dispatch)
 

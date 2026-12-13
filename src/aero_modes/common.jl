@@ -1253,7 +1253,7 @@ should gate this on [`has_vsm_wing`](@ref).
 Each VSM solve starts from the wing's [`circulation`](@ref) in the run's state and
 leaves its converged circulation there.
 
-`vsm_warn_on_fail` downgrades a `VortexStepMethod.SolveFailure` to a warning
+`vsm_warn_on_fail` downgrades a `VortexStepMethod.SolveFailure` to a counted warning
 ([`warn_or_rethrow`](@ref)).
 """
 function refresh_aero!(sam::SymbolicAWEModel; vsm_min_wind=0.5, vsm_warn_on_fail=false)
@@ -1303,15 +1303,18 @@ end
 """
     warn_or_rethrow(failure, vsm_warn_on_fail, sam, wing_idx)
 
-Rethrow `failure`, unless it is a `VortexStepMethod.SolveFailure` and
-`vsm_warn_on_fail` is set: then warn instead, and wing `wing_idx` of `sam` flies on with the
-circulation, the angles of attack and the frozen forces of its last converged solve.
+Rethrow `failure`, unless it is a `VortexStepMethod.SolveFailure`, `vsm_warn_on_fail` is
+set and wing `wing_idx` of `sam` holds a converged [`circulation`](@ref): then count it in
+`sam.vsm_misses` and warn, and the wing flies on with the circulation, the angles of attack
+and the frozen forces of its last converged solve.
 """
 function warn_or_rethrow(failure, vsm_warn_on_fail, sam, wing_idx)
-    (vsm_warn_on_fail && failure isa VortexStepMethod.SolveFailure) ||
-        rethrow(failure)
+    (vsm_warn_on_fail && failure isa VortexStepMethod.SolveFailure &&
+     any(!iszero, circulation(sam, wing_idx))) || rethrow(failure)
+    sam.vsm_misses += 1
     @warn "$(nameof(typeof(sam.aero[wing_idx]))) on wing $wing_idx: $(failure.msg) " *
-          "Reusing the last converged aero state."
+          "Reusing the last converged aero state. " *
+          "Missed solves this run: $(sam.vsm_misses)."
     return nothing
 end
 
@@ -1321,7 +1324,7 @@ end
 Refresh the aero state of `RIGID_DYNAMICS` wing `wing_idx` of `sam`, dispatched on its aero
 `mode`:
 - `AeroNone` / any non-VSM mode → no-op (fallback).
-- `AeroLinearized` → compute the baseline coefficients ([`rigid_aero_baseline!`](@ref))
+- `AeroLinearized` → compute the baseline coefficients ([`rigid_aero_baseline`](@ref))
   and the `ForwardDiff` Jacobian `d(coeffs)/d(inputs)` into the mode's `aero_jac`.
 - `AeroDirect` → compute the baseline coefficients and apply the frozen body-frame
   force/moment; below `vsm_min_wind` everything is zeroed.
@@ -1887,9 +1890,13 @@ n_vsm_panels(::AbstractAeroModel) = 0
 
 """The start of a solve of `solver` from circulation `gamma`: a copy of it, or `nothing`
 for the solver's initial distribution where `gamma` is all zero or `solver` does not
-warm-start (`use_gamma_prev`)."""
-circulation_start(solver, gamma) =
-    !solver.use_gamma_prev || all(iszero, gamma) ? nothing : copy(gamma)
+warm-start (`use_gamma_prev`). Then `solver` forgets its last converged circulation, which
+it would start from otherwise."""
+function circulation_start!(solver, gamma)
+    solver.use_gamma_prev && any(!iszero, gamma) && return copy(gamma)
+    solver.sol.gamma_converged = nothing
+    return nothing
+end
 
 """
     solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1)
@@ -1900,7 +1907,7 @@ there.
 """
 function solve_circulation!(sam, wing_idx, solver, body_aero; moment_frac=0.1)
     gamma = circulation(sam, wing_idx)
-    safe_vsm_solve!(solver, body_aero, circulation_start(solver, gamma); moment_frac)
+    safe_vsm_solve!(solver, body_aero, circulation_start!(solver, gamma); moment_frac)
     gamma .= solver.sol.gamma_distribution
     return nothing
 end
@@ -2137,14 +2144,15 @@ function vsm_aero_coeffs(mode, y::AbstractVector{T}, va_mag, moment_frac,
 end
 
 """
-    rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
+    rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind=0.5)
+        -> (; y0, x0, gamma, va_mag, moment_frac, shadow_ref)
 
-Compute the operating point and baseline wind-axis coefficients of wing `wing_idx` of `sam`
-under its VSM aero `mode`: writes the mode's `aero_y` / `aero_x`. Returns the context
-(`va_mag`, `moment_frac`, `shadow_ref`, `y0`) the mode-specific reduction
-(`refresh_rigid_aero!`) needs for the Jacobian.
+Solve wing `wing_idx` of `sam` under its VSM aero `mode` at its operating point `y0`: the
+wind-axis coefficients `x0` and the circulation `gamma` there, with the context the
+Jacobian needs. Writes nothing to the run, which [`store_rigid_baseline!`](@ref) does once
+every solve of the refresh converged.
 """
-function rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
+function rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind=0.5)
     body_idx = wing_body(sam, wing_idx)
     va_b = run_value(sam, Val(:bodies), body_idx, Val(:va_b))
     omega_b = run_value(sam, Val(:bodies), body_idx, Val(:ω_b))
@@ -2159,7 +2167,7 @@ function rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
     isfinite(beta_0) || (beta_0 = 0.0)
 
     # Operating-point input vector y₀ = [α, β, ω, θ_station]
-    y0 = mode.aero_y
+    y0 = similar(mode.aero_y)
     y0[1] = alpha_0
     y0[2] = beta_0
     y0[3] = omega_b[1]
@@ -2170,9 +2178,21 @@ function rigid_aero_baseline!(mode, sam, wing_idx; vsm_min_wind=0.5)
     end
 
     shadow_ref = Ref{Any}(nothing)
-    gamma = circulation(sam, wing_idx)
-    mode.aero_x .= vsm_aero_coeffs(mode, y0, va_mag, moment_frac, shadow_ref;
-                                   gamma_init=circulation_start(mode.vsm_solver, gamma))
-    gamma .= mode.vsm_solver.sol.gamma_distribution
-    return (; va_mag, moment_frac, shadow_ref, y0)
+    start = circulation_start!(mode.vsm_solver, circulation(sam, wing_idx))
+    x0 = vsm_aero_coeffs(mode, y0, va_mag, moment_frac, shadow_ref; gamma_init=start)
+    gamma = copy(mode.vsm_solver.sol.gamma_distribution)
+    return (; y0, x0, gamma, va_mag, moment_frac, shadow_ref)
+end
+
+"""
+    store_rigid_baseline!(mode, sam, wing_idx, baseline)
+
+Keep the [`rigid_aero_baseline`](@ref) `baseline` of wing `wing_idx` of `sam`: its operating
+point and coefficients in the aero `mode`, its circulation in the run.
+"""
+function store_rigid_baseline!(mode, sam, wing_idx, baseline)
+    mode.aero_y .= baseline.y0
+    mode.aero_x .= baseline.x0
+    circulation(sam, wing_idx) .= baseline.gamma
+    return nothing
 end

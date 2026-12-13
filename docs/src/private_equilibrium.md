@@ -33,6 +33,8 @@ SymbolicAWEModels.line_search
 SymbolicAWEModels.limit_step
 SymbolicAWEModels.descent_step
 SymbolicAWEModels.loads_at!
+SymbolicAWEModels.loads_towards!
+SymbolicAWEModels.in_equilibrium
 SymbolicAWEModels.settle_structure
 SymbolicAWEModels.coordinate_change
 SymbolicAWEModels.next_input
