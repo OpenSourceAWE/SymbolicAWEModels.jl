@@ -2331,7 +2331,6 @@ function inflow_variables()
 end
 
 """
-"""
     AeroPanel(s, params, inputs, wing_idx, panel_idx; name, with_flap)
 
 One refined VSM panel's aerodynamic load: its two sections' leading and trailing edges (each
