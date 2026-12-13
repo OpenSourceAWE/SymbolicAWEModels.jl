@@ -27,8 +27,9 @@ is_item_path(path) = length(path) >= 3 && is_collection(path[1]) && path[2] isa 
 """
     canonical_path(sam, path)
 
-`path` as the parameter it reads is named: a quantity of wing `w` of `sam` that is its
-body's, `(:wings, w, quantity)`, reads `(:bodies, wing_body(sam, w), quantity)`.
+`path` as the parameter it reads is named: a quantity of wing `wing_idx` of `sam` that is
+its body's, `(:wings, wing_idx, quantity)`, reads
+`(:bodies, wing_body(sam, wing_idx), quantity)`.
 """
 function canonical_path(sam, path)
     length(path) == 3 && path[1] === :wings && path[2] isa Int &&
