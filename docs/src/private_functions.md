@@ -312,6 +312,12 @@ SymbolicAWEModels.circulation_start!
 SymbolicAWEModels.solve_circulation!
 SymbolicAWEModels.warn_or_rethrow
 SymbolicAWEModels.solve_and_freeze_circulation!
+SymbolicAWEModels.FROZEN_PANEL_FIELDS
+SymbolicAWEModels.frozen_params
+SymbolicAWEModels.frozen_panel
+SymbolicAWEModels.clear_frozen_loads!
+SymbolicAWEModels.freeze_panel_loads!
+SymbolicAWEModels.store_trailed_loads!
 SymbolicAWEModels.set_particle_panel_va!
 SymbolicAWEModels.set_refined_panel_va!
 SymbolicAWEModels.surface_node_forces
