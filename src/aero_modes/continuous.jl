@@ -176,7 +176,7 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
 
     wagner_eqs, wagner_vars, deficiency, wagner_defaults =
         wagner_wing_eqs(sam, wing_idx, sec_va, params)
-    eqs, panel_vars, panel_force, _, _, slots =
+    eqs, panel_vars, slots =
         build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
             cl, cd, cm, spanwise, scale; sec_dva, deficiency)
     append!(eqs, wagner_eqs)
@@ -187,7 +187,8 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
     point_force = [zeros(Num, 3) for _ in 1:num_points]
     couples = [scatter_couple(mode, slots, i, nothing) for i in 1:n_panels]
     for (panel, k, force_weight, couple_weight) in aero_scatter_entries(mode, sam, wing_idx)
-        point_force[k] = point_force[k] .+ force_weight .* collect(panel_force[:, panel]) .+
+        point_force[k] = point_force[k] .+
+                         force_weight .* collect(slots.panel_force[:, panel]) .+
                          couple_weight .* couples[panel]
     end
 

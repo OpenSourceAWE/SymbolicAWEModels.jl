@@ -92,7 +92,8 @@ const STATION_QUANTITIES = (
     tether_force = Derived((sam, i) -> station_tether_load(sam, i).force),
     tether_moment = Derived((sam, i) -> station_tether_load(sam, i).moment),
     aero_moment = Derived((sam, i) -> station_aero_moment(sam, i)),
-    held_aero_moment = Parameter((sam, i) -> held_station_moment(sam, i)),
+    held_aero_moment = Parameter((sam, i) ->
+        something(station_vsm(sam, i, :station_moment), 0.0)),
     moment_frac = Parameter(Authored(:moment_frac, 0.0)),
     damping = Parameter(Authored(:damping, 50.0)),
     stiffness = Parameter(Authored(:stiffness, 0.0)),
@@ -1116,14 +1117,6 @@ function station_aero_moment(sam, station_idx)
     isnothing(integrator) && return 0.0
     return read_station_aero_moment(sam.prob.get_all_state, sam.prob, integrator,
                                     station_idx)
-end
-
-"""The twist moment station `station_idx` of `sam` is held at [N·m] by the last refresh of
-its wing's aero mode ([`direct_station_moment`](@ref))."""
-function held_station_moment(sam, station_idx)
-    wing_idx = sam.definition.spanwise_stations[station_idx].wing
-    k = findfirst(==(station_idx), wing_station_idxs(sam, wing_idx))
-    return direct_station_moment(sam.aero[wing_idx], sam, wing_idx, k)
 end
 
 """The aerodynamic twist moment on station `station_idx` [N·m] at `integrator`'s state, from

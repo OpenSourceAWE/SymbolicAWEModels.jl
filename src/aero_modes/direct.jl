@@ -60,45 +60,35 @@ end
 Direct rigid-wing refresh of wing `wing_idx` of `sam`. Computes the baseline coefficients
 and applies the resulting frozen body-frame force/moment ([`apply_direct_forces!`](@ref)),
 which the RHS holds constant until the next refresh. Below `vsm_min_wind` the
-coefficients, Jacobian, force, moment, and per-station moments are zeroed.
+coefficients, force, moment, and per-station moments are zeroed.
 """
 function refresh_rigid_aero!(mode::AeroDirect, sam, wing_idx; vsm_min_wind=0.5)
     if norm(wing_apparent_wind(sam, wing_idx)) < vsm_min_wind
         fill!(mode.aero_x, 0.0)
-        fill!(mode.aero_jac, 0.0)
         set_run_value!(sam, :wings, wing_idx, :aero_force_b, zero(SVec3))
         set_run_value!(sam, :wings, wing_idx, :aero_moment_b, zero(SVec3))
     else
-        baseline = rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind)
-        mode.aero_y .= baseline.aero_y
-        mode.aero_x .= baseline.aero_x
+        store_baseline!(mode, sam, wing_idx,
+                        rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind))
         apply_direct_forces!(mode, sam, wing_idx, mode.aero_x)
     end
     hold_station_moments!(mode, sam, wing_idx)
     return nothing
 end
 
-"""Hold each station of wing `wing_idx` of `sam` that has sections at its
-[`direct_station_moment`](@ref) until the next refresh."""
+"""Hold each station of wing `wing_idx` of `sam` that has sections at the twist moment [N·m]
+the coefficients `aero_x` of its aero `mode` give at the wing's apparent wind, until the
+next refresh."""
 function hold_station_moments!(mode, sam, wing_idx)
+    moment_scale = wing_force_scale(mode, sam, wing_idx) * mode.vsm_aero.c_ref
+    mode.engine.station_moment = moment_scale .* mode.aero_x[7:end]
     for (k, station_idx) in enumerate(wing_station_idxs(sam, wing_idx))
         isempty(mode.engine.station_sections[k]) && continue
         set_run_value!(sam, :spanwise_stations, station_idx, :held_aero_moment,
-                       direct_station_moment(mode, sam, wing_idx, k))
+                       mode.engine.station_moment[k])
     end
     return nothing
 end
-
-"""
-    direct_station_moment(mode, sam, wing_idx, k) -> SimFloat
-
-The twist moment [N·m] the coefficients `aero_x` of aero `mode` give station `k` of wing
-`wing_idx` of `sam` at its apparent wind; zero but for a rigid [`AeroDirect`](@ref) wing.
-"""
-direct_station_moment(::AbstractAeroModel, sam, wing_idx, k) = 0.0
-direct_station_moment(mode::AeroDirect, sam, wing_idx, k) =
-    body_dynamics_type(sam, wing_body(sam, wing_idx)) == RIGID_DYNAMICS ?
-    wing_force_scale(mode, sam, wing_idx) * mode.vsm_aero.c_ref * mode.aero_x[6 + k] : 0.0
 
 """Dynamic pressure times projected area of wing `wing_idx` of `sam` [N], at its body's
 apparent wind: what its force coefficients are scaled by."""

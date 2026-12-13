@@ -96,9 +96,6 @@ wing_moment(sam) = run_value(sam, :wings, 1, :aero_moment_b)
         @test abs(moment_flat[3]) < 0.25 * abs(moment_pos[3])
         # Mirroring the twist mirrors the yaw moment.
         @test isapprox(moment_pos[3], -moment_neg[3]; rtol=0.20)
-        println("  [AeroPlate] yaw: Mz(+d)=$(round(moment_pos[3]; sigdigits=3)), ",
-            "Mz(-d)=$(round(moment_neg[3]; sigdigits=3)), ",
-            "Mz(flat)=$(round(moment_flat[3]; sigdigits=3))")
     end
 
     @testset "polars of the caller's own keep the row's drag_corr and no shared plate" begin

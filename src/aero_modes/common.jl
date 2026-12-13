@@ -161,7 +161,7 @@ wing_points(sam, wing_idx) = [i for i in eachindex(sam.definition.points)
 """
     build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
                           cl, cd, cm, spanwise, scale)
-        -> (eqs, vars, panel_force, panel_couple, curvature_couple, slots)
+        -> (eqs, vars, slots)
 
 Shared per-refined-panel VSM force assembly for the live particle aero modes
 ([`ContinuousAero`](@ref), [`AeroPressure`](@ref)). Traces the `VortexStepMethod`
@@ -170,9 +170,8 @@ panel aerodynamics symbolically from the frozen circulation: per panel
 width, effective angle of attack (live apparent wind `sec_va` + frozen induced
 velocity `vind_p`), polar coefficients (`cl/cd/cm` callable params) and the lift/drag
 directions, and emits the panel force and pitching-moment couple. Returns the panel
-equations, the intermediate variables to register, the `panel_force`/`panel_couple`
-arrays for the caller's scatter, and the whole [`panel_force_slots`](@ref) named
-tuple for a scatter that needs the panel axes too. `curvature_couple` is the
+equations, the intermediate variables to register and the [`panel_force_slots`](@ref)
+the caller scatters, of which `curvature_couple` is the
 `VortexStepMethod.flow_curvature_cm` part of `panel_couple` alone.
 
 `sec_le`/`sec_te`/`sec_va` are length-`n_panels+1` vectors of body-frame
@@ -211,8 +210,7 @@ function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
             delta === nothing ? nothing : delta[i], deficiency))
     end
 
-    return eqs, panel_force_vars(slots), slots.panel_force, slots.panel_couple,
-           slots.curvature_couple, slots
+    return eqs, panel_force_vars(slots), slots
 end
 
 """
@@ -1439,7 +1437,7 @@ init_aero_state!(::AbstractAeroModel, sam, wing_idx, va_b) = nothing
 
 function init_aero_state!(mode::AbstractVSMAero, sam, wing_idx, va_b)
     aero_y = mode.aero_y
-    (length(aero_y) < 2 || any(!iszero, mode.aero_jac)) && return nothing
+    (length(aero_y) < 2 || any(!iszero, mode.aero_x)) && return nothing
     aero_y[1] = atan(va_b[3], va_b[1])
     aero_y[2] = atan(va_b[2], hypot(va_b[1], va_b[3]))
     return nothing
@@ -2024,8 +2022,8 @@ end
 
 The operating point `aero_y` and baseline wind-axis coefficients `aero_x` of wing
 `wing_idx` of `sam` under its VSM aero `mode`, with the context (`va_mag`, `moment_frac`,
-`shadow_ref`) the mode-specific reduction (`refresh_rigid_aero!`) needs for the Jacobian.
-The converged circulation goes into the run; `mode` keeps its own values.
+`shadow_ref`) the mode-specific reduction (`refresh_rigid_aero!`) needs for the Jacobian
+and the converged circulation `gamma`. [`store_baseline!`](@ref) puts it in use.
 """
 function rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind=0.5)
     body_idx = wing_body(sam, wing_idx)
@@ -2046,9 +2044,17 @@ function rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind=0.5)
                for station_idx in station_idxs]]
 
     shadow_ref = Ref{Any}(nothing)
-    gamma = circulation(sam, wing_idx)
-    aero_x = vsm_aero_coeffs(mode, aero_y, va_mag, moment_frac, shadow_ref;
-                             gamma_init=circulation_start(mode.vsm_solver, gamma))
-    gamma .= mode.vsm_solver.sol.gamma_distribution
-    return (; va_mag, moment_frac, shadow_ref, aero_y, aero_x)
+    gamma_init = circulation_start(mode.vsm_solver, circulation(sam, wing_idx))
+    aero_x = vsm_aero_coeffs(mode, aero_y, va_mag, moment_frac, shadow_ref; gamma_init)
+    gamma = copy(mode.vsm_solver.sol.gamma_distribution)
+    return (; va_mag, moment_frac, shadow_ref, aero_y, aero_x, gamma)
+end
+
+"""Make the `baseline` of [`rigid_aero_baseline`](@ref) the one wing `wing_idx` of `sam`
+flies: its operating point and coefficients in `mode`, its circulation in the run."""
+function store_baseline!(mode, sam, wing_idx, baseline)
+    mode.aero_y .= baseline.aero_y
+    mode.aero_x .= baseline.aero_x
+    circulation(sam, wing_idx) .= baseline.gamma
+    return nothing
 end

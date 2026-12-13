@@ -302,6 +302,7 @@ SymbolicAWEModels.update_vsm_wing_from_structure!
 SymbolicAWEModels.distribute_panel_forces_to_points!
 SymbolicAWEModels.compute_aerostruc_loads
 SymbolicAWEModels.rigid_aero_baseline
+SymbolicAWEModels.store_baseline!
 SymbolicAWEModels.apply_direct_forces!
 SymbolicAWEModels.vsm_aero_coeffs
 SymbolicAWEModels.vsm_solve_objects

@@ -261,13 +261,11 @@ function distribute_panel_forces_to_points!(mode, sam, wing_idx)
     forces = Dict(i => zero(SVec3) for i in wing_points(sam, wing_idx))
     for (panel_idx, panel) in enumerate(panels)
         section_idx = Int64(panel_to_section[panel_idx])
-        le_key, te_key = (section_idx, :LE), (section_idx, :TE)
-        (haskey(to_struct, le_key) && haskey(to_struct, te_key)) || continue
         panel_force = scale .* SVector{3}(sol.f_body_3D[:, panel_idx])
         panel_moment = scale .* SVector{3}(sol.m_body_3D[:, panel_idx])
         F_le_left, F_le_right, F_te_right, F_te_left =
             compute_aerostruc_loads(panel, panel_force, panel_moment)
-        le_idx, te_idx = to_struct[le_key], to_struct[te_key]
+        le_idx, te_idx = to_struct[(section_idx, :LE)], to_struct[(section_idx, :TE)]
         forces[le_idx] = get(forces, le_idx, zero(SVec3)) +
             R_b_to_w * (F_le_left + F_le_right)
         forces[te_idx] = get(forces, te_idx, zero(SVec3)) +
@@ -292,11 +290,7 @@ function update_vsm_wing_from_structure!(mode, sam, wing_idx)
     body_idx = wing_body(sam, wing_idx)
     @assert(body_dynamics_type(sam, body_idx) == PARTICLE_DYNAMICS,
             "Can only update wing geometry for PARTICLE_DYNAMICS wings")
-    point_to_vsm_point =
-        mode.point_to_vsm_point::Union{Nothing, Dict{Int64, Tuple{Int64, Symbol}}}
-    isnothing(point_to_vsm_point) && error(
-        "PARTICLE_DYNAMICS wing $wing_idx missing point_to_vsm_point mapping")
-    for (point_idx, (section_idx, le_or_te)) in point_to_vsm_point
+    for ((section_idx, le_or_te), point_idx) in vsm_point_to_struct(mode, wing_idx)
         pos_b = point_position_b(sam, body_idx, point_idx)
         section = mode.vsm_wing.unrefined_sections[section_idx]
         le_or_te == :LE ? (section.LE_point .= pos_b) : (section.TE_point .= pos_b)

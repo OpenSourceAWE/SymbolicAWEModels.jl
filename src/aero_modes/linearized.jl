@@ -97,12 +97,10 @@ operating-point force so the reported value tracks the VSM solve; between refres
 """
 function refresh_rigid_aero!(mode::AeroLinearized, sam, wing_idx; vsm_min_wind=0.5)
     ctx = rigid_aero_baseline(mode, sam, wing_idx; vsm_min_wind)
-    gamma0 = copy(circulation(sam, wing_idx))
     f_dual = y -> vsm_aero_coeffs(mode, y, ctx.va_mag, ctx.moment_frac, ctx.shadow_ref;
-                                  gamma_init=gamma0)
+                                  gamma_init=ctx.gamma)
     mode.aero_jac .= ForwardDiff.jacobian(f_dual, ctx.aero_y)
-    mode.aero_y .= ctx.aero_y
-    mode.aero_x .= ctx.aero_x
+    store_baseline!(mode, sam, wing_idx, ctx)
     if norm(wing_apparent_wind(sam, wing_idx)) < vsm_min_wind
         set_run_value!(sam, :wings, wing_idx, :aero_force_b, zero(SVec3))
         set_run_value!(sam, :wings, wing_idx, :aero_moment_b, zero(SVec3))

@@ -75,13 +75,7 @@ using LinearAlgebra
                 body(:R_b_to_w) * point(i, :pos_undeformed_b)
             err = norm(point(i, :pos_w) - pos_reconstructed)
             @test err < 1e-6
-            if err > 1e-6
-                println("  FAIL point $(sys.points[i].name): " *
-                    "err = $err")
-            end
         end
-        println("  All $(length(wing_pt_idxs)) WING " *
-            "points satisfy rigid body constraint")
     end
 
     # ---- Test 3: Station geometry in principal frame ---- #
@@ -111,10 +105,6 @@ using LinearAlgebra
             pos_dir = normalize(chord_from_pos)
             dot_val = abs(dot(chord_dir, pos_dir))
             @test dot_val > 0.99
-            if dot_val < 0.99
-                println("  FAIL station $station_idx: " *
-                    "chord misaligned, dot=$dot_val")
-            end
 
             # le_pos should be close to the LE point's
             # pos_undeformed_b (since LE is at the leading edge)
@@ -125,8 +115,6 @@ using LinearAlgebra
             # in the same ballpark
             @test le_err < 1.0
         end
-        println("  All $(length(sys.spanwise_stations)) stations " *
-            "have consistent geometry")
     end
 
     # ---- Test 5: Body ≠ principal origin ---- #
@@ -134,8 +122,6 @@ using LinearAlgebra
         # For the 2plate_kite with kcu at origin and
         # COM at wing centroid, offset should be nonzero
         @test norm(body(:total_com_offset_b)) > 0.1
-        println("  total_com_offset_b = ",
-            round.(body(:total_com_offset_b); digits=3))
     end
 
     rm(tmpdir; recursive=true)

@@ -80,8 +80,6 @@ SymbolicAWEModels.segment_diameter
 SymbolicAWEModels.segment_unit_damping
 SymbolicAWEModels.station_aero_moment
 SymbolicAWEModels.hold_station_moments!
-SymbolicAWEModels.direct_station_moment
-SymbolicAWEModels.held_station_moment
 SymbolicAWEModels.wing_force_scale
 SymbolicAWEModels.point_anchor_b
 SymbolicAWEModels.pulley_sum_len

@@ -523,11 +523,27 @@ end
         @test station_moments(direct) ≈ linearized rtol=1e-3
     end
 
-    @testset "init! without a solve keeps what the last one left" begin
-        moments, aero_y = station_moments(direct), copy(direct.aero[1].aero_y)
+    @testset "a solve leaves the run's circulation to the refresh that stores it" begin
+        gamma = SymbolicAWEModels.circulation(direct, 1)
+        solved = copy(gamma)
+        gamma .= 0.9 .* solved
+        start = copy(gamma)
+        SymbolicAWEModels.rigid_aero_baseline(direct.aero[1], direct, 1)
+        @test gamma == start
+        gamma .= solved
+    end
+
+    @testset "init! without a solve keeps the last one's loads in another wind" begin
+        force() = run_value(direct, :wings, 1, :aero_force_b)
+        moments, held_force = station_moments(direct), copy(force())
+        aero_y = copy(direct.aero[1].aero_y)
+        (; v_wind, upwind_dir) = set
+        set.v_wind, set.upwind_dir = 1.3v_wind, upwind_dir + 5.0
         init!(direct; prn=false, lin_vsm=false)
         @test direct.aero[1].aero_y == aero_y
         @test station_moments(direct) ≈ moments rtol=1e-9
+        @test force() ≈ held_force rtol=1e-9
+        set.v_wind, set.upwind_dir = v_wind, upwind_dir
     end
 
     @testset "remaking the VSM wing with another number of panels is refused" begin

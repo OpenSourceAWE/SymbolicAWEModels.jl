@@ -161,7 +161,7 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
     delta = has_flap_coupling ? collect(connectors.delta) : nothing
     wagner_eqs, wagner_vars, deficiency, wagner_defaults =
         wagner_wing_eqs(sam, wing_idx, sec_va, params)
-    eqs, panel_vars, panel_force, _, _, slots =
+    eqs, panel_vars, slots =
         build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
             cl, cd, cm, spanwise, scale; delta, sec_dva, deficiency)
     append!(eqs, wagner_eqs)
@@ -181,7 +181,7 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
 
     point_num = Dict(i => k for (k, i) in enumerate(point_idxs))
     point_force = [zeros(Num, 3) for _ in 1:num_points]
-    residual = [collect(panel_force[:, i]) .- column_of(traction_net_p, i)
+    residual = [collect(slots.panel_force[:, i]) .- column_of(traction_net_p, i)
                 for i in 1:n_panels]
     totals = Dict{Tuple{Int, Int}, Vector{SimFloat}}()
     for (panel, node, k, weight, column) in scatter_node_weights(mode, point_num)
