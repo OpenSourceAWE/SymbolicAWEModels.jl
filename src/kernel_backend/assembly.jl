@@ -1231,7 +1231,7 @@ corners: their pose into its inputs, its force on each back into theirs.
 """
 function add_membrane!(builder, table, bindings, sam, face, point_instances,
                        wrench_instances)
-    entry = kernel!(builder, table, sam, :membrane, face,
+    entry = kernel!(builder, table, sam, :membrane,
                     params -> MembraneTriangle(params, face; name = :membrane),
                     MEMBRANE_INPUTS, MEMBRANE_OUTPUTS)
     membrane = add_instance!(builder, entry.index)
