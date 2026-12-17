@@ -122,37 +122,24 @@ already carrying the load and the per-node scatter has no meaning.
 
 ## Non-circulatory loads
 
-Thin-airfoil theory splits the unsteady load of a section into a circulatory part, which
-the Wagner lag delays, and a part that follows the motion at once, because the plate pushes
-the air out of its way (Theodorsen 1935). Per unit span of a plate of semi-chord `b`,
-pitching at `α̇` and moving normal to itself at mid-chord with normal apparent wind `w`,
+Thin-airfoil theory splits the unsteady load of a section into a circulatory part, which the Wagner lag delays, and a part that follows the motion at once, because the plate pushes the air out of its way (Theodorsen 1935). Per unit span of a plate of semi-chord `b`, pitching at `α̇` and moving normal to itself at mid-chord with normal apparent wind `w`,
 
 ```
 F = ρπb²·ẇ                            at mid-chord, along the normal
 M = -ρπb³·V·α̇/2 - ρπb⁴·α̈/8            about mid-chord
 ```
 
-With `w = V·α + …` the first holds both the plate's inertia in heave and the lift
-`ρπb²·V·α̇` of a pitching section. The first term of `M` is the VSM solver's
-`flow_curvature`; `UnsteadyAero(; noncirculatory=true)` adds the other two, per panel
-(`plate_load_eqs`). It therefore needs `flow_curvature: true` in the VSM solver settings,
-and it replaces `apparent_mass`: `init!` refuses the two together, since both hold the
-entrained air.
+With `w = V·α + …` the first holds both the plate's inertia in heave and the lift `ρπb²·V·α̇` of a pitching section. The first term of `M` is the VSM solver's `flow_curvature`; `UnsteadyAero(; noncirculatory=true)` adds the other two, per panel (`plate_load_eqs`). It therefore needs `flow_curvature: true` in the VSM solver settings, and it replaces `apparent_mass`: `init!` refuses the two together, since both hold the entrained air.
 
-`ẇ` and `α̈` are accelerations, which an ODE right-hand side does not have. Each panel
-carries two states that follow `w` and `α̇` over `noncirculatory_chords` chords of travel,
-`T = 0.05` by default, and the rate is read off how far they trail:
+`ẇ` and `α̈` are accelerations, which an ODE right-hand side does not have. Each panel carries two states that follow `w` and `α̇` over `noncirculatory_chords` chords of travel, `T = 0.05` by default, and the rate is read off how far they trail:
 
 ```
 D(w_d) = V/(T·c)·(w - w_d),      ẇ ≈ D(w_d)
 ```
 
-The load vanishes in steady flow. Smaller `T` follows the theory to higher frequencies and
-makes the model stiffer; it is a parameter, so changing it needs no rebuild. At the default
-the load trails by `0.1·k` radians at reduced frequency `k = ωb/V`.
+The load vanishes in steady flow. Smaller `T` follows the theory to higher frequencies and makes the model stiffer; it is a parameter, so changing it needs no rebuild. At the default the load trails by `0.1·k` radians at reduced frequency `k = ωb/V`.
 
-Unlike `apparent_mass`, the loads act along each panel's normal only, carry the pitch terms,
-and are forces, so they need no mass on a node. They cost two states per panel.
+Unlike `apparent_mass`, the loads act along each panel's normal only, carry the pitch terms, and are forces, so they need no mass on a node. They cost two states per panel.
 
 ## Wagner lag
 
@@ -603,29 +590,21 @@ the last solution. It was not reproduced here, since that needs the SK100 model.
 
 ## Predicting flutter
 
-A wing flutters when bending and twisting feed each other: the twist's lift does work on the
-bending, and the air stops damping the pair. The speed at which that starts depends on the
-size and the phase of the unsteady loads at a few hertz, so a flutter calculation needs
+A wing flutters when bending and twisting feed each other: the twist's lift does work on the bending, and the air stops damping the pair. The speed at which that starts depends on the size and the phase of the unsteady loads at a few hertz, so a flutter calculation needs
 
 ```julia
 UnsteadyAero(; wagner=SECTION_LAG, noncirculatory=true)
 ```
 
-and `flow_curvature: true` in the VSM solver settings. With steady polars Goland's wing
-below becomes unstable at 37 m/s instead of 137 m/s.
+and `flow_curvature: true` in the VSM solver settings. With steady polars Goland's wing below becomes unstable at 37 m/s instead of 137 m/s.
 
-[`state_jacobian`](@ref) linearises a running model about the state it is in; its
-eigenvalues are the modes, `real(λ)` the growth rate and `imag(λ)` the angular frequency.
-`examples/flutter_boundary.jl` sweeps the wind speed over a beam wing that way, bisects to
-the speed where a mode starts to grow, and checks it in time.
+[`state_jacobian`](@ref) linearises a running model about the state it is in; its eigenvalues are the modes, `real(λ)` the growth rate and `imag(λ)` the angular frequency. `examples/flutter_boundary.jl` sweeps the wind speed over a beam wing that way, bisects to the speed where a mode starts to grow, and checks it in time.
 
 ![Growth rate and frequency of the two slowest modes of Goland's wing against wind speed, and its tip after a kick just below and just above the flutter speed](assets/flutter_boundary.png)
 
 ### Validation
 
-`test/test_flutter.jl` holds these benchmarks, with a lift slope of `2π` and without induced
-velocity, as the theories have it. Speeds and frequencies of the sections are `V/(b·ω_α)`
-and `ω/ω_α`, with `ω_α` the uncoupled pitch frequency.
+`test/test_flutter.jl` holds these benchmarks, with a lift slope of `2π` and without induced velocity, as the theories have it. Speeds and frequencies of the sections are `V/(b·ω_α)` and `ω/ω_α`, with `ω_α` the uncoupled pitch frequency.
 
 | Benchmark | Model | Reference |
 |---|---|---|
@@ -635,20 +614,13 @@ and `ω/ω_α`, with `ω_α` the uncoupled pitch frequency.
 | Goland's wing in vacuum, 12 tubes | 7.63, 15.2, 38.5, 54.2 Hz | 7.66, 15.2, 38.8, 55.3 Hz |
 | Flutter of Goland's wing, strip theory, 12 tubes | 137.7 m/s, 69.2 rad/s | 135 to 138 m/s, 69.3 to 70.7 rad/s |
 
-What remains is mostly Jones' two-term fit, whose `C(k)` is up to 0.0145 off Theodorsen's,
-and the trailing of the non-circulatory loads, which grows with `k`. Goland's data and the
-strip-theory results are read from the later sources listed under [References](@ref) as
-tabulating them; Goland (1945) itself was not available.
+What remains is mostly Jones' two-term fit, whose `C(k)` is up to 0.0145 off Theodorsen's, and the trailing of the non-circulatory loads, which grows with `k`. Goland's data and the strip-theory results are read from the later sources listed under [References](@ref) as tabulating them; Goland (1945) itself was not available.
 
 ### The induced velocity
 
-The VSM solve runs between steps, so `state_jacobian` holds the induced velocity at its last
-value. Changes in lift then follow the two-dimensional section, as in strip theory. On a wing
-of finite span that overstates them, and the flutter speed comes out low, on the safe side.
+The VSM solve runs between steps, so `state_jacobian` holds the induced velocity at its last value. Changes in lift then follow the two-dimensional section, as in strip theory. On a wing of finite span that overstates them, and the flutter speed comes out low, on the safe side.
 
-Stepping in time with `vsm_interval=1` refreshes the downwash, which responds at once, while
-the Wagner constants are those of an infinite span. The combination damps too much. For
-Goland's wing at 1.02 kg/m³, with six tubes and panels per half wing:
+Stepping in time with `vsm_interval=1` refreshes the downwash, which responds at once, while the Wagner constants are those of an infinite span. The combination damps too much. For Goland's wing at 1.02 kg/m³, with six tubes and panels per half wing:
 
 | | Flutter speed | Frequency |
 |---|---|---|
@@ -657,9 +629,7 @@ Goland's wing at 1.02 kg/m³, with six tubes and panels per half wing:
 | Refreshed every 1 ms, Jones' constants for aspect ratio 6 | 177 m/s | 61 rad/s |
 | Published three-dimensional codes (arXiv:2611.12599, Table 5; *Aerospace* 5(3):76) | 160 to 174 m/s | 68 to 71 rad/s |
 
-So with a refreshed downwash use Jones' finite-wing function, `1 - 0.361·exp(-0.381·s)` at
-aspect ratio 6 and `1 - 0.283·exp(-0.540·s)` at 3 (Jones 1940, Eqs. 28 and 29, relative to
-the wing's own steady lift), and still expect a flutter speed a few per cent too high:
+So with a refreshed downwash use Jones' finite-wing function, `1 - 0.361·exp(-0.381·s)` at aspect ratio 6 and `1 - 0.283·exp(-0.540·s)` at 3 (Jones 1940, Eqs. 28 and 29, relative to the wing's own steady lift), and still expect a flutter speed a few per cent too high:
 
 ```julia
 unsteady.wagner_gains = [0.361, 0.0]
@@ -670,17 +640,11 @@ For design, take the speed with the induced velocity held.
 
 ### What is not modelled
 
-- **The unsteady wake in three dimensions.** Shed vorticity acts through each section's own
-  lag only, so no setting reproduces the published three-dimensional flutter point.
-- **Chordwise bending of the section.** The loads of a changing camber, `ż` of the camber
-  line, have no unsteady term. Panel flutter and the flapping trailing edge of a canopy are
-  out of reach.
-- **Unsteady drag and moment near stall.** The separation lag acts on lift, so stall flutter
-  is not validated.
+- **The unsteady wake in three dimensions.** Shed vorticity acts through each section's own lag only, so no setting reproduces the published three-dimensional flutter point.
+- **Chordwise bending of the section.** The loads of a changing camber, `ż` of the camber line, have no unsteady term. Panel flutter and the flapping trailing edge of a canopy are out of reach.
+- **Unsteady drag and moment near stall.** The separation lag acts on lift, so stall flutter is not validated.
 - **Leading-edge suction, the rate of change of wind speed and compressibility.**
-- **Kite wings themselves.** No measured flutter boundary of a soft kite was found to compare
-  with. The benchmarks are stiff, heavy wings with 10 to 20 times the mass of the air they
-  entrain; a kite may weigh less than that air, where the non-circulatory loads matter most.
+- **Kite wings themselves.** No measured flutter boundary of a soft kite was found to compare with. The benchmarks are stiff, heavy wings with 10 to 20 times the mass of the air they entrain; a kite may weigh less than that air, where the non-circulatory loads matter most.
 
 ## References
 
