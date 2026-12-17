@@ -17,23 +17,17 @@ using Serialization
 using SHA
 using Statistics
 using Suppressor
-using Timers
 
 # --- Numerical, Modeling & Scientific Computing ---
 using ModelingToolkit
-using ControlSystemsBase
-using RecipesBase
 using StaticArrays
 using SymbolicIndexingInterface
 
-# --- Solvers (Nonlinear, Differential Equations) ---
+# --- Solvers (Linear, Differential Equations) ---
 using ADTypes: AutoFiniteDiff, AutoForwardDiff
 using LinearSolve: KLUFactorization
-using NonlinearSolve
 using OrdinaryDiffEqBDF
 using OrdinaryDiffEqCore
-using OrdinaryDiffEqNonlinearSolve
-using SteadyStateDiffEq
 
 # --- Open Source AWE Packages ---
 using Reexport

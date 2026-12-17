@@ -162,13 +162,11 @@ SymbolicAWEModels.default_analytic_jacobian
 SymbolicAWEModels.default_sparse
 SymbolicAWEModels.default_linsolve
 SymbolicAWEModels.maybe_create_lin_prob!
-SymbolicAWEModels.maybe_create_control_functions!
 SymbolicAWEModels.maybe_create_prob!
 SymbolicAWEModels.build_prob!
 SymbolicAWEModels.print_kernel_times
 SymbolicAWEModels.init_backend!
 SymbolicAWEModels.has_custom_component
-SymbolicAWEModels.generate_control_funcs
 SymbolicAWEModels.generate_lin_getters
 SymbolicAWEModels.generate_prob_getters
 SymbolicAWEModels.scatter_spec
@@ -179,7 +177,6 @@ SymbolicAWEModels.scatter_arrays
 SymbolicAWEModels.scatter_groups
 SymbolicAWEModels.LinProbWithAttributes
 SymbolicAWEModels.ProbWithAttributes
-SymbolicAWEModels.ControlFuncWithAttributes
 ```
 
 ## Utility and internal functions

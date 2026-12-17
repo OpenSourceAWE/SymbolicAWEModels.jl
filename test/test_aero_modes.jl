@@ -452,19 +452,6 @@ aero_poses = [
                     # The log stores Float32, so the restored pose is rounded to it.
                     @test isapprox(run_value(sam, :wings, wing, :turn_rate), turn_rate_v;
                                    atol=10eps(Float32))
-
-                    # Linear-model logging reads the compiled symbolic system.
-                    if sam.backend isa MonolithBackend
-                        outputs = sam.outputs
-                        lin_state = SysState(sam)
-                        try
-                            sam.outputs = [sam.prob.sys.body_ω_b[3, 1]]
-                            update_sys_state!(lin_state, [0.7], sam, 0.0)
-                        finally
-                            sam.outputs = outputs
-                        end
-                        @test lin_state.turn_rates[3] ≈ 0.7
-                    end
                 end
             end
 
