@@ -181,6 +181,16 @@ wrapped_signatures(f) =
 solver_forward_mode(autodiff) =
     hasproperty(autodiff, :dense_ad) ? autodiff.dense_ad : autodiff
 
+"""
+The Jacobian the solver of `integrator` computes for itself at its last state, as
+`calc_J` in OrdinaryDiffEqDifferentiation builds it for the Newton iteration.
+"""
+function solver_jacobian(integrator)
+    differentiation = only(m for m in values(Base.loaded_modules)
+                           if nameof(m) == :OrdinaryDiffEqDifferentiation)
+    return differentiation.calc_J(integrator, integrator.cache.nlsolver.cache)
+end
+
 """The composed Jacobian `sam`'s problem holds, out of its function wrapper."""
 composed_jacobian(sam) = SciMLBase.unwrapped_f(sam.prob.prob.f.jac)
 
@@ -251,8 +261,16 @@ end
         chunk = typeof(forward).parameters[1]
         @test chunk == SymbolicAWEModels.KERNEL_JACOBIAN_CHUNK > 1
         dual = ForwardDiff.Dual{typeof(forward.tag), Float64, chunk}
-        @test Tuple{Vector{dual}, Vector{dual}, Vector{Float64}, Float64} in
-              wrapped_signatures(plain.integrator.f.f)
+        signature = Tuple{Vector{dual}, Vector{dual}, Vector{Float64}, Float64}
+        @test signature in wrapped_signatures(plain.integrator.f.f)
+        remade = SciMLBase.remake(plain.prob.prob; u0 = copy(plain.prob.prob.u0))
+        @test signature in wrapped_signatures(remade.f.f)
+        integrator = plain.integrator
+        rhs = composed_jacobian(sam).rhs
+        u, p, t = copy(integrator.uprev), integrator.p, integrator.t
+        reference = ForwardDiff.jacobian((du, x) -> rhs(du, x, p, t), similar(u), u)
+        coloured = solver_jacobian(integrator)
+        @test maximum(abs, coloured .- reference) < 1e-8 * maximum(abs, reference)
     end
 
     @testset "Reaches the solver behind a wrapper, with its Jacobian" begin
