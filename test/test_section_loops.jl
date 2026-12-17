@@ -133,21 +133,27 @@ include("pitching_wing.jl")
     end
 
     @testset "lift loops along a finite wing in pitch oscillation" begin
-        # Error at y/Y = 0.25, 0.475, 0.8, 0.9, 0.966, 0.986 and 0.995, per run.
-        lags = (; wagner=SECTION_LAG, separation=SECTION_LAG)
+        # Error at y/Y = 0.25, 0.475, 0.8, 0.9, 0.966, 0.986 and 0.995, per run. One build
+        # serves both lags: a stall delay of zero chords shifts no angle, which leaves the
+        # separation lag at the time constant it has without one.
+        sam = pitching_wing_model(mktempdir(), UnsteadyAero(; wagner=SECTION_LAG,
+            separation=SECTION_LAG, stall_delay=true))
+        unsteady = SymbolicAWEModels.unsteady_aero(sam.aero[1])
+        fitted = (unsteady.separation_chords, unsteady.stall_delay_chords)
         expected = [
-            UnsteadyAero(; lags...) =>
+            (UnsteadyAero().separation_chords, 0.0) =>
                 [0.139 0.087 0.075 0.050 0.063 0.118 0.489
                  0.163 0.117 0.087 0.058 0.076 0.151 0.553
                  0.220 0.210 0.119 0.095 0.122 0.189 0.584
                  0.241 0.237 0.127 0.104 0.136 0.204 0.596],
-            UnsteadyAero(; lags..., stall_delay=true) =>
+            fitted =>
                 [0.105 0.042 0.066 0.043 0.059 0.117 0.489
                  0.139 0.075 0.064 0.045 0.070 0.150 0.553
                  0.126 0.109 0.067 0.069 0.108 0.184 0.581
                  0.139 0.120 0.072 0.076 0.121 0.198 0.591]]
-        for (unsteady, errors) in expected
-            sam = pitching_wing_model(mktempdir(), unsteady)
+        for ((separation_chords, stall_delay_chords), errors) in expected
+            unsteady.separation_chords = separation_chords
+            unsteady.stall_delay_chords = stall_delay_chords
             @test wing_loop_errors(sam)[1] ≈ errors atol = 0.02
         end
     end

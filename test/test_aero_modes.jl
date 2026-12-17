@@ -201,28 +201,6 @@ aero_poses = [
             force_rtol=0.006, moment_rtol=0.06, moment_lever=0.04,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.08, motion_drag_rtol=0.002),
-        # The lags at their steady start add nothing the panels' frozen solve lacks:
-        # the VSM reference holds each panel at its unit's separation too. In motion
-        # they do: the Wagner lag shifts the angle the polars are read at, which a
-        # steady VSM solve has no term for, so under-motion parity does not apply
-        # (`motion_rtol=nothing`); test_unsteady_aero.jl tests the lags themselves.
-        (name="continuous particle, lags per wing",
-            make=() -> ContinuousAero(; unsteady=UnsteadyAero(; wagner=WING_LAG,
-                                                             separation=WING_LAG)),
-            yaml=particle_yaml, data=data_path, vsm_set=vsm_set_billow,
-            dynamics=PARTICLE_DYNAMICS, reference=:vsm,
-            force_rtol=0.006, moment_rtol=0.06, moment_lever=0.04,
-            drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
-            yaw_rtol=0.08, motion_rtol=nothing, motion_drag_rtol=nothing),
-        (name="continuous particle, lags and stall delay per section",
-            make=() -> ContinuousAero(; unsteady=UnsteadyAero(; wagner=SECTION_LAG,
-                                                             separation=SECTION_LAG,
-                                                             stall_delay=true)),
-            yaml=particle_yaml, data=data_path, vsm_set=vsm_set_billow,
-            dynamics=PARTICLE_DYNAMICS, reference=:vsm,
-            force_rtol=0.006, moment_rtol=0.06, moment_lever=0.04,
-            drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
-            yaw_rtol=0.08, motion_rtol=nothing, motion_drag_rtol=nothing),
         # Twice the particle moment budget because AeroPressure anchors the force
         # to VSM but no couple: the moment follows the Cp distribution, and this
         # fixture's synthetic Cp implies a load centre ~0.13 chord from the Cm in
@@ -235,10 +213,14 @@ aero_poses = [
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.005, motion_drag_rtol=0.005),
-        (name="pressure particle, lags and stall delay per section",
+        # The lags at their steady start add nothing the panels' frozen solve lacks: the
+        # VSM reference holds each panel at its unit's separation too. In motion the
+        # Wagner lag shifts the angle the polars are read at, which a steady VSM solve
+        # has no term for, so under-motion parity does not apply. test_unsteady_aero.jl
+        # holds the continuous wing to the same parity on the builds it shares.
+        (name="pressure particle, lags per section",
             make=() -> AeroPressure(; unsteady=UnsteadyAero(; wagner=SECTION_LAG,
-                                                           separation=SECTION_LAG,
-                                                           stall_delay=true)),
+                                                           separation=SECTION_LAG)),
             yaml=particle_yaml, data=data_path, vsm_set=vsm_set,
             dynamics=PARTICLE_DYNAMICS, reference=:vsm,
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
