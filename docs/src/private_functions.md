@@ -347,7 +347,7 @@ SymbolicAWEModels.unsteady_states_enabled
 SymbolicAWEModels.validate_lags
 SymbolicAWEModels.lag_units
 SymbolicAWEModels.wagner_deficiencies
-SymbolicAWEModels.panel_free_stream
+SymbolicAWEModels.panel_midpoints
 SymbolicAWEModels.free_stream_angle
 SymbolicAWEModels.wagner_wing_eqs
 SymbolicAWEModels.wagner_lag_eqs
@@ -356,7 +356,7 @@ SymbolicAWEModels.wagner_rate_params
 SymbolicAWEModels.lag_params
 SymbolicAWEModels.separation_states
 SymbolicAWEModels.separation_wing_eqs
-SymbolicAWEModels.panel_mean
+SymbolicAWEModels.unit_means
 SymbolicAWEModels.separation_polars
 SymbolicAWEModels.separation_lag_eqs
 SymbolicAWEModels.stall_delay_eqs
@@ -375,10 +375,12 @@ SymbolicAWEModels.seed_lag_states!
 SymbolicAWEModels.settle_lags!
 SymbolicAWEModels.steady_lag_states!
 SymbolicAWEModels.settle_delays!
+SymbolicAWEModels.has_delays
 SymbolicAWEModels.LagSlots
 SymbolicAWEModels.monolith_lag_slots
 SymbolicAWEModels.panel_chord_width
 SymbolicAWEModels.panel_apparent_mass
+SymbolicAWEModels.entrained_mass
 SymbolicAWEModels.apparent_mass_carriers
 SymbolicAWEModels.PanelPolar
 SymbolicAWEModels.loft_contour_node
