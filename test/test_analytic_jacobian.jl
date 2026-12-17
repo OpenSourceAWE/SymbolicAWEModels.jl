@@ -193,7 +193,9 @@ end
     sam = jacobian_test_model(; analytic_jacobian=true)
     wing = continuous_wing_model()
 
-    @testset "Matches global forward mode" begin
+    @testset "Matches global forward mode, over several passes where a kernel is wide" begin
+        @test any(duals.width > SymbolicAWEModels.DUAL_CHUNK
+                  for duals in composed_jacobian(sam).duals)
         composed, reference, _ = jacobian_pair(sam)
         scale = maximum(abs, reference)
         @test scale > 1.0

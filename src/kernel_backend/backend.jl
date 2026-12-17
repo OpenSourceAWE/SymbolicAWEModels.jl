@@ -50,7 +50,9 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
         param_sync = model.param_sync, initial_sync = KernelInitialSync(model),
         set_set_values = KernelControlSetter(model, sam),
         get_set_values = nothing,
-        get_all_state = KernelStateGetter(model, rhs, sam))
+        get_all_state = KernelStateGetter(model, rhs, sam),
+        lag_slots = [kernel_lag_slots(model, rhs, sam, wing_idx)
+                     for wing_idx in eachindex(sam.definition.wings)])
     return true
 end
 
@@ -126,4 +128,45 @@ function init_backend!(::KernelBackend, sam, solver;
     integrator, _ = reinit!(sam, sam.prob, solver;
                             adaptive, reset_integrator, lin_vsm, vsm_min_wind, prn)
     return integrator
+end
+
+"""
+    kernel_lag_slots(model, rhs, sam, wing_idx) -> LagSlots
+
+The [`LagSlots`](@ref) of wing `wing_idx` of `sam` in the [`KernelModel`](@ref) `model`,
+from the slots its whole-wing aero instance ([`ParticleWingAero`](@ref)) gives the lag
+states; `rhs` evaluates the angles of attack they lag.
+"""
+function kernel_lag_slots(model::KernelModel, rhs, sam, wing_idx)
+    mode = sam.aero[wing_idx]
+    instance = get(model.aero_instances, wing_idx, 0)
+    states(name) = buffer_slots(model.system, instance, :states, name)
+    reader(name) = KernelObservedReader(rhs, buffer_slots(model.system, instance,
+                                                          :observables, name))
+    separation = separation_enabled(mode) ? states(Symbol("aero₊separation")) : Int[]
+    delayed_alpha, stall_alpha = stall_delay_enabled(mode) ?
+        (states(Symbol("aero₊delayed_alpha")), reader(Symbol("aero₊stall_alpha"))) :
+        (Int[], nothing)
+    wagner, wagner_alpha = wagner_enabled(mode) ?
+        (permutedims(hcat(states(Symbol("aero₊wagner_state_1")),
+                          states(Symbol("aero₊wagner_state_2")))),
+         reader(Symbol("aero₊wagner_alpha"))) : (zeros(Int, 2, 0), nothing)
+    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha)
+end
+
+"""
+    KernelObservedReader(rhs, slots)
+
+Callable `(target)` that evaluates the kernel right-hand side `rhs` at an ODE problem's
+initial state or an integrator's current one and returns its observables at `slots`.
+"""
+struct KernelObservedReader{R}
+    rhs::R
+    slots::Vector{Int}
+end
+
+function (reader::KernelObservedReader)(target)
+    scratch = refresh_outputs!(reader.rhs, state_values(target), parameter_values(target),
+                               current_time(target))
+    return scratch.observable[reader.slots]
 end

@@ -133,3 +133,10 @@ end
 
     set_data_path(data_path_before)
 end
+
+@testset "kernel slots of a long vector of a subsystem" begin
+    # Simplification reorders buffers, and the names carry a multi-byte `₊`.
+    names = [Symbol("aero₊lag_$i") for i in reverse(1:120)]
+    @test SymbolicAWEModels.slots(SymbolicAWEModels.SlotMap(names), Symbol("aero₊lag")) ==
+        120:-1:1
+end
