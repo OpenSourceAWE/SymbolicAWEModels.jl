@@ -214,4 +214,12 @@ end
         @test speed ≈ 137.2 rtol = 0.01
         @test frequency ≈ 70.0 rtol = 0.02
     end
+
+    @testset "a clamped root takes none of the entrained air" begin
+        wing = goland_wing(UnsteadyAero(; apparent_mass=1.0); n_tubes=1)
+        start_in_wind!(wing, 10.0)
+        entrained = air_density(wing.am, 0.0) * π * GOLAND_WING.chord^2 / 4 *
+                    GOLAND_WING.semispan
+        @test run_value(wing, :bodies, :node_1, :apparent_mass) ≈ entrained / 2 rtol = 1e-6
+    end
 end

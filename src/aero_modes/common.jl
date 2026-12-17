@@ -490,8 +490,9 @@ Give the nodes of each wing of the running `sam` the air they entrain, scaled by
 [`UnsteadyAero`](@ref) `apparent_mass`, as the `apparent_mass` of whatever integrates
 them ([`apparent_mass_carriers`](@ref)). Each panel's [`panel_apparent_mass`](@ref), at
 the air density at the wing, is spread over the nodes by the weights that carry its
-force ([`aero_scatter_entries`](@ref)). A carrier of no entrained air gets zero. Writes
-only values that change, and nothing before `init!` builds the integrator.
+force ([`aero_scatter_entries`](@ref)). A carrier of no entrained air gets zero, and a
+fixed one is left alone, as nothing accelerates it. Writes only values that change, and
+nothing before `init!` builds the integrator.
 """
 function apply_apparent_mass!(sam)
     isnothing(sam.integrator) && return nothing
@@ -500,6 +501,7 @@ function apply_apparent_mass!(sam)
         add_apparent_mass!(totals, sam, wing_idx)
     end
     for ((collection, idx), mass) in totals
+        getproperty(sam.definition, collection)[idx].fixed && continue
         run_value(sam, collection, idx, :apparent_mass) == mass && continue
         set_run_value!(sam, collection, idx, :apparent_mass, mass)
     end

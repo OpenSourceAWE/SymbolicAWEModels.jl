@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- A wing on a fixed body, such as a clamped beam root, can carry an `apparent_mass`; on the `KernelBackend` `init!` errored.
 - The Wagner lag follows each section's angle of attack as the wing deforms. It measured the angle against the wing's shape at build time, so a section's elastic twist got its full lift at once and a wing fluttered about a third too early. Runs with `wagner` on give different results where the wing deforms.
 - A wing's Wagner lag starts from steady flow at the run's state: on the `KernelBackend` its states started at zero, and `init!` with `reset_integrator=false` kept the states the problem was built with.
 - `SysState.turn_rates` holds the wing's angular velocity in its body frame, as KiteUtils defines it, instead of in the view frame; the `plot_turn_rates` panel and the heading-rate panel's yaw rate are labelled `ω_b`.
