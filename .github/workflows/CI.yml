@@ -35,11 +35,11 @@ jobs:
         run: docker run --rm --volume ${{ github.workspace }}:/data fsfe/reuse lint
 
   test-with-code-coverage:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ matrix.backend || 'monolith' }} - ${{ github.event_name }}
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ matrix.backend || 'monolith' }}${{ matrix.newest && ' - newest' || '' }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     env:
-      DEPOT_KEY: julia-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.version }}-coverage-${{ matrix.coverage == true }}
+      DEPOT_KEY: julia-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.version }}-coverage-${{ matrix.coverage == true }}${{ matrix.newest && '-newest' || '' }}
       MANIFEST: Manifest-v${{ matrix.version }}.toml.default
     strategy:
       fail-fast: false
@@ -80,6 +80,14 @@ jobs:
             prefix: xvfb-run -a
             backend: kernel
             coverage: true
+          # `newest` resolves the newest compatible versions instead of the tracked
+          # manifest, so a dependency release that breaks the package shows here first.
+          - os: ubuntu-latest
+            version: '1.13'
+            arch: x64
+            prefix: xvfb-run -a
+            backend: kernel
+            newest: true
 
     steps:
       - uses: actions/checkout@v7
@@ -121,7 +129,10 @@ jobs:
           JULIA_VERSION=$(julia --version | awk '{print $3}' | cut -d'.' -f1,2)
           DEFAULT="Manifest-v${JULIA_VERSION}.toml.default"
           TARGET="Manifest-v${JULIA_VERSION}.toml"
-          if [ -f "$DEFAULT" ] && [ ! -f "$TARGET" ]; then
+          if [ "${{ matrix.newest == true }}" = "true" ]; then
+            rm -f Manifest*.toml
+            echo "Resolving the newest compatible versions"
+          elif [ -f "$DEFAULT" ] && [ ! -f "$TARGET" ]; then
             cp "$DEFAULT" "$TARGET"
             echo "Copied $DEFAULT to $TARGET"
           fi
