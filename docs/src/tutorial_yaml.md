@@ -345,8 +345,10 @@ wings:
       origin_idx: kcu
       z_ref_points: [kcu, le_center]
       y_ref_points: [le_right, le_left]
-      aero_z_offset: 0.0
+      aero_z_offset: 0.0              # [m] shift of the aero panels along body z
 ```
+
+Set `aero_z_offset` when a `RIGID_DYNAMICS` kite is unstable in pitch: a positive value, `1.0` to start with, stabilises it by moving the aerodynamic force away from the tether, further from the centre of mass. The price is a pitching moment the real kite does not have, which changes the angle of attack it settles at, so use the smallest value that works.
 
 Mass properties (`extra_mass`, `com`, `unit_inertia`) are optional columns; `com`
 and `unit_inertia` are computed from the wing's `.obj` mesh when omitted, if one is

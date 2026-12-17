@@ -142,10 +142,11 @@ stored in the run and read back as flat parameters during ODE evaluation:
 1. `vsm_aero_coeffs` (Float64 path) sets the VSM body wind/ω from the live wing
    state and calls `VortexStepMethod.solve!`
 2. `apply_direct_forces!` reconstructs physical forces in the wind-axis basis:
-   `F = q∞ · A · (CL · lift + CD · drag + CS · side)`
+   `F = q∞ · A · (CL · lift + CD · drag + CS · side)`, and `hold_station_moments!`
+   each station's twist moment: `q∞ · A · c_ref · cm`
 3. Forces are stored in the wing's run values `aero_force_b` and `aero_moment_b`
    (`run_value(sam, :wings, wing_idx, :aero_force_b)`; RIGID_DYNAMICS) or per-point via `distribute_panel_forces_to_points!`
-   (PARTICLE_DYNAMICS)
+   (PARTICLE_DYNAMICS), and the twist moments in each station's `held_aero_moment`
 4. Between VSM updates (controlled by `vsm_interval`), forces are held constant
 
 The component reads those buffers through its `params` view —

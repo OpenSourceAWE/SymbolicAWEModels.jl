@@ -127,7 +127,11 @@ $(TYPEDFIELDS)
     angular_damping::Union{Nothing, Float64, Vector{Float64}} = nothing
     "Scale on the VSM panel chord."
     aero_scale_chord::Union{Nothing, Float64} = nothing
-    "Offset of the VSM panels along the body z-axis [m]."
+    "Shift of the VSM panels along the body z-axis [m], set to make a `RIGID_DYNAMICS` kite
+    stable in pitch; a particle wing ignores it. Positive (`+z`, away from the tether)
+    gives the aerodynamic force a longer arm about the centre of mass, which stabilises;
+    try `1.0`. The price is a pitching moment the real kite lacks, which moves the angle of
+    attack it trims at."
     aero_z_offset::Union{Nothing, Float64} = nothing
     "How the principal frame is found: `EIGEN_DECOMP` or `Y_ROTATION`."
     principal_frame_method::Union{Nothing, String} = nothing

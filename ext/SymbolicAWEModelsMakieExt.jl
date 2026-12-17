@@ -237,7 +237,7 @@ World-frame translation for the VSM panels of wing `wing_idx` of the run `sam` w
 aero pose.
 """
 aero_plot_translation(sam, wing_idx) = wing_pos(sam, wing_idx) .-
-    wing_R(sam, wing_idx) * [0.0, 0.0, sam.aero[wing_idx].aero_z_offset]
+    wing_R(sam, wing_idx) * SymbolicAWEModels.aero_offset_b(sam.aero[wing_idx])
 
 """
     aero_mapping_segments(sam) -> (segments, receivers, line_groups, receiver_ids)

@@ -14,7 +14,7 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod,
-    compute_spatial_station_mapping!,
+    compute_spatial_station_mapping!, vsm_aero_coeffs,
     match_aero_sections_to_structure!, wing_body, initial_body_position
 using KiteUtils
 using LinearAlgebra
@@ -88,8 +88,9 @@ station_value(sam, id, quantity) = run_value(sam, :spanwise_stations, id, quanti
 
     # Inject a 4th unrefined section by duplicating an
     # existing one. Now n_stations (3) < n_unrefined (4).
-    extra = deepcopy(vsm_w.unrefined_sections[2])
-    push!(vsm_w.unrefined_sections, extra)
+    (; LE_point, TE_point, aero_model, aero_data) = vsm_w.unrefined_sections[2]
+    push!(vsm_w.unrefined_sections,
+          VortexStepMethod.Section(copy(LE_point), copy(TE_point), aero_model, aero_data))
     vsm_w.n_unrefined_sections = Int16(4)
     mode.wing_segments = nothing
 
@@ -161,19 +162,45 @@ end
     @test run_value(both_sam, :wings, 1, :total_mass) ≈ 2.0 + riding_mass(both_sam)
 end
 
-@testset "aero_z_offset moves a rigid wing's panels, not its stations' leading edges" begin
-    function offset_model(offset)
-        path = joinpath(data_path, "rigid_offset.yaml")
-        write(path, replace(read(struc_yaml, String),
-            "      aero_z_offset: 0.0" => "      aero_z_offset: $offset"))
-        sys, _ = load_authoring(path; name="rigid_offset", set)
-        return SymbolicAWEModel(set, sys; vsm_set)
-    end
+"""The 2-plate kite with its rigid wing's `aero_z_offset` at `offset` [m]."""
+function offset_model(offset)
+    path = joinpath(data_path, "rigid_offset.yaml")
+    write(path, replace(read(struc_yaml, String),
+        "      aero_z_offset: 0.0" => "      aero_z_offset: $offset"))
+    sys, _ = load_authoring(path; name="rigid_offset", set)
+    return SymbolicAWEModel(set, sys; vsm_set)
+end
+
+"""The aerodynamic force [N] on the rigid wing of `sam`, its moment about the body's centre
+of mass and the twist moment on each station [N·m], with the body turning at `omega`
+[rad/s] in a 15 m/s wind at 25° angle of attack, its stations twisted apart."""
+function wing_loads(sam, omega)
+    mode = sam.aero[1]
+    twists = [0.02, -0.01, 0.03]
+    vsm_aero_coeffs(mode, [deg2rad(25); 0.05; omega; twists], 15.0, 0.25, Ref{Any}(nothing))
+    sol = mode.vsm_solver.sol
+    com = run_value(sam, :bodies, wing_body(sam, 1), :total_com_offset_b)
+    return (; force=Vector(sol.force), moment=sol.moment - cross(com, sol.force),
+            twist_moments=[sum(sol.moment_dist[panel_idxs])
+                           for panel_idxs in mode.engine.station_panels])
+end
+
+@testset "aero_z_offset moves a rigid wing's panels and so its moment arm, nothing else" begin
     plain, shifted = offset_model(0.0), offset_model(1.0)
     panel_center(sam) = sam.aero[1].vsm_aero.panels[1].aero_center
     @test panel_center(shifted) - panel_center(plain) ≈ [0.0, 0.0, 1.0]
-    @test all(station_value(shifted, s, :le_pos) ≈ station_value(plain, s, :le_pos)
-              for s in eachindex(plain.definition.spanwise_stations))
+    @test all(station_value(shifted, station_idx, :le_pos) ≈
+              station_value(plain, station_idx, :le_pos)
+              for station_idx in eachindex(plain.definition.spanwise_stations))
+
+    for omega in (zeros(3), [0.3, 0.5, -0.4])
+        loads, shifted_loads = wing_loads(plain, omega), wing_loads(shifted, omega)
+        @test minimum(abs, loads.twist_moments) > 1
+        @test shifted_loads.twist_moments ≈ loads.twist_moments rtol=1e-6
+        @test shifted_loads.force ≈ loads.force rtol=1e-6
+        @test shifted_loads.moment - loads.moment ≈
+            cross([0.0, 0.0, 1.0], loads.force) rtol=1e-6
+    end
 end
 
 @testset "n_stations > n_unrefined errors" begin

@@ -157,18 +157,9 @@ function rotate_vsm_sections!(vsm_wing, R)
 end
 
 """
-    apply_aero_z_offset!(vsm_wing, aero_z_offset)
+    aero_offset_b(engine)
 
-Shift the panels of `vsm_wing` by `aero_z_offset` [m] along body-frame `+z`, which moves a
-`RIGID_DYNAMICS` wing's centre of pressure and so its moment arm. Apply after the COM
-adjustment.
+Shift [m] of a rigid wing's panels in the body frame: the `aero_z_offset` of its VSM
+`engine`, or of the aero mode carrying it, along `+z` ([`WingModel`](@ref)).
 """
-function apply_aero_z_offset!(vsm_wing, aero_z_offset)
-    abs(aero_z_offset) > 1e-10 || return nothing
-    offset_vec = [0.0, 0.0, aero_z_offset]
-    for section in frame_sections(vsm_wing)
-        section.LE_point .+= offset_vec
-        section.TE_point .+= offset_vec
-    end
-    return nothing
-end
+aero_offset_b(engine) = SVector(0.0, 0.0, engine.aero_z_offset)
