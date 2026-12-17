@@ -56,6 +56,9 @@ points:
        nothing, 1.0, 0.0, 0.0, 0.5, 1.0]
 """
 
+"The settings of the falling-point models, which `DESER_YAML` builds."
+point_settings() = beam_settings(; abs_tol=0.01, rel_tol=0.01)
+
 @testset "Deserialization Tests" begin
     tmpdir = mktempdir()
 
@@ -65,7 +68,7 @@ points:
     set_data_path(tmpdir)
 
     @testset "two models on one structure keep their own run settings" begin
-        set_a, set_b = (beam_settings(; abs_tol=0.01, rel_tol=0.01) for _ in 1:2)
+        set_a, set_b = (point_settings() for _ in 1:2)
         set_a.g_earth, set_a.v_wind = 0.0, 0.0
         set_b.g_earth, set_b.v_wind = 9.81, 0.0
         sys, transforms = load_authoring(
@@ -93,7 +96,7 @@ points:
 
     @testset "Deserialized model uses current settings" begin
         # Build and cache a model with zero wind
-        set1 = beam_settings(; abs_tol=0.01, rel_tol=0.01)
+        set1 = point_settings()
         set1.g_earth = 0.0
         set1.v_wind = 0.0
         sys1, transforms = load_authoring(
@@ -110,7 +113,7 @@ points:
 
         # Now create a new SAM with gravity enabled,
         # loading from the same .bin cache
-        set2 = beam_settings(; abs_tol=0.01, rel_tol=0.01)
+        set2 = point_settings()
         set2.g_earth = 9.81
         set2.v_wind = 0.0
         sys2, transforms = load_authoring(
@@ -247,13 +250,13 @@ points:
     @testset "A bin is taken only for the model it was compiled from" begin
         set_data_path(tmpdir)
         function point_model(edit=identity; backend=SymbolicAWEModels.MonolithBackend())
-            set = Settings("system.yaml")
+            set = point_settings()
             sys, transforms = load_authoring(yaml_path; name="deser_test_1", set)
             edit(sys)
             return SymbolicAWEModel(set, sys; transforms, backend)
         end
         function winch_model(dynamics)
-            set = Settings("system.yaml")
+            set = point_settings()
             points = KiteGeometry.Point[
                 Point(; name=:mass, pos_ENU=[0.0, 0.0, -100.0], extra_mass=5.0),
                 Point(; name=:anchor, pos_ENU=[0.0, 0.0, 0.0], fixed=true)]
@@ -351,7 +354,7 @@ points:
 
     @testset "init! keeps the Jacobian options it was asked for" begin
         set_data_path(tmpdir)
-        set = Settings("system.yaml")
+        set = point_settings()
         sys, transforms = load_authoring(yaml_path; name="deser_test_1", set)
         sam = SymbolicAWEModel(set, sys; transforms)
         init!(sam; sparse=false, prn=false)
@@ -364,7 +367,7 @@ points:
     @testset "a bin built without a problem gives a later run its own values" begin
         set_data_path(tmpdir)
         function falling_point(g_earth)
-            set = Settings("system.yaml")
+            set = point_settings()
             set.g_earth, set.v_wind = g_earth, 0.0
             sys, transforms = load_authoring(yaml_path; name="deser_test_3", set)
             return SymbolicAWEModel(set, sys; transforms)

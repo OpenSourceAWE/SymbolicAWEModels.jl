@@ -60,8 +60,8 @@ segments:
     write(yaml_path, PROFILE_LAW_TEST_YAML)
 
     set_data_path(tmpdir)
-    set = beam_settings(; abs_tol=1e-3, rel_tol=1e-3, cd_tether=0.0,
-        v_wind=10.0, h_ref=6.0, alpha=0.08163, z0=0.0002, g_earth=0.0)
+    set = beam_settings(; abs_tol=1e-3, rel_tol=1e-3, cd_tether=0.0, v_wind=10.0,
+                        h_ref=6.0, alpha=0.08163, z0=0.0002, g_earth=0.0)
 
     # Load system structure to verify YAML loading
     sys, _ = load_authoring(yaml_path; name="profile_law_test", set=set)

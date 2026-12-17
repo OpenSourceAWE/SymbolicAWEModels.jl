@@ -139,8 +139,8 @@ pulleys:
     write(yaml_symmetric_path, PULLEY_SYMMETRIC_YAML)
 
     set_data_path(tmpdir)
-    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, rel_damping=0.00077,
-        d_tether=5.0, f_coulomb=10.0, c_vf=5.0, h_ref=6.0)
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, rel_damping=0.00077, d_tether=5.0,
+                        f_coulomb=10.0, c_vf=5.0, h_ref=6.0)
 
     # Load system structure from YAML
     sys, _ = load_authoring(yaml_path; name="pulley_test", set=set)
