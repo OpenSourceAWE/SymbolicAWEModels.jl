@@ -34,6 +34,7 @@
 - On the `KernelBackend` a fitted wing's acceleration counts the apparent mass of its points, as on the monolith.
 - A wing's twist offset is read from its own middle stations when its stations are not numbered consecutively.
 - `find_steady_state!` takes every step of `t / dt`; it could stop one short. `sim_reposition!` steps after each reposition with `prn=false` too.
+- Live polars (`AeroPressure(; live_polars=true)`) are sampled about the angle of attack each panel flies at, as documented, instead of its geometric angle, and a wing with no such angle yet finds it on polars sampled over ±45° first. On the 2-plate kite the lift moves by up to 3% at low angles and by 10 to 22% with the apparent wind at 22° to 23°, and the solves that failed at higher angles or in sideslip converge.
 - In the log plots, `turn_radius_ylims` sets the limits of the turn-radius panel, the cone-angle panel uses the wind of each sample, and the panels that need a wing stay off for a kite without one.
 - With several logs, the `plot_turn_rates` panel names the log of each trace; it gave the traces of every log the same labels. The setpoint of the winch-force panel is labelled `F_winch ref` instead of `F_winch ref ref`.
 
