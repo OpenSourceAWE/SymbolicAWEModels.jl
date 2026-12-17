@@ -139,7 +139,7 @@ D(w_d) = V/(T·c)·(w - w_d),      ẇ ≈ D(w_d)
 
 The load vanishes in steady flow. Smaller `T` follows the theory to higher frequencies and makes the model stiffer; it is a parameter, so changing it needs no rebuild. At the default the load trails by `0.1·k` radians at reduced frequency `k = ωb/V`.
 
-Unlike `apparent_mass`, the loads act along each panel's normal only, carry the pitch terms, and are forces, so they need no mass on a node. They cost two states per panel.
+Unlike `apparent_mass`, the loads act along each panel's normal only, carry the pitch terms, and are forces, so they need no mass on a node. They cost two states per panel; a kicked Goland wing of six tubes took about 1.16 times as long to simulate as with `apparent_mass`.
 
 ## Wagner lag
 
