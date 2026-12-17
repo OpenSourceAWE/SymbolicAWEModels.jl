@@ -68,7 +68,7 @@ point_settings() = beam_settings(; abs_tol=0.01, rel_tol=0.01)
     set_data_path(tmpdir)
 
     @testset "two models on one structure keep their own run settings" begin
-        set_a, set_b = (point_settings() for _ in 1:2)
+        set_a, set_b = point_settings(), point_settings()
         set_a.g_earth, set_a.v_wind = 0.0, 0.0
         set_b.g_earth, set_b.v_wind = 9.81, 0.0
         sys, transforms = load_authoring(

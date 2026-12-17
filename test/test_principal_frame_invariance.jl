@@ -133,6 +133,5 @@ end
     for idx in 2:lastindex(ref)
         compare_snapshots(snaps[idx], ref[idx]; rtol=1e-2, atol_pos=1e-3)
     end
-
 end
 nothing
