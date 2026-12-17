@@ -2292,9 +2292,10 @@ end
 """
     steady_lag_states!(u0, source, slots, unsteady)
 
-Write into `u0` the Wagner, stall delay and non-circulatory load states of a wing that has
-moved as it does in `source`, an ODE problem or integrator, for ever. `slots` is the wing's
-[`LagSlots`](@ref) and `unsteady` its [`UnsteadyAero`](@ref).
+Write into `u0`, the state of the ODE problem or integrator `source`, the Wagner, stall
+delay and non-circulatory load states of a wing that has always moved as it does there.
+The stall delay follows an angle the Wagner lag shifts, so it is written after it. `slots`
+is the wing's [`LagSlots`](@ref) and `unsteady` its [`UnsteadyAero`](@ref).
 """
 function steady_lag_states!(u0, source, slots, unsteady)
     if !isnothing(slots.wagner_alpha)
@@ -2319,11 +2320,11 @@ induced velocity and the panel axes the last VSM solve left, which
 function settle_delays!(integrator, sam)
     any(slots -> !(isnothing(slots.wagner_alpha) && isnothing(slots.stall_alpha) &&
                    isnothing(slots.plate_motion)), sam.prob.lag_slots) || return nothing
-    u0 = copy(integrator.u)
     for (wing_idx, slots) in enumerate(sam.prob.lag_slots)
-        steady_lag_states!(u0, integrator, slots, unsteady_aero(sam.aero[wing_idx]))
+        steady_lag_states!(integrator.u, integrator, slots,
+                           unsteady_aero(sam.aero[wing_idx]))
     end
-    OrdinaryDiffEqCore.reinit!(integrator, u0; t0=integrator.t, reinit_dae=true)
+    OrdinaryDiffEqCore.reinit!(integrator, copy(integrator.u); t0=integrator.t, reinit_dae=true)
     return nothing
 end
 

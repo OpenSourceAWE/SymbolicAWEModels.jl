@@ -97,7 +97,8 @@ rel_error(value, reference) = norm(value .- reference) / norm(reference)
 
 Set the main transform (elevation, azimuth, heading) and wind speed from a
 `(elevation, azimuth, heading, v_wind)` tuple, then re-init the model. Used to
-drive a controlled rigid pose without running the ODE. `twist` prescribes the
+drive a controlled rigid pose without running the ODE: the one step it takes is too
+short for the wing, which is not in balance there, to gain speed. `twist` prescribes the
 station angles, so the pose is held in a deformed state. It is applied
 *before* `init!`: `update_run_state!` writes `twist` back from the model every
 step, so a value set afterwards is overwritten and never reaches the dynamics.
@@ -114,7 +115,7 @@ function apply_pose!(sam, set, pose; twist=nothing)
     set.v_wind = v_wind
     isnothing(twist) || set_twist!(sam, twist)
     init!(sam; prn=false)
-    next_step!(sam; dt=1e-5, vsm_interval=1)
+    next_step!(sam; dt=1e-7, vsm_interval=1)
     return nothing
 end
 

@@ -23,6 +23,7 @@ using LinearAlgebra
 using SymbolicAWEModels
 using SymbolicAWEModels: air_density, KiteGeometry, EquilibriumLayout, quaternion_turn
 
+@isdefined(THEODORSEN) || include(joinpath(@__DIR__, "section_loop_data.jl"))
 include(joinpath(dirname(@__DIR__), "examples", "goland_wing.jl"))
 
 """The corrections a flutter calculation needs."""
@@ -114,12 +115,6 @@ end
 """Flutter speed `V/(b·ω_α)` and frequency `ω/ω_α` of the typical section `sam`."""
 section_flutter(sam) =
     flutter_point(sam, 10.0:2.0:30.0) ./ (SEMI_CHORD * PITCH_FREQUENCY, PITCH_FREQUENCY)
-
-"""Theodorsen's function `C(k)`, `H₁/(H₁ + iH₀)` in Hankel functions of the second kind."""
-THEODORSEN = (0.05 => 0.9090 - 0.1306im, 0.1 => 0.8319 - 0.1723im,
-              0.2 => 0.7276 - 0.1886im, 0.3 => 0.6650 - 0.1793im,
-              0.5 => 0.5979 - 0.1507im, 0.8 => 0.5541 - 0.1165im,
-              1.0 => 0.5394 - 0.1003im)
 
 """
     theodorsen_loads(k, circulation, axis, speed, density, plunge, pitch) -> (lift, moment)

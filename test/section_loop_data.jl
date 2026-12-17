@@ -248,7 +248,9 @@ Theodorsen's function `C(k) = F + iG` at reduced frequencies `k = ωc/(2V)`, eva
 the Bessel-function form in Theodorsen (1935), NACA Report 496, p. 8.
 """
 const THEODORSEN = [0.05 => 0.9090 - 0.1306im, 0.1 => 0.8319 - 0.1723im,
-                    0.2 => 0.7276 - 0.1886im, 0.5 => 0.5979 - 0.1507im]
+                    0.2 => 0.7276 - 0.1886im, 0.3 => 0.6650 - 0.1793im,
+                    0.5 => 0.5979 - 0.1507im, 0.8 => 0.5541 - 0.1165im,
+                    1.0 => 0.5394 - 0.1003im]
 
 "Jones's two-term approximation of Theodorsen's function at reduced frequency `k`."
 jones(unsteady, k) = 1 - sum(unsteady.wagner_gains[i] * im * k /
