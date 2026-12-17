@@ -6,7 +6,6 @@ module SymbolicAWEModelsMakieExt
 using MakieControlPlots.Makie
 import MakieControlPlots
 import MakieControlPlots: plot
-using UnPack
 using LinearAlgebra
 using StaticArrays
 using Statistics
