@@ -22,7 +22,6 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod
 using KiteUtils
 
 const GETTER_ALLOC_YAML = """
@@ -36,47 +35,6 @@ segments:
   headers: [name, point_i, point_j, l0, diameter_mm, unit_stiffness, unit_damping, compression_frac]
   data:
     - [test_segment, anchor, mass_point, 10.0, 5.0, 1000.0, 10.0, 0.1]
-"""
-
-const GETTER_ALLOC_SETTINGS = """
-system:
-    log_file: "data/segment_test"
-    g_earth:     9.81
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.0001
-    rel_tol: 0.0001
-    relaxation: 0.6
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.0
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0
 """
 
 "Measure allocations of one in-place getter call (typed function barrier)."
@@ -112,11 +70,9 @@ SYNC_ALLOC_BUDGET = Dict(:KernelBackend => 0, :MonolithBackend => 256)
 @testset "Getter allocations" begin
     tmpdir = mktempdir()
     write(joinpath(tmpdir, "getter_alloc_geometry.yaml"), GETTER_ALLOC_YAML)
-    write(joinpath(tmpdir, "settings.yaml"), GETTER_ALLOC_SETTINGS)
-    write(joinpath(tmpdir, "system.yaml"), "system:\n  sim_settings: settings.yaml\n")
 
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, cd_tether=0.0)
     yaml_path = joinpath(tmpdir, "getter_alloc_geometry.yaml")
     sys, _ = load_authoring(yaml_path; name="segment_test", set=set)
     for backend in (MonolithBackend(), KernelBackend())
@@ -163,21 +119,12 @@ and 2.3 kB on the particle wing, 10.0 kB and 1.3 kB on the rigid one.
 WING_ALLOC_BUDGET = Dict(:KernelBackend => 22_000, :MonolithBackend => 4_000)
 
 @testset "Getter allocations with a wing" begin
-    root = mktempdir()
     geometries = ("particle" => "particle_structural_geometry.yaml",
                   "rigid" => "rigid_structural_geometry.yaml")
     for backend in (MonolithBackend(), KernelBackend())
         backend_name = nameof(typeof(backend))
-        data_path = joinpath(root, string(backend_name), "2plate_kite")
-        mkpath(dirname(data_path))
-        cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force=true)
         for (name, geometry) in geometries
-            set_data_path(data_path)
-            set = Settings("system.yaml")
-            vsm_set = VortexStepMethod.VSMSettings(
-                joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
-            sys, transforms = load_authoring(joinpath(data_path, geometry);
-                name="wing_alloc_$name", set=set)
+            sys, set, vsm_set, transforms = load_2plate_sys("wing_alloc_$name"; geometry)
             sam = SymbolicAWEModel(set, sys; transforms, backend, vsm_set)
             init!(sam; prn=false, remake=true)
             next_step!(sam; dt=0.05, vsm_interval=0)

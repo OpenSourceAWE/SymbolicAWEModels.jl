@@ -204,63 +204,16 @@ winches:
     - [winch, [tether], ground]
 """
 
-const INIT_LEN_SETTINGS = """
-system:
-    log_file: "data/init_len_test"
-    g_earth: 9.81
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.0001
-    rel_tol: 0.0001
-    relaxation: 0.6
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.0
-    unit_damping: 350.0
-    unit_stiffness: 120000.0
-    rho_tether: 724.0
-    e_tether: 120000.0
-    rel_damping: 0.001
-    d_tether: 4.0
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    max_force: 4000
-    v_ro_max: 8.0
-    drum_radius: 0.1
-    gear_ratio: 1.0
-    inertia_total: 0.1
-    f_coulomb: 0.0
-    c_vf: 0.0
-
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    h_ref: 6.0
-    profile_law: 0
-"""
-
 """The origin of body `body` (a name or an index) of `sys` in its initial pose."""
 body_origin(sys, body) = SymbolicAWEModels.origin_ENU(SymbolicAWEModel(nothing, sys),
     body isa Symbol ? KiteGeometry.row_index(sys.bodies, body) : body)
 
 @testset "Tether init_stretched_length Tests" begin
     tmpdir = mktempdir()
-    write(joinpath(tmpdir, "settings.yaml"), INIT_LEN_SETTINGS)
-    write(joinpath(tmpdir, "system.yaml"),
-          "system:\n  sim_settings: settings.yaml\n")
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, rel_damping=0.001,
+                        d_tether=4.0, cd_tether=0.0, e_tether=120000.0, drum_radius=0.1,
+                        inertia_total=0.1, f_coulomb=0.0, c_vf=0.0, h_ref=6.0)
 
     # ================================================================
     # Test 1: Route 2 auto-gen + YAML init_stretched_length → scale to 2×

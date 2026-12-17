@@ -26,41 +26,6 @@ using KiteUtils
 using LinearAlgebra
 using Statistics: mean
 
-SETTINGS_YAML = """
-system:
-    log_file: "data/joint_test"
-    g_earth: 0.0
-solver:
-    solver: "FBDF"
-    abs_tol: 1.0e-8
-    rel_tol: 1.0e-8
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "joint_test"
-    mass: 0.0
-tether:
-    cd_tether: 0.958
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0
-"""
-
 """Period from zero crossings of a signal oscillating about zero."""
 function period_from_crossings(times, signal)
     crossings = Int[]
@@ -74,16 +39,9 @@ function period_from_crossings(times, signal)
 end
 
 @testset "Elastic tube" begin
-    pkg_root = dirname(@__DIR__)
-    src_data_path = joinpath(pkg_root, "data", "2plate_kite")
     tmpdir = mktempdir()
-    data_path = joinpath(tmpdir, "2plate_kite")
-    cp(src_data_path, data_path; force=true)
-    write(joinpath(data_path, "settings.yaml"), SETTINGS_YAML)
-    write(joinpath(data_path, "system.yaml"),
-        "system:\n  sim_settings: settings.yaml\n")
-    set_data_path(data_path)
-    set = Settings("system.yaml")
+    set_data_path(tmpdir)
+    set = beam_settings(; abs_tol=1e-8, rel_tol=1e-8, g_earth=0.0)
 
     inertia = [0.1, 0.2, 0.3]
     materials = [Material(; name=:breukels2011, law="breukels2011",

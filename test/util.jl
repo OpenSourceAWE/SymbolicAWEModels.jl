@@ -230,17 +230,33 @@ function test_init!(
 end
 
 """
+    beam_settings(; changes...) -> Settings
+
+The settings of `data/beam`, with each keyword's value assigned to the field it names;
+the global data path is left as it was.
+"""
+function beam_settings(; changes...)
+    data_path_before = get_data_path()
+    set_data_path(joinpath(dirname(@__DIR__), "data", "beam"))
+    set = Settings("system.yaml")
+    set_data_path(data_path_before)
+    for (name, value) in changes
+        setproperty!(set, name, value)
+    end
+    return set
+end
+
+"""
     load_2plate_sys(system_name; geometry="particle_structural_geometry.yaml")
         -> (sys, set, vsm_set, transforms)
 
 The 2plate kite's `SystemDefinition` of the structural `geometry` file, its settings,
-its VSM settings and its transforms, loaded from a scratch copy of `data/2plate_kite`;
-the global data path is left as it was.
+its VSM settings and its transforms, loaded from a scratch copy of `data/2plate_kite`,
+which the global data path is left on, so a model built from them caches there.
 """
 function load_2plate_sys(system_name; geometry = "particle_structural_geometry.yaml")
     data_path = joinpath(mktempdir(), "2plate_kite")
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path)
-    data_path_before = get_data_path()
     set_data_path(data_path)
     set = Settings("system.yaml")
     vsm_set = SymbolicAWEModels.VortexStepMethod.VSMSettings(
@@ -250,7 +266,6 @@ function load_2plate_sys(system_name; geometry = "particle_structural_geometry.y
     end
     sys, transforms = load_authoring(joinpath(data_path, geometry);
                                      name=system_name, set)
-    set_data_path(data_path_before)
     return sys, set, vsm_set, transforms
 end
 

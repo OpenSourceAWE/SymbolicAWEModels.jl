@@ -40,49 +40,6 @@ segments:
     - [vert_segment, point_top, point_bottom, 10.0, 4.0, 100000.0, 100.0, 0.1]
 """
 
-PER_POINT_WIND_SETTINGS = """
-system:
-    log_file: "data/per_point_wind_test"
-    g_earth:     0.0
-
-solver:
-    solver: "FBDF"
-    # below the 1e-6 parity checked here: the two wind paths take different solver steps
-    abs_tol: 1e-9
-    rel_tol: 1e-9
-    relaxation: 0.6
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.958
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-
-environment:
-    rho_0: 1.225
-    v_wind: 10.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [10.0, 0.0, 0.0]
-    use_wind_vec: true
-    profile_law: 0
-"""
-
 """
 Step a fresh model on `wind_mode` and return both points' position and velocity.
 `winds` gives the per-point wind written before every step, and `point_drag=false`
@@ -110,12 +67,11 @@ end
     tmpdir = mktempdir()
     yaml_path = joinpath(tmpdir, "per_point_wind_geometry.yaml")
     write(yaml_path, PER_POINT_WIND_YAML)
-    write(joinpath(tmpdir, "settings.yaml"), PER_POINT_WIND_SETTINGS)
-    write(joinpath(tmpdir, "system.yaml"), "system:\n  sim_settings: settings.yaml\n")
 
     data_path_before = get_data_path()
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-9, rel_tol=1e-9, g_earth=0.0, use_wind_vec=true,
+                        wind_vec=[10.0, 0.0, 0.0])
     uniform = [KVec3(set.wind_vec), KVec3(set.wind_vec)]
 
     # ========================================================================

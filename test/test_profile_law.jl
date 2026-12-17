@@ -59,63 +59,9 @@ segments:
     yaml_path = joinpath(tmpdir, "test_profile_law_geometry.yaml")
     write(yaml_path, PROFILE_LAW_TEST_YAML)
 
-    # Create minimal settings file with wind profile parameters
-    settings_yaml = """
-system:
-    log_file: "data/profile_law_test"
-    g_earth: 0.0   # No gravity for wind-only tests
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.001
-    rel_tol: 0.001
-    relaxation: 0.6
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.0
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-
-environment:
-    rho_0: 1.225
-    v_wind: 10.0           # Reference wind speed [m/s]
-    upwind_dir: -90.0      # Wind blows in +x direction
-    upwind_elevation: 0.0
-    wind_vec: [10.0, 0.0, 0.0]
-    profile_law: 0         # Will be overridden per test
-    h_ref: 6.0             # Reference height for wind profile [m]
-    alpha: 0.08163         # Exponent of wind profile law
-    z0: 0.0002             # Surface roughness [m]
-"""
-    settings_path = joinpath(tmpdir, "settings.yaml")
-    write(settings_path, settings_yaml)
-
-    system_yaml = """
-system:
-  sim_settings: settings.yaml
-"""
-    system_path = joinpath(tmpdir, "system.yaml")
-    write(system_path, system_yaml)
-
-    # Set data path and load settings
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-3, rel_tol=1e-3, cd_tether=0.0,
+        v_wind=10.0, h_ref=6.0, alpha=0.08163, z0=0.0002, g_earth=0.0)
 
     # Load system structure to verify YAML loading
     sys, _ = load_authoring(yaml_path; name="profile_law_test", set=set)

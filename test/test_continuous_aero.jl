@@ -27,15 +27,14 @@ using KiteUtils
 using LinearAlgebra
 
 """
-    load_continuous_sys(data_path, set; billowing)
+    load_continuous_sys(; billowing)
 
-`SystemDefinition` for the particle 2plate kite, its VSM settings and its wings'
-aero modes, each a [`ContinuousAero`](@ref), with the VSM spanwise distribution
+`SystemDefinition` for the particle 2plate kite, its settings, its VSM settings and its
+wings' aero modes, each a [`ContinuousAero`](@ref), with the VSM spanwise distribution
 either left at the file's `SPLIT_PROVIDED` or switched to `BILLOWING`.
 """
-function load_continuous_sys(data_path, set; billowing)
-    vsm_set = VortexStepMethod.VSMSettings(
-        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
+function load_continuous_sys(; billowing)
+    sys, set, vsm_set = load_2plate_sys("continuous_test")
     if billowing
         for vsm_wing_settings in vsm_set.wings
             vsm_wing_settings.spanwise_panel_distribution =
@@ -43,26 +42,17 @@ function load_continuous_sys(data_path, set; billowing)
             vsm_wing_settings.billowing_percentage = 8.0
         end
     end
-    sys, _ = load_authoring(
-        joinpath(data_path, "particle_structural_geometry.yaml");
-        name="continuous_test", set)
     aero = Dict(wing.name => ContinuousAero() for wing in sys.wings)
-    return sys, vsm_set, aero
+    return sys, set, vsm_set, aero
 end
 
 @testset "ContinuousAero" begin
-    tmpdir = mktempdir()
-    data_path = joinpath(tmpdir, "2plate_kite")
-    cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force=true)
-    set_data_path(data_path)
-    set = Settings("system.yaml")
-
     @testset "BILLOWING is required" begin
-        sys, vsm_set, aero = load_continuous_sys(data_path, set; billowing=false)
+        sys, set, vsm_set, aero = load_continuous_sys(; billowing=false)
         @test_throws ErrorException SymbolicAWEModel(set, sys; vsm_set, aero)
     end
 
-    sys, vsm_set, aero = load_continuous_sys(data_path, set; billowing=true)
+    sys, set, vsm_set, aero = load_continuous_sys(; billowing=true)
     sam = SymbolicAWEModel(set, sys; vsm_set, aero)
     mode = sam.aero[1]
     n_panels = length(mode.vsm_aero.panels)
@@ -85,6 +75,5 @@ end
         end
     end
 
-    rm(tmpdir; recursive=true, force=true)
 end
 nothing

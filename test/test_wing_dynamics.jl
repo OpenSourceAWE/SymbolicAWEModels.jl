@@ -85,46 +85,6 @@ segments:
     "      aero_z_offset: 0.0" => "      aero_z_offset: 0.0\n      extra_mass: 2.0\n" *
                                "      unit_inertia: [0.5, 0.5, 0.5, 0.0, 0.0, 0.0]")
 
-SETTINGS_YAML = """
-system:
-    log_file: "data/wing_test"
-    g_earth: 9.81
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.0001
-    rel_tol: 0.0001
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "wing_test"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.958
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0
-"""
-
 # ==================== HELPERS ==================== #
 
 """Hamilton product of quaternions [w, x, y, z]."""
@@ -205,29 +165,14 @@ function winged_mass(set; fixed)
 end
 
 @testset "Wing Dynamics" begin
-    pkg_root = dirname(@__DIR__)
-    src_data_path = joinpath(
-        pkg_root, "data", "2plate_kite")
-
     tmpdir = mktempdir()
-    data_path = joinpath(tmpdir, "2plate_kite")
-    cp(src_data_path, data_path; force=true)
-
-    settings_path = joinpath(data_path, "settings.yaml")
-    write(settings_path, SETTINGS_YAML)
-    system_path = joinpath(data_path, "system.yaml")
-    write(system_path,
-        "system:\n  sim_settings: settings.yaml\n")
-
-    set_data_path(data_path)
-    set = Settings("system.yaml")
-
+    set_data_path(tmpdir)
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4)
     vsm_set = VortexStepMethod.VSMSettings(
-        joinpath(data_path, "vsm_settings.yaml");
-        data_prefix=false
-    )
+        joinpath(dirname(@__DIR__), "data", "2plate_kite", "vsm_settings.yaml");
+        data_prefix=false)
 
-    yaml_path = joinpath(data_path, "wing_freefall.yaml")
+    yaml_path = joinpath(tmpdir, "wing_freefall.yaml")
     write(yaml_path, WING_FREEFALL_YAML)
 
     sys, transforms = load_authoring(
@@ -478,7 +423,7 @@ end
     # hangs on its hook, and nothing else.
 
     @testset "Hanging wing weighs its total_mass" begin
-        hanging_path = joinpath(data_path, "wing_hanging.yaml")
+        hanging_path = joinpath(tmpdir, "wing_hanging.yaml")
         write(hanging_path, WING_HANGING_YAML)
         hanging, hanging_transforms = load_authoring(hanging_path;
             name="wing_hanging", set)

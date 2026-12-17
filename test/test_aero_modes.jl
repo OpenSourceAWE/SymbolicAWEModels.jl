@@ -582,7 +582,6 @@ end
 @testset "A rigid wing's baseline" begin
     sys, set, vsm_set, transforms = load_2plate_sys("rigid_baseline";
         geometry="rigid_structural_geometry.yaml")
-    set_data_path(mktempdir())
     set.v_wind = 15.0
     """The 2plate kite as a rigid body under `mode`, initialised."""
     function rigid_kite(mode)
