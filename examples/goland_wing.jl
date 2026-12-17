@@ -141,14 +141,14 @@ function start_in_wind!(sam, speed)
 end
 
 """
-    wing_modes(sam, speed; least_damping=1e-5) -> Vector{ComplexF64}
+    wing_modes(sam, speed; least_damping=1e-9) -> Vector{ComplexF64}
 
 The oscillations of the wing `sam` started in wind of `speed` [m/s]
 ([`start_in_wind!`](@ref)), slowest first, each as its growth rate [1/s] plus `im` times its
 angular frequency [rad/s]. A mode whose damping ratio is below `least_damping` either way is
 one the air does not act on, such as a sideways one, and is left out.
 """
-function wing_modes(sam, speed; least_damping=1e-5)
+function wing_modes(sam, speed; least_damping=1e-9)
     start_in_wind!(sam, speed)
     modes = filter(eigvals(state_jacobian(sam))) do mode
         imag(mode) > 1e-6 && abs(real(mode)) > least_damping * abs(mode)
