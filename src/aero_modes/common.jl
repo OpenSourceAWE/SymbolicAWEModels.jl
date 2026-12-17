@@ -198,11 +198,15 @@ its angle of attack before the polars are read; `nothing` leaves them steady.
 callables; the panels then read their lift between attached and separated flow and
 fill the returned `lag_slots` ([`separation_panel_eqs`](@ref)), which are `nothing`
 without them.
+
+`plate_loads` is each panel's non-circulatory `(force, couple)`
+([`plate_loads`](@ref)), or `nothing`.
 """
 function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
                                vind_p, chord_w, cl, cd, cm, spanwise, scale;
                                delta=nothing, sec_dva=nothing, deficiency=nothing,
-                               separation=nothing, separation_polars=nothing)
+                               separation=nothing, separation_polars=nothing,
+                               plate_loads=nothing)
     n_panels = length(sec_le) - 1
     slots = panel_force_slots(n_panels)
     lag_slots = separation === nothing ? nothing : separation_slots(n_panels)
@@ -220,7 +224,8 @@ function build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho,
             (PanelPolar(cl, i), PanelPolar(cd, i), PanelPolar(cm, i)),
             spanwise, scale, chord_w[i],
             delta === nothing ? nothing : delta[i],
-            deficiency === nothing ? 0.0 : deficiency[i], held))
+            deficiency === nothing ? 0.0 : deficiency[i], held,
+            plate_loads === nothing ? nothing : plate_loads[i]))
         separation === nothing || append!(eqs, separation_panel_eqs(lag_slots, slots, i,
             PanelPolar(separation_polars[3], i), separation[i].stall_shift))
     end
@@ -282,7 +287,9 @@ before feeding it to the next.
 the 2-argument polars. `deficiency` is the panel's Wagner lag subtracted from
 `alpha` to give the `alpha_eff` the polars read; the geometric `alpha` still sets
 the force directions. `separation` is `nothing` or the panel's held separation with
-its attached and separated lift polars ([`panel_lift`](@ref)).
+its attached and separated lift polars ([`panel_lift`](@ref)). `plate_load` is `nothing`
+or the panel's non-circulatory `(force, couple)` along `z_airf` ([`plate_load_eqs`](@ref)),
+added to what the polars give.
 
 `dva_1`/`dva_2` are the sections' trailing minus leading edge apparent wind, giving
 the panel the pitch rate its `VortexStepMethod.flow_curvature_cm` moment increment
@@ -295,7 +302,8 @@ whole-wing system (looped by [`build_panel_force_eqs`](@ref)) and a per-panel
 component compiled once and instantiated for each panel.
 """
 function panel_force_eqs(slots, i, sections, flow, polars, spanwise, scale,
-                         chord_weight, delta, deficiency=0.0, separation=nothing)
+                         chord_weight, delta, deficiency=0.0, separation=nothing,
+                         plate_load=nothing)
     (; x_airf, y_airf, z_airf, v_eff, chord, width, alpha, alpha_eff, q_dyn,
        pitch_rate, dir_lift, dir_drag, panel_force, panel_couple,
        curvature_couple) = slots
@@ -322,6 +330,8 @@ function panel_force_eqs(slots, i, sections, flow, polars, spanwise, scale,
         panel_lift(cl, alpha_eff[i], delta, separation),
         evaluate_polar(cd, alpha_eff[i], delta), moment_coeff, scale)
 
+    plate_force, plate_couple = plate_load === nothing ? (0.0, 0.0) : plate_load
+
     return [
         chord[i] ~ axes.chord;
         width[i] ~ axes.width;
@@ -335,9 +345,9 @@ function panel_force_eqs(slots, i, sections, flow, polars, spanwise, scale,
         pitch_rate[i] ~ pitch_rate_rhs;
         dir_lift[:, i] ~ dirs.dir_lift;
         dir_drag[:, i] ~ dirs.dir_drag;
-        panel_force[:, i] ~ loads.force;
-        panel_couple[:, i] ~ VortexStepMethod.panel_couple_force(
-            moment_coeff, q_dyn[i], chord[i], width[i], scale) .*
+        panel_force[:, i] ~ loads.force .+ plate_force .* bound_axes.z_airf;
+        panel_couple[:, i] ~ (VortexStepMethod.panel_couple_force(
+            moment_coeff, q_dyn[i], chord[i], width[i], scale) + plate_couple) .*
             bound_axes.z_airf;
         curvature_couple[:, i] ~ VortexStepMethod.panel_couple_force(
             curvature, q_dyn[i], chord[i], width[i], scale) .* bound_axes.z_airf]
@@ -407,6 +417,23 @@ Whether the separation lag of a wing flown with aero `mode` also delays stall
 stall_delay_enabled(mode) = separation_enabled(mode) && unsteady_aero(mode).stall_delay
 
 """
+    noncirculatory_enabled(mode) -> Bool
+
+Whether the panels of a wing flown with aero `mode` carry thin-airfoil theory's
+non-circulatory loads ([`plate_load_eqs`](@ref)).
+"""
+noncirculatory_enabled(mode) = unsteady_aero(mode).noncirculatory
+
+"""
+    unsteady_states_enabled(mode) -> Bool
+
+Whether a wing flown with aero `mode` carries states of its unsteady aerodynamics, of a
+lag or of the non-circulatory loads.
+"""
+unsteady_states_enabled(mode) =
+    wagner_enabled(mode) || separation_enabled(mode) || noncirculatory_enabled(mode)
+
+"""
     panel_chord_width(mode) -> (chord, width)
 
 Each refined panel's mean chord and quarter-chord width [m] read off the frozen VSM
@@ -447,14 +474,22 @@ end
 """
     panel_apparent_mass(mode, rho) -> Vector{SimFloat}
 
-The entrained air [kg] of each refined panel of aero `mode` at air density `rho`: the
-thin-plate added mass per unit span `ρ·π·(c/2)²` taken over the panel's width, which is
-the fluid a flat plate carries with it when it accelerates normal to itself.
+The entrained air [kg] of each refined panel of aero `mode` at air density `rho`
+([`entrained_mass`](@ref)).
 """
 function panel_apparent_mass(mode, rho)
     chord, width = panel_chord_width(mode)
-    return @. rho * π * chord^2 * width / 4
+    return entrained_mass.(chord, width, rho)
 end
+
+"""
+    entrained_mass(chord, width, rho)
+
+The air [kg] a flat plate of `chord` [m] and `width` [m] carries with it when it
+accelerates normal to itself in air of density `rho`: the thin-plate added mass per unit
+span `ρ·π·(c/2)²` over its width.
+"""
+entrained_mass(chord, width, rho) = rho * π * chord^2 * width / 4
 
 """
     apply_apparent_mass!(sam)
@@ -463,8 +498,9 @@ Give the nodes of each wing of the running `sam` the air they entrain, scaled by
 [`UnsteadyAero`](@ref) `apparent_mass`, as the `apparent_mass` of whatever integrates
 them ([`apparent_mass_carriers`](@ref)). Each panel's [`panel_apparent_mass`](@ref), at
 the air density at the wing, is spread over the nodes by the weights that carry its
-force ([`aero_scatter_entries`](@ref)). A carrier of no entrained air gets zero. Writes
-only values that change, and nothing before `init!` builds the integrator.
+force ([`aero_scatter_entries`](@ref)). A carrier of no entrained air gets zero, and a
+fixed one is left alone, as nothing accelerates it. Writes only values that change, and
+nothing before `init!` builds the integrator.
 """
 function apply_apparent_mass!(sam)
     isnothing(sam.integrator) && return nothing
@@ -473,6 +509,7 @@ function apply_apparent_mass!(sam)
         add_apparent_mass!(totals, sam, wing_idx)
     end
     for ((collection, idx), mass) in totals
+        getproperty(sam.definition, collection)[idx].fixed && continue
         run_value(sam, collection, idx, :apparent_mass) == mass && continue
         set_run_value!(sam, collection, idx, :apparent_mass, mass)
     end
@@ -539,18 +576,27 @@ end
 """
     validate_lags(mode, sam, wing_idx)
 
-Refuse the unsteady lags wing `wing_idx` of `sam` asks of aero `mode` but cannot carry: any
-lag outside a particle wing whose mode reads its polars per panel, and a separation lag
-on a panel flown with flap polars or on one whose lift polar VortexStepMethod could not
-split into attached and separated flow.
+Refuse the unsteady corrections wing `wing_idx` of `sam` asks of aero `mode` but cannot
+carry: any lag or non-circulatory load outside a particle wing whose mode reads its polars
+per panel, non-circulatory loads without the solver's pitch-rate moment or beside an
+apparent mass, and a separation lag on a panel flown with flap polars or on one whose lift
+polar VortexStepMethod could not split into attached and separated flow.
 """
 function validate_lags(mode, sam, wing_idx)
-    wagner_enabled(mode) || separation_enabled(mode) || return nothing
+    unsteady_states_enabled(mode) || return nothing
     name = sam.definition.wings[wing_idx].name
     (supports_panel_decomposition(mode) &&
      body_dynamics_type(sam, wing_body(sam, wing_idx)) == PARTICLE_DYNAMICS) || error(
-        "Wing $name: unsteady lags need a PARTICLE_DYNAMICS wing flown with " *
-        "ContinuousAero or AeroPressure, not $(typeof(mode)).")
+        "Wing $name: unsteady lags and non-circulatory loads need a PARTICLE_DYNAMICS " *
+        "wing flown with ContinuousAero or AeroPressure, not $(typeof(mode)).")
+    if noncirculatory_enabled(mode)
+        flow_curvature_enabled(mode) || error(
+            "Wing $name: the non-circulatory loads include the pitch-rate moment of the " *
+            "VSM solver; set `flow_curvature: true` in its solver settings.")
+        unsteady_aero(mode).apparent_mass == 0 || error(
+            "Wing $name: `noncirculatory` already carries the entrained air of " *
+            "`apparent_mass`; use one of the two.")
+    end
     separation_enabled(mode) || return nothing
     for (i, panel) in enumerate(mode.vsm_aero.panels)
         panel.aero_model == VortexStepMethod.POLAR_MATRICES && error(
@@ -578,77 +624,59 @@ function lag_units(mode, scope::LagScope)
 end
 
 """
-    lag_unit_sections(panels) -> Vector{Int}
+    wagner_deficiencies(mode) -> (deficiency, panel_deficiency)
 
-The refined sections bounding the refined `panels` of one lag unit, whose inflow it
-averages.
+The Wagner lag's `deficiency` [rad] of aero `mode`'s wing, one per lag unit
+([`lag_units`](@ref)), and the one each refined panel subtracts from its angle of attack.
+`nothing` twice for a wing without the lag.
 """
-lag_unit_sections(panels) = unique([panels; panels .+ 1])
-
-"""
-    build_lag_frames!(mode)
-
-Write into each column of `mode.lag_frame` the reference its panel's Wagner lag unit
-([`lag_units`](@ref)) measures its angle of attack against, `[x_ref; z_ref; chord_ref]`:
-the unit's mean chordwise and normal directions in body frame and its mean chord [m],
-averaged over the frozen VSM mesh. Each panel contributes the axes
-`VortexStepMethod.panel_axes` builds at its [`chord_blend_weights!`](@ref) blend weight,
-which are the axes the panel itself carries.
-"""
-function build_lag_frames!(mode)
-    refined = mode.vsm_wing.refined_sections
-    chord, width = panel_chord_width(mode)
-    weight = chord_blend_weights!(similar(width), width)
-    for panels in lag_units(mode, unsteady_aero(mode).wagner)
-        x_ref = zeros(SimFloat, 3)
-        z_ref = zeros(SimFloat, 3)
-        for i in panels
-            left, right = refined[i], refined[i + 1]
-            axes = VortexStepMethod.panel_axes(left.LE_point, left.TE_point,
-                                               right.LE_point, right.TE_point, weight[i])
-            x_ref .+= axes.x_airf
-            z_ref .+= axes.z_airf
-        end
-        mean_chord = sum(chord[panels]) / length(panels)
-        frame = [x_ref ./ norm(x_ref); z_ref ./ norm(z_ref); mean_chord]
-        for i in panels
-            mode.lag_frame[:, i] .= frame
-        end
+function wagner_deficiencies(mode)
+    units = lag_units(mode, unsteady_aero(mode).wagner)
+    isempty(units) && return nothing, nothing
+    @variables wagner_deficiency(t)[1:length(units)]
+    panel_deficiency = Vector{Any}(undef, Int(mode.vsm_wing.n_panels))
+    for (unit, panels) in enumerate(units)
+        panel_deficiency[panels] .= wagner_deficiency[unit]
     end
-    return nothing
+    return wagner_deficiency, panel_deficiency
 end
 
-"""
-    lag_reference(frame) -> (x_ref, z_ref, chord_ref)
-
-The chordwise and normal directions and the chord a lag unit's column of `lag_frame`
-holds ([`build_lag_frames!`](@ref)).
-"""
-lag_reference(frame) = (collect(frame[1:3]), collect(frame[4:6]), frame[7])
+"""Each panel's value of a quantity given per section: the mean of `values` at the two
+sections bounding it."""
+panel_midpoints(values) =
+    [0.5 .* (values[i] .+ values[i + 1]) for i in 1:(length(values) - 1)]
 
 """
-    wagner_wing_eqs(sam, wing_idx, sec_va, params) -> (eqs, vars, deficiency, initial)
+    free_stream_angle(slots, i, va) -> Num
 
-The Wagner lag of wing `wing_idx` of `sam` from its live section inflow, one set of states
-per lag unit ([`lag_units`](@ref)), with `deficiency` the one each panel reads, or an
-empty set and `nothing` when the wing carries no lag. Each unit's apparent wind is the
-mean of `sec_va` over its sections, measured against its column of `lag_frame`.
+The angle of attack [rad] of the apparent wind `va` on panel `i`'s live airfoil axes in
+the [`panel_force_slots`](@ref) `slots`. It carries no induced velocity, so it sits a
+downwash off the panel's `alpha`, and it turns with the panel as the wing deforms.
 """
-function wagner_wing_eqs(sam, wing_idx, sec_va, params)
+free_stream_angle(slots, i, va) = VortexStepMethod.inflow_angle(
+    va, collect(slots.y_airf[:, i]), collect(slots.z_airf[:, i]))
+
+"""
+    wagner_wing_eqs(sam, wing_idx, deficiency, slots, sec_va, params)
+        -> (eqs, vars, initial)
+
+The Wagner lag of wing `wing_idx` of `sam`, one set of states per lag unit
+([`lag_units`](@ref)) writing its `deficiency` ([`wagner_deficiencies`](@ref)), or empty
+for a wing without the lag. Each unit lags the mean [`free_stream_angle`](@ref) of its
+panels in the section inflow `sec_va`, sampled at three-quarter chord, at their mean
+speed and chord in the [`panel_force_slots`](@ref) `slots`.
+"""
+function wagner_wing_eqs(sam, wing_idx, deficiency, slots, sec_va, params)
+    deficiency === nothing && return (Equation[], Any[], Dict())
     mode = sam.aero[wing_idx]
     units = lag_units(mode, unsteady_aero(mode).wagner)
-    isempty(units) && return (Equation[], Any[], nothing, Dict())
-    frame = params.wings[wing_idx].aero.lag_frame
-    va_refs = [sum(sec_va[lag_unit_sections(panels)]) ./ length(lag_unit_sections(panels))
-               for panels in units]
-    references = [lag_reference(frame[:, first(panels)]) for panels in units]
-    eqs, vars, lag, defaults = wagner_lag_eqs(wagner_gain_params(params, wing_idx),
-        wagner_rate_params(params, wing_idx), va_refs, references)
-    unit_of = zeros(Int, Int(mode.vsm_wing.n_panels))
-    for (unit, panels) in enumerate(units)
-        unit_of[panels] .= unit
-    end
-    return eqs, vars, [lag[unit] for unit in unit_of], defaults
+    panel_va = panel_midpoints(sec_va)
+    angles = [free_stream_angle(slots, i, va) for (i, va) in enumerate(panel_va)]
+    speeds = [smooth_norm(va) for va in panel_va]
+    return wagner_lag_eqs(wagner_gain_params(params, wing_idx),
+        wagner_rate_params(params, wing_idx), deficiency,
+        unit_means(angles, units), unit_means(speeds, units),
+        unit_means(slots.chord, units))
 end
 
 """
@@ -680,16 +708,17 @@ function lag_params(sam, wing_idx, params)
     aero = params.wings[wing_idx].aero
     declared = Any[]
     wagner_enabled(mode) && append!(declared, Any[wagner_gain_params(params, wing_idx),
-        wagner_rate_params(params, wing_idx), aero.lag_frame])
+        wagner_rate_params(params, wing_idx)])
     separation_enabled(mode) && append!(declared, Any[aero.unsteady.separation_chords,
         aero.unsteady.separation_start, aero.cl_attached, aero.cl_separated,
         aero.static_separation])
     stall_delay_enabled(mode) && push!(declared, aero.unsteady.stall_delay_chords)
+    noncirculatory_enabled(mode) && push!(declared, aero.unsteady.noncirculatory_chords)
     return declared
 end
 
 """
-    wagner_lag_eqs(gains, rates, va_refs, references) -> (eqs, vars, deficiency, initial)
+    wagner_lag_eqs(gains, rates, deficiency, alpha, speed, chord) -> (eqs, vars, initial)
 
 Two-state Wagner lift lags, one per lag unit. A step in angle of attack does not build
 its full circulatory lift at once; Wagner's indicial function
@@ -702,35 +731,29 @@ Driving two states with `dxᵢ/ds = α - bᵢ·xᵢ` and reading the deficiency
 time with `s = ∫2·v/c·dt` gives the emitted `D(xᵢ)`. Steady flow puts `xᵢ` at `α/bᵢ`,
 which is what the returned defaults set, so a model starts trimmed.
 
-`gains` and `rates` are the wing's registered `(A₁, A₂)` and `(b₁, b₂)`. Unit `u`'s angle
-is that of its mean body-frame apparent wind `va_refs[u]` against its
-`references[u] = (x_ref, z_ref, chord_ref)`. It carries no induced velocity, so it sits
-a downwash off the panels'; only changes in it drive the lag. Each unit's `deficiency`
-shifts the angle of attack of its panels in [`panel_force_eqs`](@ref), so they lag
-together.
+`gains` and `rates` are the wing's registered `(A₁, A₂)` and `(b₁, b₂)`. Unit `u` lags
+the angle `alpha[u]` [rad] at `speed[u]` [m/s] and `chord[u]` [m] and writes
+`deficiency[u]`, which shifts the angle of attack of its panels in
+[`panel_force_eqs`](@ref), so they lag together.
 """
-function wagner_lag_eqs(gains, rates, va_refs, references)
-    n = length(va_refs)
+function wagner_lag_eqs(gains, rates, deficiency, alpha, speed, chord)
+    n = length(alpha)
     vars = @variables(wagner_state(t)[1:2, 1:n], wagner_alpha(t)[1:n],
-                      wagner_speed(t)[1:n], wagner_deficiency(t)[1:n])
-    state, alpha_ref, speed, deficiency = vars
+                      wagner_speed(t)[1:n])
+    state, lagged_alpha, lag_speed = vars
     eqs = Equation[]
     steady = Matrix{Any}(undef, 2, n)
     for unit in 1:n
-        x_ref, z_ref, chord_ref = references[unit]
-        va_ref = va_refs[unit]
-        alpha_rhs = atan(dot(va_ref, z_ref), dot(va_ref, x_ref))
-        push!(eqs, alpha_ref[unit] ~ alpha_rhs, speed[unit] ~ smooth_norm(collect(va_ref)))
+        push!(eqs, lagged_alpha[unit] ~ alpha[unit], lag_speed[unit] ~ speed[unit])
         for i in 1:2
-            push!(eqs, D(state[i, unit]) ~ (2 * speed[unit] / chord_ref) *
-                (alpha_ref[unit] - rates[i] * state[i, unit]))
-            steady[i, unit] = alpha_rhs / rates[i]
+            push!(eqs, D(state[i, unit]) ~ (2 * lag_speed[unit] / chord[unit]) *
+                (lagged_alpha[unit] - rates[i] * state[i, unit]))
+            steady[i, unit] = alpha[unit] / rates[i]
         end
-        push!(eqs, deficiency[unit] ~ sum(gains[i] * (alpha_ref[unit] - rates[i] *
+        push!(eqs, deficiency[unit] ~ sum(gains[i] * (lagged_alpha[unit] - rates[i] *
                                                       state[i, unit]) for i in 1:2))
     end
-    return eqs, Any[state, alpha_ref, speed, deficiency], deficiency,
-           Dict(state => steady)
+    return eqs, Any[vars..., deficiency], Dict(state => steady)
 end
 
 """
@@ -769,15 +792,15 @@ function separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params
     mode = sam.aero[wing_idx]
     units = lag_units(mode, unsteady_aero(mode).separation)
     unsteady = params.wings[wing_idx].aero.unsteady
-    unit_mean(values) = [panel_mean(values, panels) for panels in units]
-    speed, chord = unit_mean(lag_slots.speed), unit_mean(lag_slots.lag_chord)
+    speed = unit_means(lag_slots.speed, units)
+    chord = unit_means(lag_slots.lag_chord, units)
     eqs, defaults = separation_lag_eqs(unsteady.separation_chords,
-        unsteady.separation_start, separation, unit_mean(lag_slots.static_separation),
-        speed, chord)
+        unsteady.separation_start, separation,
+        unit_means(lag_slots.static_separation, units), speed, chord)
     vars = Any[separation; values(lag_slots)...]
     if stall_delay_enabled(mode)
         delay_eqs, delay_vars, delay_defaults = stall_delay_eqs(
-            unsteady.stall_delay_chords, unit_mean(slots.alpha_eff), speed, chord)
+            unsteady.stall_delay_chords, unit_means(slots.alpha_eff, units), speed, chord)
         append!(eqs, delay_eqs)
         append!(vars, delay_vars)
         merge!(defaults, delay_defaults)
@@ -785,8 +808,10 @@ function separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params
     return eqs, vars, defaults
 end
 
-"""The mean of the symbolic per-panel `values` over `panels`."""
-panel_mean(values, panels) = sum(values[i] for i in panels) / length(panels)
+"""The mean of the symbolic per-panel `values` over the panels of each of the lag `units`
+([`lag_units`](@ref))."""
+unit_means(values, units) =
+    [sum(values[i] for i in panels) / length(panels) for panels in units]
 
 """
     separation_polars(params, wing_idx)
@@ -881,6 +906,83 @@ separation_panel_eqs(lag_slots, slots, i, static_polar, stall_shift) = [
     lag_slots.static_separation[i] ~ static_polar(slots.alpha_eff[i] - stall_shift);
     lag_slots.speed[i] ~ smooth_norm(collect(slots.v_eff[:, i]));
     lag_slots.lag_chord[i] ~ slots.chord[i]]
+
+"""
+    plate_load_slots(mode)
+
+The per-panel quantities of the non-circulatory loads of aero `mode`'s wing, written by
+[`plate_load_eqs`](@ref), or `nothing` for a wing without them: the normal apparent wind
+at mid-chord `normal_speed` [m/s], the states `delayed_normal_speed` and
+`delayed_pitch_rate` following it and the pitch rate, and the `plate_force` and
+`plate_couple` [N] they give.
+"""
+function plate_load_slots(mode)
+    noncirculatory_enabled(mode) || return nothing
+    n_panels = Int(mode.vsm_wing.n_panels)
+    @variables(normal_speed(t)[1:n_panels], delayed_normal_speed(t)[1:n_panels],
+               delayed_pitch_rate(t)[1:n_panels], plate_force(t)[1:n_panels],
+               plate_couple(t)[1:n_panels])
+    return (; normal_speed, delayed_normal_speed, delayed_pitch_rate, plate_force,
+            plate_couple)
+end
+
+"""The `(force, couple)` of every panel in the [`plate_load_slots`](@ref) `plate`."""
+plate_loads(::Nothing) = nothing
+plate_loads(plate) = collect(zip(plate.plate_force, plate.plate_couple))
+
+"""
+    plate_wing_eqs(sam, wing_idx, plate, slots, sec_va, sec_rho, params)
+        -> (eqs, vars, initial)
+
+The non-circulatory loads of wing `wing_idx` of `sam`, writing every column of the
+[`plate_load_slots`](@ref) `plate` ([`plate_load_eqs`](@ref)) from the section inflow
+`sec_va` and density `sec_rho`. Empty for a wing without them.
+"""
+function plate_wing_eqs(sam, wing_idx, plate, slots, sec_va, sec_rho, params)
+    plate === nothing && return (Equation[], Any[], Dict())
+    chords = params.wings[wing_idx].aero.unsteady.noncirculatory_chords
+    scale = 1.0 + sam.aero[wing_idx].aero_scale_chord
+    eqs = Equation[]
+    for (i, (va, rho)) in enumerate(zip(panel_midpoints(sec_va), panel_midpoints(sec_rho)))
+        append!(eqs, plate_load_eqs(plate, slots, i, va, rho, chords, scale))
+    end
+    return eqs, Any[values(plate)...],
+           Dict(plate.delayed_normal_speed => collect(plate.normal_speed),
+                plate.delayed_pitch_rate => collect(slots.pitch_rate))
+end
+
+"""
+    plate_load_eqs(plate, slots, i, va, rho, chords, scale)
+
+The non-circulatory lift and moment of thin-airfoil theory on panel `i` (Theodorsen 1935):
+the air a flat plate entrains, `m` ([`entrained_mass`](@ref)), resists the rate of the
+normal apparent wind at mid-chord, `F = m·ẇ` along `z_airf` there, and the rate of the
+pitch rate, `M = -m·(c²/32)·q̇`. With `w = V·α + ...` the first holds the lift `m·V·α̇` of a
+pitching section besides its heave inertia. The pitch-rate moment `-m·V·(c/4)·q` is
+`VortexStepMethod.flow_curvature_cm`, already in [`panel_force_eqs`](@ref).
+
+Both rates are measured by a state that follows its quantity `chords` chords of travel
+behind, so no acceleration enters the right-hand side and the load vanishes in steady
+flow, where the returned defaults start it. `va` is the panel's apparent wind at
+three-quarter chord and `rho` its density; the force is handed to the panel at its quarter
+chord with the couple that moves it there.
+"""
+function plate_load_eqs(plate, slots, i, va, rho, chords, scale)
+    chord, width, pitch_rate = slots.chord[i], slots.width[i], slots.pitch_rate[i]
+    to_mid_chord = (COLLOCATION_CHORD_FRAC - 0.5) * chord
+    follow_rate = smooth_norm(va) / (chords * chord)
+    normal_lead = plate.normal_speed[i] - plate.delayed_normal_speed[i]
+    pitch_lead = pitch_rate - plate.delayed_pitch_rate[i]
+    entrained = scale * entrained_mass(chord, width, rho)
+    return [
+        plate.normal_speed[i] ~ dot(va, collect(slots.z_airf[:, i])) -
+                                to_mid_chord * pitch_rate;
+        D(plate.delayed_normal_speed[i]) ~ follow_rate * normal_lead;
+        D(plate.delayed_pitch_rate[i]) ~ follow_rate * pitch_lead;
+        plate.plate_force[i] ~ entrained * follow_rate * normal_lead;
+        plate.plate_couple[i] ~ -entrained * follow_rate * chord / 32 * pitch_lead -
+                                plate.plate_force[i] / 4]
+end
 
 """
     panel_lift(cl, alpha, delta, separation)
@@ -1236,16 +1338,13 @@ end
 """
     size_frozen_panel_buffers!(mode, n_panels)
 
-Size the per-panel buffers every live VSM mode freezes — the induced velocity, the
-chord blend weight and the lag references — reallocating only when the refined mesh
-changed. The chord weights start at the midpoint, which is what they are on a
-uniformly panelled wing.
+Size the per-panel buffers every live VSM mode freezes — the induced velocity and the
+chord blend weight — reallocating only when the refined mesh changed. The chord weights
+start at the midpoint, which is what they are on a uniformly panelled wing.
 """
 function size_frozen_panel_buffers!(mode, n_panels::Int)
     size(mode.v_ind) == (3, n_panels) ||
         (mode.v_ind = zeros(SimFloat, 3, n_panels))
-    size(mode.lag_frame) == (7, n_panels) ||
-        (mode.lag_frame = zeros(SimFloat, 7, n_panels))
     length(mode.chord_weight) == n_panels ||
         (mode.chord_weight = fill(SimFloat(0.5), n_panels))
     return nothing
@@ -2188,39 +2287,60 @@ end
 Start every wing's unsteady lags in the initial state of the ODE `problem` from the run
 `sam`: each separation state at its `separation_start`, each Wagner state `xᵢ` at the
 steady `α/bᵢ` of its unit's reference angle ([`wagner_lag_eqs`](@ref)) at that initial
-state, each stall delay at its unit's angle there ([`stall_delay_eqs`](@ref)). `prob`
-holds where they sit ([`LagSlots`](@ref)).
+state, each stall delay at its unit's angle there ([`stall_delay_eqs`](@ref)) and each
+non-circulatory load at its panel's motion ([`plate_load_eqs`](@ref)). `prob` holds where
+they sit ([`LagSlots`](@ref)).
 """
 function seed_lag_states!(problem, prob, sam)
     for (wing_idx, slots) in enumerate(prob.lag_slots)
         unsteady = unsteady_aero(sam.aero[wing_idx])
         problem.u0[slots.separation] .= unsteady.separation_start
-        if !isnothing(slots.wagner_alpha)
-            alpha = slots.wagner_alpha(problem)
-            for unit in axes(slots.wagner, 2), i in 1:2
-                problem.u0[slots.wagner[i, unit]] = alpha[unit] / unsteady.wagner_rates[i]
-            end
-        end
-        isnothing(slots.stall_alpha) ||
-            (problem.u0[slots.delayed_alpha] .= slots.stall_alpha(problem))
+        steady_lag_states!(problem.u0, problem, slots, unsteady)
     end
     return nothing
 end
 
 """
-    settle_stall_delay!(integrator, sam)
+    steady_lag_states!(u0, source, slots, unsteady)
 
-Restart `integrator` with every stall delay of `sam` steady at the angle of attack its
-panels have with the induced velocity last solved ([`stall_delay_eqs`](@ref)).
+Write into `u0`, the state of the ODE problem or integrator `source`, the Wagner, stall
+delay and non-circulatory load states of a wing that has always moved as it does there.
+The stall delay follows an angle the Wagner lag shifts, so it is written after it. `slots`
+is the wing's [`LagSlots`](@ref) and `unsteady` its [`UnsteadyAero`](@ref).
 """
-function settle_stall_delay!(integrator, sam)
-    all(slots -> isnothing(slots.stall_alpha), sam.prob.lag_slots) && return nothing
-    u0 = copy(integrator.u)
-    for slots in sam.prob.lag_slots
-        isnothing(slots.stall_alpha) ||
-            (u0[slots.delayed_alpha] .= slots.stall_alpha(integrator))
+function steady_lag_states!(u0, source, slots, unsteady)
+    if !isnothing(slots.wagner_alpha)
+        alpha = slots.wagner_alpha(source)
+        for unit in axes(slots.wagner, 2), i in 1:2
+            u0[slots.wagner[i, unit]] = alpha[unit] / unsteady.wagner_rates[i]
+        end
     end
-    OrdinaryDiffEqCore.reinit!(integrator, u0; t0=integrator.t, reinit_dae=true)
+    isnothing(slots.stall_alpha) || (u0[slots.delayed_alpha] .= slots.stall_alpha(source))
+    isnothing(slots.plate_motion) ||
+        (u0[slots.delayed_motion] .= slots.plate_motion(source))
+    return nothing
+end
+
+"""Whether a wing with the [`LagSlots`](@ref) `slots` has any state that
+[`steady_lag_states!`](@ref) writes."""
+has_delays(slots) = !all(isempty, (slots.wagner, slots.delayed_alpha,
+                                   slots.delayed_motion))
+
+"""
+    settle_delays!(integrator, sam)
+
+Restart `integrator` with the [`steady_lag_states!`](@ref) of every wing of `sam` at the
+induced velocity and the panel axes the last VSM solve left, which
+[`seed_lag_states!`](@ref) runs before.
+"""
+function settle_delays!(integrator, sam)
+    any(has_delays, sam.prob.lag_slots) || return nothing
+    for (wing_idx, slots) in enumerate(sam.prob.lag_slots)
+        steady_lag_states!(integrator.u, integrator, slots,
+                           unsteady_aero(sam.aero[wing_idx]))
+    end
+    OrdinaryDiffEqCore.reinit!(integrator, copy(integrator.u); t0=integrator.t,
+                               reinit_dae=true)
     return nothing
 end
 

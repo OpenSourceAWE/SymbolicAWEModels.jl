@@ -109,7 +109,12 @@ function monolith_lag_slots(sam, sys, wing_idx)
         (slots(:delayed_alpha), reader(:stall_alpha)) : (Int[], nothing)
     wagner, wagner_alpha = wagner_enabled(mode) ?
         (slots(:wagner_state), reader(:wagner_alpha)) : (zeros(Int, 2, 0), nothing)
-    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha)
+    delayed_motion, plate_motion = noncirculatory_enabled(mode) ?
+        ([slots(:delayed_normal_speed); slots(:delayed_pitch_rate)],
+         getu(sys, [collect(aero.normal_speed); collect(aero.pitch_rate)])) :
+        (Int[], nothing)
+    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha,
+                    delayed_motion, plate_motion)
 end
 
 """
@@ -490,6 +495,7 @@ function init!(sam::SymbolicAWEModel;
                                   default_analytic_jacobian(sam.backend))
     prn && @info "Initializing $(sam.definition.metadata.name) model..."
     isnothing(sam.set) && error("init!: $(sam.definition.metadata.name) has no settings")
+    AtmosphericModels.clear(sam.am)
     if isnothing(remake)
         remake = has_custom_component(sam)
         remake && prn && @info "Custom winch/aero model detected; " *
@@ -658,7 +664,7 @@ function reinit!(
         end
         prn && @info "Initial aero solved in $(round(aero_time; digits=1)) s."
         sync_aero_params!(prob.param_sync, integrator, sam)
-        settle_stall_delay!(integrator, sam)
+        settle_delays!(integrator, sam)
     end
     validate_run(sam)
     return integrator, true

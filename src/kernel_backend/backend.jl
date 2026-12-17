@@ -141,8 +141,8 @@ function kernel_lag_slots(model::KernelModel, rhs, sam, wing_idx)
     mode = sam.aero[wing_idx]
     instance = get(model.aero_instances, wing_idx, 0)
     states(name) = buffer_slots(model.system, instance, :states, name)
-    reader(name) = KernelObservedReader(rhs, buffer_slots(model.system, instance,
-                                                          :observables, name))
+    observables(name) = buffer_slots(model.system, instance, :observables, name)
+    reader(name) = KernelObservedReader(rhs, observables(name))
     separation = separation_enabled(mode) ? states(Symbol("aero₊separation")) : Int[]
     delayed_alpha, stall_alpha = stall_delay_enabled(mode) ?
         (states(Symbol("aero₊delayed_alpha")), reader(Symbol("aero₊stall_alpha"))) :
@@ -151,7 +151,14 @@ function kernel_lag_slots(model::KernelModel, rhs, sam, wing_idx)
         (permutedims(hcat(states(Symbol("aero₊wagner_state_1")),
                           states(Symbol("aero₊wagner_state_2")))),
          reader(Symbol("aero₊wagner_alpha"))) : (zeros(Int, 2, 0), nothing)
-    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha)
+    delayed_motion, plate_motion = noncirculatory_enabled(mode) ?
+        ([states(Symbol("aero₊delayed_normal_speed"));
+          states(Symbol("aero₊delayed_pitch_rate"))],
+         KernelObservedReader(rhs, [observables(Symbol("aero₊normal_speed"));
+                                    observables(Symbol("aero₊pitch_rate"))])) :
+        (Int[], nothing)
+    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha,
+                    delayed_motion, plate_motion)
 end
 
 """

@@ -97,7 +97,8 @@ rel_error(value, reference) = norm(value .- reference) / norm(reference)
 
 Set the main transform (elevation, azimuth, heading) and wind speed from a
 `(elevation, azimuth, heading, v_wind)` tuple, then re-init the model. Used to
-drive a controlled rigid pose without running the ODE. `twist` prescribes the
+drive a controlled rigid pose without running the ODE: the one step it takes is too
+short for the wing, which is not in balance there, to gain speed. `twist` prescribes the
 station angles, so the pose is held in a deformed state. It is applied
 *before* `init!`: `update_run_state!` writes `twist` back from the model every
 step, so a value set afterwards is overwritten and never reaches the dynamics.
@@ -114,7 +115,7 @@ function apply_pose!(sam, set, pose; twist=nothing)
     set.v_wind = v_wind
     isnothing(twist) || set_twist!(sam, twist)
     init!(sam; prn=false)
-    next_step!(sam; dt=1e-5, vsm_interval=1)
+    next_step!(sam; dt=1e-7, vsm_interval=1)
     return nothing
 end
 
@@ -155,6 +156,10 @@ aero_poses = [
             VortexStepMethod.BILLOWING
         vsm_wing_settings.billowing_percentage = 8.0
     end
+    # The non-circulatory loads need the solver's pitch-rate moment.
+    vsm_set_curved = VortexStepMethod.VSMSettings(
+        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
+    vsm_set_curved.solver_settings.flow_curvature = true
     particle_yaml = joinpath(data_path, "particle_structural_geometry.yaml")
     rigid_yaml = joinpath(data_path, "rigid_structural_geometry.yaml")
 
@@ -213,15 +218,17 @@ aero_poses = [
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.005, motion_drag_rtol=0.005),
-        # The lags at their steady start add nothing the panels' frozen solve lacks: the
-        # VSM reference holds each panel at its unit's separation too. In motion the
-        # Wagner lag shifts the angle the polars are read at, which a steady VSM solve
-        # has no term for, so under-motion parity does not apply. test_unsteady_aero.jl
-        # holds the continuous wing to the same parity on the builds it shares.
-        (name="pressure particle, lags per section",
+        # The lags and the non-circulatory loads at their steady start add nothing the
+        # panels' frozen solve lacks: the VSM reference holds each panel at its unit's
+        # separation too. In motion the Wagner lag shifts the angle the polars are read
+        # at, which a steady VSM solve has no term for, so under-motion parity does not
+        # apply. test_unsteady_aero.jl holds the continuous wing to the same parity on
+        # the builds it shares.
+        (name="pressure particle, lags per section and non-circulatory loads",
             make=() -> AeroPressure(; unsteady=UnsteadyAero(; wagner=SECTION_LAG,
-                                                           separation=SECTION_LAG)),
-            yaml=particle_yaml, data=data_path, vsm_set=vsm_set,
+                                                           separation=SECTION_LAG,
+                                                           noncirculatory=true)),
+            yaml=particle_yaml, data=data_path, vsm_set=vsm_set_curved,
             dynamics=PARTICLE_DYNAMICS, reference=:vsm,
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,

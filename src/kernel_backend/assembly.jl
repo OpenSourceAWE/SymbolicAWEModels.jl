@@ -471,11 +471,11 @@ end
     panel_decomposed(mode) -> Bool
 
 Whether the kernel backend builds a particle wing flown with aero `mode` one panel per
-component: a mode that [`supports_panel_decomposition`](@ref) and carries no unsteady
-lag, whose states a lag unit shares across panels.
+component: a mode that [`supports_panel_decomposition`](@ref) and carries no states of its
+unsteady aerodynamics ([`unsteady_states_enabled`](@ref)).
 """
-panel_decomposed(mode) = supports_panel_decomposition(mode) && !wagner_enabled(mode) &&
-    !separation_enabled(mode)
+panel_decomposed(mode) =
+    supports_panel_decomposition(mode) && !unsteady_states_enabled(mode)
 
 """
     add_panel_wing_aero!(builder, table, bindings, sam, wing_idx, instances, wrenches,

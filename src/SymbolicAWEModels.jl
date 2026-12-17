@@ -101,7 +101,7 @@ export sim!, sim_reposition!
 
 # --- Low-Level Simulation Functions ---
 export find_steady_state!, find_equilibrium!
-export linearize!
+export linearize!, state_jacobian
 export set_world_frame_damping
 export set_body_frame_damping
 export set_angular_damping

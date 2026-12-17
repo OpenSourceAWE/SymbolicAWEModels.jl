@@ -8,14 +8,8 @@ using SymbolicAWEModels
 
 include("util.jl")
 
-# Set up data path for 2plate_kite tests
-pkg_root = dirname(@__DIR__)
-src_data_path = joinpath(pkg_root, "data", "2plate_kite")
-tmpdir = mktempdir()
-data_path = joinpath(tmpdir, "2plate_kite")
-cp(src_data_path, data_path; force=true)
-@show data_path
-set_data_path(data_path)
+suite_data_path = joinpath(mktempdir(), "2plate_kite")
+cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), suite_data_path)
 
 """
     KERNEL_SKIP_FILES
@@ -35,6 +29,8 @@ KERNEL_SKIP_FILES = Dict(
     "test_backend_parity.jl" => "builds both backends itself, so the " *
                                 "monolith run already covers it",
     "test_section_loops.jl" => "picks its own backend for the one wing it builds",
+    "test_flutter.jl" => "names the backend of every model it builds, so the " *
+                         "monolith run already covers it",
     "test_unsteady_aero.jl" => "names the backend of every model it builds, so the " *
                                "monolith run already covers it",
 )
@@ -79,6 +75,8 @@ end
 @testset verbose = true "Testing SymbolicAWEModels..." begin
     for f in test_files
         println("--> $f")
+        # A file may leave the data path on a directory it has deleted.
+        set_data_path(suite_data_path)
         include(f)
     end
     @testset "no test file replaces a name of Base" begin

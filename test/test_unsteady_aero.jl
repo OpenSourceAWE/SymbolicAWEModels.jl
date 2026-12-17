@@ -15,7 +15,6 @@
 #   - nothing at all when the scale is zero
 #
 # What the Wagner lag owes:
-#   - a reference frame that is the one VSM gives the panels the lag shifts
 #   - two states per lag unit, however many panels the unit has
 #   - no deficiency in steady flow, so a trimmed wing is untouched
 #   - φ(s) = 1 - A₁·exp(-b₁·s) - A₂·exp(-b₂·s) after a step in angle of attack
@@ -42,6 +41,7 @@ using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: SciMLBase, VortexStepMethod, wing_points, unsteady_aero,
     panel_apparent_mass, panel_chord_width, wagner_enabled, separation_enabled,
+    noncirculatory_enabled,
     model_key, update_run_state!, aero_scatter_entries, apparent_mass_carriers,
     air_density, lag_units, validate_lags
 using KiteUtils
@@ -242,13 +242,13 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         mode = sam.aero[1]
         @test !wagner_enabled(mode)
         @test !separation_enabled(mode)
+        @test !noncirculatory_enabled(mode)
         @test panel_separation(sam, 1) === nothing
         @test unsteady_aero(mode).apparent_mass == 0.0
     end
 
-    @testset "lags: units and the Wagner reference frame" begin
-        # A unit is the whole wing or one unrefined section; the Wagner lag reads its
-        # angle in the frame VSM gives the unit's panels.
+    @testset "lags: units" begin
+        # A unit is the whole wing or one unrefined section.
         set, sys, _, vsm_set, aero = build_unsteady_case(root, "lag_units";
                                                          wagner=WING_LAG)
         sam = SymbolicAWEModel(set, sys; vsm_set, aero)
@@ -261,13 +261,6 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         @test sort(reduce(vcat, sections)) == 1:n_panels
         @test all(length(unique(mode.vsm_wing.refined_panel_mapping[unit])) == 1
                   for unit in sections)
-
-        panels = mode.vsm_aero.panels
-        frame = mode.lag_frame
-        @test frame[1:3, 1] ≈ normalize(sum(Vector(panel.x_airf) for panel in panels))
-        @test frame[4:6, 1] ≈ normalize(sum(Vector(panel.z_airf) for panel in panels))
-        @test frame[7, 1] ≈ sum(panel.chord for panel in panels) / n_panels
-        @test all(frame[:, i] == frame[:, 1] for i in 1:n_panels)
     end
 
     @testset "lags: constants are parameters, not structure" begin
@@ -284,6 +277,7 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         unsteady.separation_chords = 8.0
         unsteady.separation_start = 0.0
         unsteady.stall_delay_chords = 5.0
+        unsteady.noncirculatory_chords = 0.1
         @test key(slow_sam) == slow_key
 
         for (wagner, separation, stall_delay) in ((NO_LAG, SECTION_LAG, false),
@@ -313,6 +307,23 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         @test_throws ErrorException validate_lags(sam.aero[1], sam, 1)
         panel.lift_slope = slope
         @test validate_lags(sam.aero[1], sam, 1) === nothing
+
+        # Non-circulatory loads need the solver's pitch-rate moment and replace the
+        # apparent mass.
+        unsteady = unsteady_aero(sam.aero[1])
+        unsteady.separation = NO_LAG
+        unsteady.noncirculatory = true
+        solver = sam.aero[1].vsm_solver
+        for (flow_curvature, apparent_mass, refused) in
+                ((false, 0.0, true), (true, 1.0, true), (true, 0.0, false))
+            solver.flow_curvature = flow_curvature
+            unsteady.apparent_mass = apparent_mass
+            if refused
+                @test_throws ErrorException validate_lags(sam.aero[1], sam, 1)
+            else
+                @test validate_lags(sam.aero[1], sam, 1) === nothing
+            end
+        end
     end
 
     @testset "lags: a wing flies them per section" begin
