@@ -131,7 +131,7 @@ the run, a polar or the wind profile, has another type than the one compiled in.
 | the model's key and the type of each callable it was compiled for | the definition and transforms (the model's copy) |
 | the symbolic system, its defaults, inputs and outputs | each wing's aero mode and VSM engine |
 | the `ODEProblem` and its generated getters, setters and the readers that take a run's values into it, never a run's values | the `SysState` |
-| the linearization problem and control functions, where built | the integrator, by [`reinit!`](@ref) |
+| the linearization problem, where built | the integrator, by [`reinit!`](@ref) |
 
 Delete the bin or call `init!(sam; remake=true)` to compile again. A model with a
 custom aero or winch component compiles on every `init!`, since the key does not
@@ -204,7 +204,7 @@ for every new model with [`default_backend!`](@ref).
 | right-hand side | one function for the whole system | one kernel per component type, run from a schedule |
 | Jacobian | finite differences, dense | analytic, sparse, solved with KLU |
 | features | all | some; a missing one throws [`BackendUnsupportedError`](@ref) |
-| linearization, control functions | yes | no |
+| linearization | yes | no |
 
 ## Reading and setting a value
 
