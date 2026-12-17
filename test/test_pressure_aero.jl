@@ -50,7 +50,7 @@ function panel_node_forces(mode, va_b, panel, i, column)
     y_axis = Vector(panel.y_airf)
     z_axis = Vector(panel.z_airf)
     force = Vector(sol.f_body_3D[:, i])
-    cm = VortexStepMethod.calculate_cm(panel, sol.alpha_dist[i])
+    cm = VortexStepMethod.calculate_cm(panel, sol.alpha_uncorrected[i])
     panel_couple = (panel.width * cm * q_dyn * panel.chord) .* z_axis
     couple = pressure_couple(panel_couple, force, mode.traction_net[:, i],
         mode.traction_moment[:, i], mode.residual_arm[:, i],

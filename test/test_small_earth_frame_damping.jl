@@ -390,10 +390,13 @@ end
         set_run_value!(sam, :points, wave, :pos_w, flown_pos)
     end
     @testset "$(nameof(typeof(backend))) leaves a pulley's point undamped in rigid \
-              flight and damps a kick to it on the wing's axes" for
-            backend in (KernelBackend(), MonolithBackend())
-        sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4)
+              flight and damps a kick to it on the wing's axes, $geometry" for
+            backend in (KernelBackend(), MonolithBackend()),
+            geometry in ("rigid_structural_geometry.yaml",
+                         "particle_structural_geometry.yaml")
+        sam = flying_two_plate(backend, geometry, root, 0.4)
         point = pulley_point_index(sam.definition, 1)
+        @test run_value(sam, :points, point, :owning_wing) == 1
         set_run_value!(sam, :points, point, :body_frame_damping, coefficients)
         @test maximum(abs, damping_rate(sam)) < 1e-9
         flown = run_value(sam, :points, point, :vel_w)

@@ -29,7 +29,8 @@ using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, refresh_particle_aero!, SimFloat,
                          chord_frame_coordinates, update_live_deflection!,
                          LivePolarState
-using VortexStepMethod: AirfoilAero, POLAR_VECTORS, calculate_cl, calculate_cm
+using VortexStepMethod: AirfoilAero, POLAR_VECTORS, calculate_cl, calculate_cm,
+    calculate_cd_cm
 using KiteUtils
 using LinearAlgebra
 
@@ -128,6 +129,20 @@ using LinearAlgebra
         for (i, panel) in enumerate(panels)
             @test calculate_cl(panel, mode.live.source.alpha_ref[i]) ≈
                   panel.cl_coeffs[middle]
+        end
+    end
+
+    @testset "a live polar has no jump, past its sampled range either" begin
+        window = maximum(mode.live.source.settings.offsets)
+        for (i, panel) in enumerate(panels)
+            angles = mode.live.source.alpha_ref[i] .+ range(-2window, 2window, 4001)
+            for coefficient in (:cl_coeffs, :cd_coeffs, :cm_coeffs)
+                samples = getproperty(panel, coefficient)
+                polar(alpha) = coefficient === :cl_coeffs ? calculate_cl(panel, alpha) :
+                    calculate_cd_cm(panel, alpha)[coefficient === :cd_coeffs ? 1 : 2]
+                @test maximum(abs, diff(polar.(angles))) <=
+                      0.1 * maximum(abs, diff(samples)) + 1e-12
+            end
         end
     end
 
