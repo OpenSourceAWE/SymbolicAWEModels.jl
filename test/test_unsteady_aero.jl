@@ -30,8 +30,6 @@
 #   - nothing in steady flow, and a start from there
 #   - static separation read at the angle the wing had, so later, while it pitches
 #   - a shift that grows with the pitch rate and stays bounded through a jump
-#
-# Both lags give the same run on either backend.
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -42,12 +40,14 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod, wing_points, unsteady_aero,
+using SymbolicAWEModels: SciMLBase, VortexStepMethod, wing_points, unsteady_aero,
     panel_apparent_mass, panel_chord_width, wagner_enabled, separation_enabled,
     model_key, update_run_state!, aero_scatter_entries, apparent_mass_carriers,
     air_density, lag_units, validate_lags
 using KiteUtils
 using LinearAlgebra
+using OrdinaryDiffEqBDF: FBDF
+using SymbolicIndexingInterface: variable_index
 
 """
     build_unsteady_case(root, tag; apparent_mass, wagner, separation, stall_delay, rates,
@@ -81,6 +81,39 @@ function build_unsteady_case(root, tag; apparent_mass=0.0, wagner=NO_LAG,
     aero = Dict{Symbol, SymbolicAWEModels.AbstractAeroModel}(
         :main_wing => ContinuousAero(; unsteady))
     return set, sys, transforms, vsm_set, aero
+end
+
+"""
+    section_problem(model, alpha; separation, lead=0.0, constants...) -> (problem, held, delayed)
+
+The ODE problem of the [`SectionLagModel`](@ref) `model` held at the angle of attack
+`alpha` [rad], starting at `separation` with its delayed angle `lead` [rad] behind, and
+where its separation and its delayed angle sit in the state. `constants` replaces
+`separation_chords` or `stall_delay_chords` [chords].
+"""
+function section_problem(model, alpha; separation, lead=0.0, constants...)
+    system = model.problem.f.sys
+    parameters = [system.alpha_mean => alpha, system.amplitude => 0.0]
+    append!(parameters, getproperty(system, name) => value for (name, value) in constants)
+    problem = SciMLBase.remake(model.problem; p=parameters)
+    held = variable_index(problem, system.separation[1])
+    delayed = variable_index(problem, system.delayed_alpha[1])
+    problem.u0[held] = separation
+    problem.u0[delayed] = alpha - lead
+    return problem, held, delayed
+end
+
+"""
+    section_rates(model, alpha; separation, lead=0.0, constants...)
+
+The rates of the separation and of the delayed angle [rad per chord] of the section of
+[`section_problem`](@ref), which flies at unit chord and speed.
+"""
+function section_rates(model, alpha; kwargs...)
+    problem, held, delayed = section_problem(model, alpha; kwargs...)
+    rates = zero(problem.u0)
+    problem.f(rates, problem.u0, problem.p, 0.0)
+    return rates[held], rates[delayed]
 end
 
 """Wagner's indicial function at `s` semi-chords, for the wing's own constants."""
@@ -282,116 +315,93 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         @test validate_lags(sam.aero[1], sam, 1) === nothing
     end
 
-    lag_runs = Dict()
-    @testset "lags: each setting on each backend" begin
+    @testset "lags: a wing flies them per section" begin
         # Wagner adds two states per unit, the separation lag one and its stall delay one.
-        # At their steady start each unit holds its panels' mean static separation, the
-        # wing's force is the VSM solve's at that separation, and both backends fly the
-        # same run. The kernel builds a lagged wing the same way at either scope, so it
-        # runs one; test_backend_parity.jl covers the wing without lags. The later
-        # testsets reuse these builds.
-        settings = [(WING_LAG, MonolithBackend()), (SECTION_LAG, MonolithBackend()),
-                    (SECTION_LAG, KernelBackend())]
-        for (scope, backend) in settings
-            set, sys, transforms, vsm_set, aero = build_unsteady_case(root,
-                "lag_$(scope)_$(nameof(typeof(backend)))"; wagner=scope,
-                separation=scope, stall_delay=true)
-            sam = SymbolicAWEModel(set, sys; transforms, backend, vsm_set, aero)
-            test_init!(sam; remake=true, prn=false)
-            mode = sam.aero[1]
-            units = length(lag_units(mode, scope))
-            slots = sam.prob.lag_slots[1]
-            states = [slots.separation; slots.delayed_alpha; vec(slots.wagner)]
-            @test (length(slots.separation), length(slots.delayed_alpha)) == (units, units)
-            @test size(slots.wagner) == (2, units)
-            @test allunique(states) && all(in(eachindex(sam.integrator.u)), states)
-            @test sam.integrator.u[slots.delayed_alpha] ≈
-                  slots.stall_alpha(sam.integrator) atol = 1e-6
-            next_step!(sam; dt=1e-5, vsm_interval=1)
-            force = copy(run_value(sam, :wings, 1, :aero_force_b))
-            separation = panel_separation(sam, 1)
-            VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero; separation)
-            held_force = (1 + mode.aero_scale_chord) .* mode.vsm_solver.sol.force
-            @test norm(force .- held_force) < 0.006 * norm(held_force)
-            alphas = mode.vsm_solver.lr.alpha_dist
-            for unit in lag_units(mode, scope)
-                static = sum(VortexStepMethod.static_separation(
-                    mode.vsm_aero.panels[i], alphas[i]) for i in unit) / length(unit)
-                @test separation[first(unit)] ≈ static atol=1e-3
-                @test all(separation[unit] .== separation[first(unit)])
-            end
-            for _ in 1:20
-                next_step!(sam)
-            end
-            lag_runs[(scope, nameof(typeof(backend)))] = (; sam, units,
-                wing_pos=copy(run_value(sam, :wings, 1, :pos_w)))
+        # At their steady start each unit holds its panels' mean static separation, and
+        # the wing's force is the VSM solve's at that separation. The kernel builds its
+        # lagged wing in test_aero_modes.jl and test_section_loops.jl.
+        set, sys, transforms, vsm_set, aero = build_unsteady_case(root, "lag_section";
+            wagner=SECTION_LAG, separation=SECTION_LAG, stall_delay=true)
+        sam = SymbolicAWEModel(set, sys; transforms, backend=MonolithBackend(), vsm_set,
+                               aero)
+        test_init!(sam; remake=true, prn=false)
+        mode = sam.aero[1]
+        units = lag_units(mode, SECTION_LAG)
+        @test length(units) > 1
+        slots = sam.prob.lag_slots[1]
+        states = [slots.separation; slots.delayed_alpha; vec(slots.wagner)]
+        @test length(states) == 4 * length(units)
+        @test allunique(states) && all(in(eachindex(sam.integrator.u)), states)
+        @test sam.integrator.u[slots.delayed_alpha] ≈
+              slots.stall_alpha(sam.integrator) atol = 1e-6
+        next_step!(sam; dt=1e-5, vsm_interval=1)
+        force = copy(run_value(sam, :wings, 1, :aero_force_b))
+        separation = panel_separation(sam, 1)
+        VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero; separation)
+        held_force = (1 + mode.aero_scale_chord) .* mode.vsm_solver.sol.force
+        @test norm(force .- held_force) < 0.006 * norm(held_force)
+        alphas = mode.vsm_solver.lr.alpha_dist
+        for unit in units
+            static = sum(VortexStepMethod.static_separation(
+                mode.vsm_aero.panels[i], alphas[i]) for i in unit) / length(unit)
+            @test separation[first(unit)] ≈ static atol=1e-3
+            @test all(separation[unit] .== separation[first(unit)])
         end
-        @test lag_runs[(WING_LAG, :MonolithBackend)].units == 1
-        @test lag_runs[(SECTION_LAG, :MonolithBackend)].units > 1
-        @test norm(lag_runs[(SECTION_LAG, :MonolithBackend)].wing_pos .-
-                   lag_runs[(SECTION_LAG, :KernelBackend)].wing_pos) < 1e-2
+        for _ in 1:20
+            next_step!(sam)
+        end
+        @test all(isfinite, sam.integrator.u)
     end
 
+    # A section of the wing at unit chord and speed, through the equations a lag unit emits.
+    set, sys, _, vsm_set, aero = build_unsteady_case(root, "lag_section_polar")
+    panel = SymbolicAWEModel(set, sys; vsm_set, aero).aero[1].vsm_aero.panels[1]
+    static(alpha) = VortexStepMethod.static_separation(panel, alpha)
+    delayed_lag = UnsteadyAero(; separation=WING_LAG, stall_delay=true)
+    section = section_lag_model(panel, delayed_lag)
+
     @testset "separation lag: relaxes at the rate its time constant sets" begin
-        # Off its steady value a unit relaxes as df/dt = (f_st - f)·V/(T·c), so
-        # doubling T halves its rate; T is a parameter, so the same compiled model
-        # serves both. The wing starts at rest, where the lag holds still.
-        sam = lag_runs[(WING_LAG, :MonolithBackend)].sam
-        place!(sam)
-        slot = only(sam.prob.lag_slots[1].separation)
-        rates = map((4.0, 8.0)) do chords
-            unsteady_aero(sam.aero[1]).separation_chords = chords
-            integrator = init!(sam; prn=false)
-            u = copy(integrator.u)
-            du = zero(u)
-            integrator.f(du, u, integrator.p, integrator.t)
-            steady_rate = du[slot]
-            u[slot] -= 0.2
-            integrator.f(du, u, integrator.p, integrator.t)
-            (steady_rate, du[slot])
+        # Off its static value the separation relaxes as df/ds = (f_st - f)/T per chord
+        # travelled; T is a parameter, so one compiled model serves every value.
+        for alpha in deg2rad.((5, 12)), chords in (4.0, 8.0)
+            steady = static(alpha)
+            @test section_rates(section, alpha; separation=steady,
+                                separation_chords=chords)[1] ≈ 0 atol = 1e-12
+            @test section_rates(section, alpha; separation=steady - 0.2,
+                                separation_chords=chords)[1] ≈ 0.2 / chords rtol = 1e-9
         end
-        @test abs(rates[1][1]) < 1e-3 * abs(rates[1][2])
-        @test rates[1][2] > 0
-        @test rates[1][2] / rates[2][2] ≈ 2 rtol=1e-6
+
+        # After a step in angle of attack it closes the gap as exp(-s/T).
+        before, after, chords = deg2rad(5), deg2rad(12), 4.0
+        problem, held, _ = section_problem(section, after; separation=static(before),
+            separation_chords=chords, stall_delay_chords=0.0)
+        travel = 0:1.0:8
+        solution = SciMLBase.solve(SciMLBase.remake(problem; tspan=(0.0, last(travel))), FBDF();
+                                   abstol=1e-10, reltol=1e-8)
+        gap = [solution(s)[held] - static(after) for s in travel]
+        @test gap ≈ gap[1] .* exp.(-travel ./ chords) rtol = 1e-5
     end
 
     @testset "stall delay: reads the static separation at the angle chords earlier" begin
-        sam = lag_runs[(WING_LAG, :MonolithBackend)].sam
-        slots = sam.prob.lag_slots[1]
-        held, delayed = only(slots.separation), only(slots.delayed_alpha)
-        place!(sam)
-        integrator = init!(sam; prn=false)
-        rate(lead) = begin
-            u, du = copy(integrator.u), zero(integrator.u)
-            u[delayed] -= lead
-            integrator.f(du, u, integrator.p, integrator.t)
-            (du[held], du[delayed])
-        end
-
-        mode = sam.aero[1]
-        VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero;
-                                separation=panel_separation(sam, 1))
-        alphas = copy(mode.vsm_solver.lr.alpha_dist)
-        unsteady = unsteady_aero(mode)
-        static(delay) = sum(VortexStepMethod.static_separation.(
-            mode.vsm_aero.panels, alphas .- delay)) / length(alphas)
         shift = SymbolicAWEModels.stall_angle_shift
-        speed_over_chord = rate(0.01)[2] / 0.01
+        alpha = deg2rad(5)
         # Both directions, and far enough to pass the angle of most attached flow.
-        for lead in deg2rad.((-1, -0.5, 0.5, 1, 2))
-            separating, following = rate(lead)
-            change = static(shift(unsteady.stall_delay_chords, lead)) - static(0.0)
-            @test following ≈ speed_over_chord * lead rtol = 1e-6
-            @test separating ≈
-                  speed_over_chord / unsteady.separation_chords * change rtol = 0.02
+        for lead in deg2rad.((-1, -0.5, 0, 0.5, 1, 2))
+            separating, following = section_rates(section, alpha; separation=static(alpha),
+                                                  lead)
+            change = static(alpha - shift(delayed_lag.stall_delay_chords, lead)) -
+                     static(alpha)
+            @test following ≈ lead / SymbolicAWEModels.STALL_RATE_CHORDS atol = 1e-12
+            @test separating ≈ change / delayed_lag.separation_chords atol = 1e-12
         end
 
-        # Between its most attached angle and stall a wing pitching up holds on, and one
-        # pitching down reattaches later.
-        steady, rising, falling = rate(0.0), rate(deg2rad(0.5)), rate(deg2rad(-0.5))
-        @test falling[1] < 0 < rising[1]
-        @test abs(steady[1]) < 1e-3 * rising[1]
-        @test abs(steady[2]) < 1e-6 * rising[2]
+        # Between its most attached angle and stall a section pitching up holds on, and
+        # one pitching down reattaches later.
+        rising = section_rates(section, alpha; separation=static(alpha),
+                               lead=deg2rad(0.5))[1]
+        falling = section_rates(section, alpha; separation=static(alpha),
+                                lead=deg2rad(-0.5))[1]
+        @test falling < 0 < rising
 
         @test shift(7.0, 1e-5) ≈ 7e-5 rtol = 1e-6
         @test shift(7.0, 0.5) < SymbolicAWEModels.STALL_SHIFT_LIMIT + 1e-12

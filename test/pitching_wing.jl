@@ -154,18 +154,18 @@ function pitch_wing!(sam, case; cycles=3, steps=144)
 end
 
 """
-    wing_loop_errors(sam) -> (errors, loops)
+    wing_loop_errors(sam; runs=WING_RUNS) -> (errors, loops)
 
 The root mean square lift error `errors[run, station]` of a [`pitching_wing_model`](@ref)
-against [`WING_RUNS`](@ref) at [`WING_STATIONS`](@ref), and the loops of
+against `runs`, some of [`WING_RUNS`](@ref), at [`WING_STATIONS`](@ref), and the loops of
 [`pitch_wing!`](@ref) themselves.
 """
-function wing_loop_errors(sam)
-    errors = zeros(length(WING_RUNS), length(WING_STATIONS))
-    loops = map(WING_RUNS) do (file, reduced_frequency)
+function wing_loop_errors(sam; runs=WING_RUNS)
+    errors = zeros(length(runs), length(WING_STATIONS))
+    loops = map(runs) do (file, reduced_frequency)
         pitch_wing!(sam, (; measured_wing_loop(file).case..., reduced_frequency))
     end
-    for (run, ((file, _), loop)) in enumerate(zip(WING_RUNS, loops))
+    for (run, ((file, _), loop)) in enumerate(zip(runs, loops))
         measured = measured_wing_loop(file)
         steps = length(loop.phases)
         for station in eachindex(WING_STATIONS)
