@@ -4,8 +4,8 @@
 # Find the wind speed at which a beam wing flutters. The wing is Goland's cantilever
 # (`goland_wing.jl`). The sweep follows its bending and torsion oscillations through the
 # eigenvalues of `state_jacobian`, with and without the unsteady corrections, and checks the
-# predicted flutter speed in time: a kicked wing swings down just below it and up just above it.
-# Prints the flutter points and saves `flutter_boundary.png`.
+# predicted flutter speed in time: a kicked wing swings down just below it and up just above
+# it. Prints the flutter points and saves `flutter_boundary.png`.
 
 using Pkg
 if Base.active_project() != joinpath(@__DIR__, "Project.toml")

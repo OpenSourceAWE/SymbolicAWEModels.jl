@@ -86,8 +86,8 @@ function typical_section(case; frame_on_section=false, backend=KernelBackend())
                   material=:breukels2011,
                   model=ElasticTubeModel{SymbolicAWEModels.ForceLaws}(;
                       stiffness_axial=1e4plunge_stiffness, stiffness_shear=plunge_stiffness,
-                      stiffness_torsion=pitch_stiffness, stiffness_bending=1e4pitch_stiffness,
-                      damping=0.0, anchor_a=zeros(3), anchor_b=zeros(3)))]
+                      stiffness_torsion=pitch_stiffness,
+                      stiffness_bending=1e4pitch_stiffness, damping=0.0, anchor_a=zeros(3), anchor_b=zeros(3)))]
     frame = frame_on_section ? (; body=:section) : (; fixed=true)
     points = [Point(; name=Symbol(edge, side), pos_ENU=[x, span_positions[side], 0],
                     body=:section, extra_mass=0.0)
@@ -125,7 +125,8 @@ THEODORSEN = (0.05 => 0.9090 - 0.1306im, 0.1 => 0.8319 - 0.1723im,
     theodorsen_loads(k, circulation, axis, speed, density, plunge, pitch) -> (lift, moment)
 
 The lift upwards and the nose-up moment about `axis` per unit span of a flat plate at
-reduced frequency `k`, where Theodorsen's function is `circulation`, with amplitudes `plunge` [m, down] and `pitch` [rad] (NACA 496).
+reduced frequency `k`, where Theodorsen's function is `circulation`,
+with amplitudes `plunge` [m, down] and `pitch` [rad] (NACA 496).
 """
 function theodorsen_loads(k, circulation, axis, speed, density, plunge, pitch)
     b = SEMI_CHORD

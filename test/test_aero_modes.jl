@@ -220,8 +220,9 @@ aero_poses = [
         # The lags and the non-circulatory loads at their steady start add nothing the
         # panels' frozen solve lacks: the VSM reference holds each panel at its unit's
         # separation too. In motion the Wagner lag shifts the angle the polars are read
-        # at, which a steady VSM solve has no term for, so under-motion parity does not apply. test_unsteady_aero.jl
-        # holds the continuous wing to the same parity on the builds it shares.
+        # at, which a steady VSM solve has no term for, so under-motion parity does not
+        # apply. test_unsteady_aero.jl holds the continuous wing to the same parity on
+        # the builds it shares.
         (name="pressure particle, lags per section and non-circulatory loads",
             make=() -> AeroPressure(; unsteady=UnsteadyAero(; wagner=SECTION_LAG,
                                                            separation=SECTION_LAG,

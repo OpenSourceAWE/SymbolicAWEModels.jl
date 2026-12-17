@@ -74,7 +74,8 @@ The model of [`GOLAND_WING`](@ref), clamped at its root, as `n_tubes` tubes and 
 panels, flown with the [`UnsteadyAero`](@ref) `unsteady` in sea-level air without gravity.
 """
 function goland_wing(unsteady; n_tubes=12, directory=mktempdir(), backend=KernelBackend())
-    (; semispan, chord, mass, pitch_inertia, elastic_axis, mass_offset, EI, GJ) = GOLAND_WING
+    (; semispan, chord, mass, pitch_inertia) = GOLAND_WING
+    (; elastic_axis, mass_offset, EI, GJ) = GOLAND_WING
     leading_x, trailing_x = -elastic_axis * chord, (1 - elastic_axis) * chord
     tube_length = semispan / n_tubes
     nodes = 0:n_tubes
