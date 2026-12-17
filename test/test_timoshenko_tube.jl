@@ -230,6 +230,24 @@ end
             @test tip_nl(:pos_w)[3] ≈ bending_tip(formulation, load, EI_eff) rtol=5e-3
             @test tip_nl(:pos_w)[3] > linear                        # softer than linear
         end
+
+        @testset "$(nameof(formulation)): a law set on a run holds until a reset" begin
+            load = 5.0
+            stiff_law = SymbolicAWEModels.LinearInterpolation(2 .* EIy_law.u, EIy_law.t)
+            test_init!(sam_nl; prn=false)
+            load_tip_nl!(:ext_force_w, [0.0, 0.0, load])
+            load_tip_nl!(:ext_moment_b, zeros(3))
+            settle!(sam_nl, :nodeB)
+            soft_tip = tip_nl(:pos_w)[3]
+            set_run_value!(sam_nl, :tubes, :tube, :EIy, stiff_law)
+            SymbolicAWEModels.sync_aero_params!(sam_nl.prob.param_sync,
+                                                sam_nl.integrator, sam_nl)
+            @test run_value(sam_nl, :tubes, :tube, :EIy)(0.0) ≈ 2 * EI0
+            settle!(sam_nl, :nodeB)
+            @test tip_nl(:pos_w)[3] < 0.7 * soft_tip
+            test_init!(sam_nl; prn=false)
+            @test run_value(sam_nl, :tubes, :tube, :EIy)(0.0) ≈ EI0
+        end
     end
 
     rm(tmpdir; recursive=true)
