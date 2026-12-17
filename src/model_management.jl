@@ -109,7 +109,12 @@ function monolith_lag_slots(sam, sys, wing_idx)
         (slots(:delayed_alpha), reader(:stall_alpha)) : (Int[], nothing)
     wagner, wagner_alpha = wagner_enabled(mode) ?
         (slots(:wagner_state), reader(:wagner_alpha)) : (zeros(Int, 2, 0), nothing)
-    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha)
+    delayed_motion, plate_motion = noncirculatory_enabled(mode) ?
+        ([slots(:delayed_normal_speed); slots(:delayed_pitch_rate)],
+         getu(sys, [collect(aero.normal_speed); collect(aero.pitch_rate)])) :
+        (Int[], nothing)
+    return LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha,
+                    delayed_motion, plate_motion)
 end
 
 """

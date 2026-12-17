@@ -29,8 +29,6 @@ mutable struct ContinuousAero{E} <: AbstractVSMAero
     section_le_offset::Matrix{SimFloat}
     "Frozen body-frame billow offset of each refined-section TE off the strut line (3 × n_sections)."
     section_te_offset::Matrix{SimFloat}
-    "Wagner lag reference of each panel's lag unit, `[x_ref; z_ref; chord_ref]` (7 × n)."
-    lag_frame::Matrix{SimFloat}
     "Polar callables `(panel_idx, α)` for cl/cd/cm, set in `build_mesh_maps!`; read as callable flat params."
     cl::Any
     cd::Any
@@ -44,7 +42,7 @@ end
 ContinuousAero(; unsteady=UnsteadyAero()) = AeroSpec{ContinuousAero}(; unsteady)
 ContinuousAero(engine::VSMEngine) =
     ContinuousAero(engine, zeros(SimFloat, 3, 0), SimFloat[], Int64[], SimFloat[],
-                   zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0), zeros(SimFloat, 7, 0),
+                   zeros(SimFloat, 3, 0), zeros(SimFloat, 3, 0),
                    nothing, nothing, nothing, nothing, nothing, nothing)
 
 is_builtin_aero(::ContinuousAero) = true
@@ -123,9 +121,8 @@ end
 """
     build_mesh_maps!(mode::ContinuousAero)
 
-Size the frozen per-panel buffers, set the polar callables, freeze the
-refined-section → strut interpolation caches via [`build_section_interp`](@ref), and the
-lag references ([`build_lag_frames!`](@ref)).
+Size the frozen per-panel buffers, set the polar callables and freeze the
+refined-section → strut interpolation caches via [`build_section_interp`](@ref).
 """
 function build_mesh_maps!(mode::ContinuousAero)
     vsm_wing = mode.vsm_wing
@@ -135,7 +132,6 @@ function build_mesh_maps!(mode::ContinuousAero)
         build_section_interp(vsm_wing)
     size_frozen_panel_buffers!(mode, n_panels)
     set_continuous_polars!(mode)
-    build_lag_frames!(mode)
     return nothing
 end
 
@@ -197,21 +193,23 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
     sec_le, sec_te = reconstruct_sections_sym(mode, connectors, column)
     sec_va, sec_rho, sec_dva = reconstruct_inflow_sym(mode, connectors, column)
 
-    wagner_eqs, wagner_vars, deficiency, wagner_defaults =
-        wagner_wing_eqs(sam, wing_idx, sec_va, params)
+    deficiency, panel_deficiency = wagner_deficiencies(mode)
+    plate = plate_load_slots(mode)
     separation, panel_separation = separation_states(mode)
     eqs, panel_vars, slots, lag_slots =
         build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
-            cl, cd, cm, spanwise, scale; sec_dva, deficiency,
+            cl, cd, cm, spanwise, scale; sec_dva,
+            deficiency=panel_deficiency, plate_loads=plate_loads(plate),
             separation=panel_separation,
             separation_polars=separation_polars(params, wing_idx))
-    lag_eqs, lag_vars, lag_defaults =
-        separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params)
-    append!(eqs, wagner_eqs, lag_eqs)
+    unsteady_parts = (
+        wagner_wing_eqs(sam, wing_idx, deficiency, slots, sec_va, params),
+        separation_wing_eqs(sam, wing_idx, separation, slots, lag_slots, params),
+        plate_wing_eqs(sam, wing_idx, plate, slots, sec_va, sec_rho, params))
+    append!(eqs, (part[1] for part in unsteady_parts)...)
     vars = particle_unknowns(connectors)
     append!(vars, panel_vars)
-    append!(vars, wagner_vars)
-    append!(vars, lag_vars)
+    append!(vars, (part[2] for part in unsteady_parts)...)
 
     point_force = [zeros(Num, 3) for _ in 1:num_points]
     couples = [scatter_couple(mode, slots, i, nothing) for i in 1:n_panels]
@@ -226,7 +224,7 @@ function aero_component(mode::ContinuousAero, ::ParticleDynamics, sam, wing_idx;
     end
     return System(eqs, t, vars,
                   [Any[vind_p, chord_w, cl, cd, cm]; lag_params(sam, wing_idx, params)];
-                  name, initial_conditions=merge(wagner_defaults, lag_defaults))
+                  name, initial_conditions=merge(last.(unsteady_parts)...))
 end
 
 # ==================== per-panel decomposition ==================== #

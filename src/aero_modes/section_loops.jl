@@ -34,11 +34,11 @@ function section_lag_model(panel, unsteady::UnsteadyAero)
     if unsteady.wagner == NO_LAG
         push!(eqs, alpha_eff ~ alpha_geo)
     else
-        va_ref = [cos(alpha_geo), 0, sin(alpha_geo)]
-        wagner, _, deficiency, steady = wagner_lag_eqs(unsteady.wagner_gains,
-            unsteady.wagner_rates, [va_ref], [([1.0, 0, 0], [0, 0, 1.0], 1.0)])
+        @variables wagner_deficiency(t)[1:1]
+        wagner, _, steady = wagner_lag_eqs(unsteady.wagner_gains, unsteady.wagner_rates,
+            wagner_deficiency, [alpha_geo], [1.0], [1.0])
         append!(eqs, wagner)
-        push!(eqs, alpha_eff ~ alpha_geo - deficiency[1])
+        push!(eqs, alpha_eff ~ alpha_geo - wagner_deficiency[1])
         merge!(initial, steady)
     end
     static_cl = make_callable_param(:static_cl,

@@ -64,13 +64,16 @@ function (g::InplaceGetter)(integ, sam)
 end
 
 """
-    LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha)
+    LagSlots(separation, delayed_alpha, stall_alpha, wagner, wagner_alpha, delayed_motion,
+             plate_motion)
 
 Where one wing's unsteady lag states sit in the integrator's state: `separation` and, with
 a stall delay, `delayed_alpha` one slot per separation lag unit, `wagner` two rows of slots
 per Wagner lag unit, each empty without its lag. `stall_alpha` and `wagner_alpha` read the
 angle of attack [rad] each separation and Wagner unit lags, at an ODE problem's initial
-state or an integrator's current one, `nothing` without the lag.
+state or an integrator's current one, `nothing` without the lag. `delayed_motion` is one
+slot per panel following its normal speed, then one following its pitch rate, where the wing
+carries non-circulatory loads, and `plate_motion` reads what they follow.
 """
 struct LagSlots
     separation::Vector{Int}
@@ -78,6 +81,8 @@ struct LagSlots
     stall_alpha::Any
     wagner::Matrix{Int}
     wagner_alpha::Any
+    delayed_motion::Vector{Int}
+    plate_motion::Any
 end
 
 """
