@@ -21,28 +21,13 @@ using SymbolicAWEModels: update_from_sysstate!, KiteGeometry
 using KiteUtils
 using LinearAlgebra
 
-SETTINGS_YAML = """
-system: {log_file: "data/beam", g_earth: 9.81}
-solver: {solver: "FBDF", abs_tol: 1.0e-7, rel_tol: 1.0e-7}
-kite: {model: "", foil_file: "ram_air_kite/ram_air_kite_foil.dat", physical_model: "beam_replay", mass: 0.0}
-tether: {cd_tether: 0.958, unit_damping: 0.0, unit_stiffness: 0.0, rho_tether: 724.0, e_tether: 5.5e10}
-winch: {winch_model: "TorqueControlledMachine", drum_radius: 0.110, gear_ratio: 1.0, inertia_total: 0.024, f_coulomb: 122.0, c_vf: 30.6}
-environment: {rho_0: 1.225, v_wind: 0.0, upwind_dir: -90.0, upwind_elevation: 0.0, wind_vec: [0.0, 0.0, 0.0], profile_law: 0}
-"""
-
 @testset "Beam SysLog replay round-trip" begin
     n = 6; L = 0.5; m = 0.5; r = 0.02
     inertia = [0.5*m*r^2, m*L^2/12, m*L^2/12]
 
-    pkg_root = dirname(@__DIR__)
     tmpdir = mktempdir()
-    data_path = joinpath(tmpdir, "2plate_kite")
-    cp(joinpath(pkg_root, "data", "2plate_kite"), data_path; force=true)
-    write(joinpath(data_path, "settings.yaml"), SETTINGS_YAML)
-    write(joinpath(data_path, "system.yaml"),
-        "system:\n  sim_settings: settings.yaml\n")
-    set_data_path(data_path)
-    set = Settings("system.yaml")
+    set_data_path(tmpdir)
+    set = beam_settings()
 
     materials = [Material(; name=:breukels2011, law="breukels2011",
                           parameters=KiteGeometry.tube_law_parameters(:breukels2011))]

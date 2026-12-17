@@ -21,41 +21,6 @@ using SymbolicAWEModels
 using KiteUtils
 using LinearAlgebra
 
-SETTINGS_YAML = """
-system:
-    log_file: "data/yaml_bodies_test"
-    g_earth: 9.81
-solver:
-    solver: "FBDF"
-    abs_tol: 1.0e-8
-    rel_tol: 1.0e-8
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "yaml_bodies_test"
-    mass: 0.0
-tether:
-    cd_tether: 0.958
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0
-"""
-
 STRUC_YAML = """
 bodies:
   headers: [name, extra_mass, inertia_principal, pos, type]
@@ -104,17 +69,12 @@ SETTLED_TIP = Dict(
         Q_b_to_w = [0.9996990359263122, 0.0, 0.024532377952454495, 0.0]))
 
 function load_beam(model_name)
-    pkg_root = dirname(@__DIR__)
-    data_path = joinpath(mktempdir(), "2plate_kite")
-    cp(joinpath(pkg_root, "data", "2plate_kite"), data_path; force=true)
-    write(joinpath(data_path, "settings.yaml"), SETTINGS_YAML)
-    write(joinpath(data_path, "system.yaml"),
-        "system:\n  sim_settings: settings.yaml\n")
+    data_path = mktempdir()
     struc_yaml = joinpath(data_path, "yaml_bodies_test.yaml")
     tube_rows = replace(TUBE_ROWS[first(split(model_name, '_'))], "MODEL" => model_name)
     write(struc_yaml, replace(STRUC_YAML, "TUBES" => tube_rows))
     set_data_path(data_path)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-8, rel_tol=1e-8)
     sys, transforms = load_authoring(struc_yaml;
         name="yaml_bodies_$model_name", set)
     return set, sys, transforms

@@ -56,61 +56,19 @@ points:
        nothing, 1.0, 0.0, 0.0, 0.5, 1.0]
 """
 
+"The settings of the falling-point models, which `DESER_YAML` builds."
+point_settings() = beam_settings(; abs_tol=0.01, rel_tol=0.01)
+
 @testset "Deserialization Tests" begin
     tmpdir = mktempdir()
 
     yaml_path = joinpath(tmpdir, "deser_geometry.yaml")
     write(yaml_path, DESER_YAML)
 
-    settings_yaml = """
-system:
-    log_file: "data/2plate"
-    g_earth: 9.81
-solver:
-    solver: "FBDF"
-    abs_tol: 0.01
-    rel_tol: 0.01
-    relaxation: 0.6
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-tether:
-    cd_tether: 0.958
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0
-"""
-    settings_path = joinpath(tmpdir, "settings.yaml")
-    write(settings_path, settings_yaml)
-
-    system_yaml = """
-system:
-  sim_settings: settings.yaml
-"""
-    system_path = joinpath(tmpdir, "system.yaml")
-    write(system_path, system_yaml)
-
     set_data_path(tmpdir)
 
     @testset "two models on one structure keep their own run settings" begin
-        set_a, set_b = Settings("system.yaml"), Settings("system.yaml")
+        set_a, set_b = point_settings(), point_settings()
         set_a.g_earth, set_a.v_wind = 0.0, 0.0
         set_b.g_earth, set_b.v_wind = 9.81, 0.0
         sys, transforms = load_authoring(
@@ -138,7 +96,7 @@ system:
 
     @testset "Deserialized model uses current settings" begin
         # Build and cache a model with zero wind
-        set1 = Settings("system.yaml")
+        set1 = point_settings()
         set1.g_earth = 0.0
         set1.v_wind = 0.0
         sys1, transforms = load_authoring(
@@ -155,7 +113,7 @@ system:
 
         # Now create a new SAM with gravity enabled,
         # loading from the same .bin cache
-        set2 = Settings("system.yaml")
+        set2 = point_settings()
         set2.g_earth = 9.81
         set2.v_wind = 0.0
         sys2, transforms = load_authoring(
@@ -292,13 +250,13 @@ system:
     @testset "A bin is taken only for the model it was compiled from" begin
         set_data_path(tmpdir)
         function point_model(edit=identity; backend=SymbolicAWEModels.MonolithBackend())
-            set = Settings("system.yaml")
+            set = point_settings()
             sys, transforms = load_authoring(yaml_path; name="deser_test_1", set)
             edit(sys)
             return SymbolicAWEModel(set, sys; transforms, backend)
         end
         function winch_model(dynamics)
-            set = Settings("system.yaml")
+            set = point_settings()
             points = KiteGeometry.Point[
                 Point(; name=:mass, pos_ENU=[0.0, 0.0, -100.0], extra_mass=5.0),
                 Point(; name=:anchor, pos_ENU=[0.0, 0.0, 0.0], fixed=true)]
@@ -396,7 +354,7 @@ system:
 
     @testset "init! keeps the Jacobian options it was asked for" begin
         set_data_path(tmpdir)
-        set = Settings("system.yaml")
+        set = point_settings()
         sys, transforms = load_authoring(yaml_path; name="deser_test_1", set)
         sam = SymbolicAWEModel(set, sys; transforms)
         init!(sam; sparse=false, prn=false)
@@ -409,7 +367,7 @@ system:
     @testset "a bin built without a problem gives a later run its own values" begin
         set_data_path(tmpdir)
         function falling_point(g_earth)
-            set = Settings("system.yaml")
+            set = point_settings()
             set.g_earth, set.v_wind = g_earth, 0.0
             sys, transforms = load_authoring(yaml_path; name="deser_test_3", set)
             return SymbolicAWEModel(set, sys; transforms)

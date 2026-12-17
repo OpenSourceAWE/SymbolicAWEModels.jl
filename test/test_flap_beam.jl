@@ -31,41 +31,6 @@ using LinearAlgebra
 
 quat_y(phi) = [cos(phi / 2), 0.0, sin(phi / 2), 0.0]  # rotation about body y-axis
 
-SETTINGS_YAML = """
-system:
-    log_file: "data/flap_beam_test"
-    g_earth: 0.0
-solver:
-    solver: "FBDF"
-    abs_tol: 1.0e-8
-    rel_tol: 1.0e-8
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "flap_beam_test"
-    mass: 0.0
-tether:
-    cd_tether: 0.958
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0
-"""
-
 """
 Corotational-Hermite world position of point `point` of `sam`, anchored on tube `tube` —
 the Julia mirror of the symbolic branch in `point_eqs!`, used as the ground truth.
@@ -97,13 +62,8 @@ end
 
 @testset "Flap δ + beam-anchored point" begin
     tmpdir = mktempdir()
-    data_path = joinpath(tmpdir, "2plate_kite")
-    cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force=true)
-    write(joinpath(data_path, "settings.yaml"), SETTINGS_YAML)
-    write(joinpath(data_path, "system.yaml"),
-        "system:\n  sim_settings: settings.yaml\n")
-    set_data_path(data_path)
-    set = Settings("system.yaml")
+    set_data_path(tmpdir)
+    set = beam_settings(; abs_tol=1e-8, rel_tol=1e-8, g_earth=0.0)
 
     # A run of a wing on body `main` whose KINEMATIC station `flap` hinges from `main`
     # to body `flap`, the flap at rest turned by `flap_Q`.

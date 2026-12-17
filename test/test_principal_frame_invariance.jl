@@ -17,9 +17,11 @@ if abspath(PROGRAM_FILE) == abspath(@__FILE__)
     Pkg.activate(@__DIR__)
 end
 
+@isdefined(test_init!) || include(joinpath(@__DIR__, "util.jl"))
+
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod, RIGID_DYNAMICS,
+using SymbolicAWEModels: RIGID_DYNAMICS,
     quaternion_to_rotation_matrix, wing_body
 using KiteUtils
 using LinearAlgebra
@@ -87,22 +89,12 @@ function run_case(sam, method; steps=10, dt=0.05)
 end
 
 @testset "Principal frame invariance" begin
-    pkg_root = dirname(@__DIR__)
-    tmpdir = mktempdir()
-    data_path = joinpath(tmpdir, "2plate_kite")
-    cp(joinpath(pkg_root, "data", "2plate_kite"), data_path; force=true)
-    set_data_path(data_path)
-    set = Settings("system.yaml")
+    sys, set, vsm_set, transforms = load_2plate_sys("frame_invariance";
+        geometry="rigid_structural_geometry.yaml")
     # Tight tolerances so frame-choice leaks can't hide in integrator noise.
     set.abs_tol = 1e-7
     set.rel_tol = 1e-7
     set.v_wind = 15.0
-
-    vsm_set = VortexStepMethod.VSMSettings(
-        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
-    sys, transforms = load_authoring(
-        joinpath(data_path, "rigid_structural_geometry.yaml");
-        name="frame_invariance", set)
     # Yaw inertia on the wing makes its z axis the largest principal one, which
     # EIGEN_DECOMP keeps near the body z axis and Y_ROTATION turns ~90° onto x.
     wing_row = sys.bodies[sys.wings[1].body]
@@ -141,7 +133,5 @@ end
     for idx in 2:lastindex(ref)
         compare_snapshots(snaps[idx], ref[idx]; rtol=1e-2, atol_pos=1e-3)
     end
-
-    rm(tmpdir; recursive=true)
 end
 nothing

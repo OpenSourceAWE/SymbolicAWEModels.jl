@@ -70,47 +70,6 @@ segments:
        1000.0, 10.0, 0.1]
 """
 
-SETTINGS_YAML = """
-system:
-    log_file: "data/makie_test"
-    g_earth: 9.81
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.0001
-    rel_tol: 0.0001
-    relaxation: 0.6
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.0
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 122.0
-    c_vf: 30.6
-
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0
-"""
-
 function build_test_syslog(sam, sys, n_steps, dt)
     logger = Logger(sam, n_steps)
     sys_state = SysState(sam)
@@ -228,13 +187,9 @@ seg1_blue(segment) = segment.name == :seg1 ? :blue : :red
     tmpdir = mktempdir()
     yaml_path = joinpath(tmpdir, "particle_structural_geometry.yaml")
     write(yaml_path, MAKIE_TEST_YAML)
-    settings_path = joinpath(tmpdir, "settings.yaml")
-    write(settings_path, SETTINGS_YAML)
-    system_yaml = "system:\n  sim_settings: settings.yaml\n"
-    write(joinpath(tmpdir, "system.yaml"), system_yaml)
 
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, cd_tether=0.0)
 
     # Build SAM once (expensive) and reuse
     sys1, transforms = load_authoring(

@@ -16,7 +16,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod, KVec3
+using SymbolicAWEModels: KVec3
 using KiteUtils
 using BenchmarkTools
 using Statistics
@@ -24,19 +24,8 @@ using Printf
 using Profile
 
 function setup_bench_sam()
-    pkg_root = dirname(@__DIR__)
-    src_data = joinpath(pkg_root, "data", "2plate_kite")
-    tmpdir = mktempdir()
-    dp = joinpath(tmpdir, "2plate_kite")
-    cp(src_data, dp; force=true)
-    set_data_path(dp)
-    set = Settings("system.yaml")
-    vsm_set = VortexStepMethod.VSMSettings(
-        joinpath(dp, "vsm_settings.yaml");
-        data_prefix=false)
-    struc_yaml = joinpath(dp, "rigid_structural_geometry.yaml")
-    sys, transforms = load_authoring(struc_yaml;
-        name="bench", set)
+    sys, set, vsm_set, transforms = load_2plate_sys("bench";
+        geometry="rigid_structural_geometry.yaml")
     sys.winches[:main_winch].brake = true
     sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
     test_init!(sam)

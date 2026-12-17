@@ -18,34 +18,17 @@ if abspath(PROGRAM_FILE) == abspath(@__FILE__)
     Pkg.activate(@__DIR__)
 end
 
+@isdefined(test_init!) || include(joinpath(@__DIR__, "util.jl"))
+
 using Test
 using SymbolicAWEModels
 using KiteUtils
-using SymbolicAWEModels: KVec3, RIGID_DYNAMICS,
-    VortexStepMethod, wing_body
+using SymbolicAWEModels: KVec3, RIGID_DYNAMICS, wing_body
 using LinearAlgebra
 
 @testset "Principal-Body Frame Separation" begin
-    pkg_root = dirname(@__DIR__)
-    src_data = joinpath(
-        pkg_root, "data", "2plate_kite")
-
-    tmpdir = mktempdir()
-    data_path = joinpath(tmpdir, "2plate_kite")
-    cp(src_data, data_path; force=true)
-
-    set_data_path(data_path)
-    set = Settings("system.yaml")
-
-    vsm_set = VortexStepMethod.VSMSettings(
-        joinpath(data_path, "vsm_settings.yaml");
-        data_prefix=false)
-
-    yaml_path = joinpath(
-        data_path, "rigid_structural_geometry.yaml")
-    sys, _ = load_authoring(
-        yaml_path;
-        name="frame_test", set)
+    sys, set, vsm_set, _ = load_2plate_sys("frame_test";
+        geometry="rigid_structural_geometry.yaml")
 
     sam = SymbolicAWEModel(set, sys; vsm_set)
     wing_idx = KiteGeometry.row_index(sys.wings, :main_wing)
@@ -124,6 +107,5 @@ using LinearAlgebra
         @test norm(body(:total_com_offset_b)) > 0.1
     end
 
-    rm(tmpdir; recursive=true)
 end
 nothing

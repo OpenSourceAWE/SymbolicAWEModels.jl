@@ -102,66 +102,16 @@ winches:
     - [main_winch, [main_tether], ground]
 """
 
-const WINCH_TEST_SETTINGS = """
-system:
-    log_file: "data/winch_test"
-    g_earth: 9.81
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.0001
-    rel_tol: 0.0001
-    relaxation: 0.6
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.0
-    unit_damping: 350.0
-    unit_stiffness: 120000.0
-    rho_tether: 724.0
-    e_tether: 1000.0
-    rel_damping: 0.001
-    d_tether: 1.0
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    max_force: 4000
-    v_ro_max: 8.0
-    drum_radius: 0.1
-    gear_ratio: 1.0
-    inertia_total: 0.1
-    f_coulomb: 0.0
-    c_vf: 0.0
-
-environment:
-    rho_0: 1.225
-    v_wind: 0.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    h_ref: 6.0
-    profile_law: 0
-"""
-
 @testset "Winch Tests" begin
     # --- Setup: write YAML files, build model ONCE ---
     tmpdir = mktempdir()
     yaml_path = joinpath(tmpdir, "winch_test_geometry.yaml")
     write(yaml_path, WINCH_TEST_YAML)
 
-    settings_path = joinpath(tmpdir, "settings.yaml")
-    write(settings_path, WINCH_TEST_SETTINGS)
-
-    system_yaml = "system:\n  sim_settings: settings.yaml\n"
-    write(joinpath(tmpdir, "system.yaml"), system_yaml)
-
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, rel_damping=0.001,
+                        d_tether=1.0, cd_tether=0.0, e_tether=1000.0, drum_radius=0.1,
+                        inertia_total=0.1, f_coulomb=0.0, c_vf=0.0, h_ref=6.0)
 
     sys, transforms = load_authoring(
         yaml_path; name="winch_test", set=set)

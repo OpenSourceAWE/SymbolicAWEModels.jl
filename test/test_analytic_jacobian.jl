@@ -71,52 +71,6 @@ pulleys:
     - [main_pulley, left_leg, right_leg, DYNAMIC]
 """
 
-JACOBIAN_SETTINGS_YAML = """
-system:
-    log_file: "data/jacobian_test"
-    g_earth:     9.81
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.0001
-    rel_tol: 0.0001
-    relaxation: 0.6
-
-kite:
-    model: ""
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat"
-    physical_model: "2plate"
-    mass: 0.0
-
-tether:
-    cd_tether: 0.958
-    unit_damping: 350.0
-    unit_stiffness: 120000.0
-    rho_tether: 724.0
-    e_tether: 55000000000.0
-    rel_damping: 0.00077
-    d_tether: 5.0
-
-winch:
-    winch_model: "TorqueControlledMachine"
-    max_force: 4000
-    v_ro_max: 8.0
-    drum_radius: 0.110
-    gear_ratio: 1.0
-    inertia_total: 0.024
-    f_coulomb: 10.0
-    c_vf: 5.0
-
-environment:
-    rho_0: 1.225
-    v_wind: 8.0
-    upwind_dir: -90.0
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    h_ref: 6.0
-    profile_law: 1
-"""
-
 """
     jacobian_test_model(; analytic_jacobian)
 
@@ -132,10 +86,9 @@ and is not one.
 function jacobian_test_model(; analytic_jacobian)
     tmpdir = mktempdir()
     write(joinpath(tmpdir, "jacobian_geometry.yaml"), JACOBIAN_TEST_YAML)
-    write(joinpath(tmpdir, "settings.yaml"), JACOBIAN_SETTINGS_YAML)
-    write(joinpath(tmpdir, "system.yaml"), "system:\n  sim_settings: settings.yaml\n")
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, rel_damping=0.00077, d_tether=5.0,
+                        f_coulomb=10.0, c_vf=5.0, v_wind=8.0, h_ref=6.0, profile_law=1)
     sys, transforms = load_authoring(joinpath(tmpdir, "jacobian_geometry.yaml");
                                                 name="jacobian_test", set=set)
     sam = SymbolicAWEModel(set, sys; transforms, backend=KernelBackend())
@@ -153,18 +106,10 @@ kernel carries the widest input block the composition differentiates, and the
 polars it calls have no symbolic derivative.
 """
 function continuous_wing_model()
-    data_path = joinpath(mktempdir(), "2plate_kite")
-    cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force=true)
-    set_data_path(data_path)
-    set = Settings("system.yaml")
-    vsm_set = VortexStepMethod.VSMSettings(
-        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
+    sys, set, vsm_set, transforms = load_2plate_sys("continuous_test")
     for vsm_wing_settings in vsm_set.wings
         vsm_wing_settings.spanwise_panel_distribution = VortexStepMethod.BILLOWING
     end
-    sys, transforms = load_authoring(
-        joinpath(data_path, "particle_structural_geometry.yaml");
-        name="continuous_test", set)
     aero = Dict(wing.name => ContinuousAero() for wing in sys.wings)
     sam = SymbolicAWEModel(set, sys; transforms, backend=KernelBackend(), vsm_set, aero)
     init!(sam; prn=false, analytic_jacobian=true)

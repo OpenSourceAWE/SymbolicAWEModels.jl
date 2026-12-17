@@ -182,61 +182,8 @@ segments:
     yaml_material_density_path = joinpath(tmpdir, "test_material_density_geometry.yaml")
     write(yaml_material_density_path, SEGMENT_MATERIAL_DENSITY_YAML)
 
-    # Create minimal settings file
-    settings_yaml = """
-system:
-    log_file: "data/segment_test"  # filename without extension  [replay only]
-                                   #   use / as path delimiter, even on Windows
-    g_earth:     9.81
-
-solver:
-    solver: "FBDF"
-    abs_tol: 0.0001          # absolute tolerance of the DAE solver [m, m/s]
-    rel_tol: 0.0001          # relative tolerance of the DAE solver [-]
-    relaxation: 0.6        # relaxation factor of inner linear Newton solver, needed for quasi-steady solver
-
-kite:
-    model: ""     # 3D model of the kite
-    foil_file: "ram_air_kite/ram_air_kite_foil.dat" # filename for the foil shape
-    physical_model: "2plate"            # name of the kite model to use (2plate, ram, etc.)
-    mass: 0.0                               # kite mass [kg]
-
-tether:
-    cd_tether: 0.0             # disable segment aero drag for pure spring-damper test
-    unit_damping: 0.0
-    unit_stiffness: 0.0
-    rho_tether: 724.0
-    e_tether: 5.5e10
-
-winch:
-    winch_model: "TorqueControlledMachine" # or AsynchMachine
-    drum_radius: 0.110    # radius of the drum                              [m]
-    gear_ratio: 1.0        # gear ratio of the winch                         [-]
-    inertia_total: 0.024   # total inertia, as seen from the motor/generator [kgm²]
-    f_coulomb: 122.0       # coulomb friction                                [N]
-    c_vf: 30.6             # coefficient for the viscous friction            [Ns/m]
-
-environment:
-    rho_0: 1.225               # air density at sea level               [kg/m^3]
-    v_wind: 0.0              # wind speed at reference height         [m/s]
-    upwind_dir: -90.0        # upwind direction                       [deg]
-    upwind_elevation: 0.0
-    wind_vec: [0.0, 0.0, 0.0]
-    profile_law: 0           # 1=EXP, 2=LOG, 3=EXPLOG, 4=FAST_EXP, 5=FAST_LOG, 6=FAST_EXPLOG
-"""
-    settings_path = joinpath(tmpdir, "settings.yaml")
-    write(settings_path, settings_yaml)
-
-    system_yaml = """
-system:
-  sim_settings: settings.yaml
-"""
-    system_path = joinpath(tmpdir, "system.yaml")
-    write(system_path, system_yaml)
-
-    # Set data path and load settings
     set_data_path(tmpdir)
-    set = Settings("system.yaml")
+    set = beam_settings(; abs_tol=1e-4, rel_tol=1e-4, cd_tether=0.0)
 
     # Load system structure from YAML
     sys, _ = load_authoring(yaml_path; name="segment_test", set=set)
