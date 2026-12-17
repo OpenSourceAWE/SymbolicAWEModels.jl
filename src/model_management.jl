@@ -212,26 +212,6 @@ function generate_lin_getters(sys)
 end
 
 """
-    generate_control_funcs(model, inputs, outputs)
-
-Generate in-place and out-of-place control functions of the `ODESystem` `model` for the
-variables `inputs` and `outputs`. Returns a `NamedTuple` of the functions (`f_oop`, `f_ip`,
-`h_oop`, `h_ip`), the dimensions (`nu`, `nx`, `ny`) and the symbolic variables (`dvs`,
-`psym`, `io_sys`).
-"""
-function generate_control_funcs(model, inputs, outputs)
-    (f_ip, f_oop), dvs, psym, io_sys = @suppress_err(
-        ModelingToolkit.generate_control_function(model, inputs; simplify=false))
-    num_inputs, num_states, num_outputs = length(inputs), length(dvs), length(outputs)
-    (h_oop, h_ip) = ModelingToolkit.build_explicit_observed_function(
-        io_sys, outputs; inputs, return_inplace=true
-    )
-    return (f_oop=f_oop, f_ip=f_ip, h_oop=h_oop, h_ip=h_ip,
-            nu=num_inputs, nx=num_states, ny=num_outputs,
-            dvs=dvs, psym=psym, io_sys=io_sys)
-end
-
-"""
     in_memory(serialized_model) -> Bool
 
 Whether the model already carries a build, so a valid bin on disk need not be read
@@ -399,27 +379,6 @@ function maybe_create_lin_prob!(sam, outputs; create_lin_prob=true, prn=true)
 end
 
 """
-    maybe_create_control_functions!(sam, outputs; ...)
-
-Create and cache the control functions for the variables `outputs`, if they do not exist
-yet and `create_control_func` is set. `prn` prints progress. Returns `true` if new
-functions were created.
-"""
-function maybe_create_control_functions!(sam, outputs; create_control_func=false, prn=true)
-    if create_control_func && isnothing(sam.control_functions)
-        isnothing(sam.full_sys) && return false
-        isnothing(outputs) && return false
-        full_sys = something(sam.full_sys)
-        inputs = [sam.inputs...]
-        time = @elapsed result = generate_control_funcs(full_sys, inputs, outputs)
-        sam.control_functions = ControlFuncWithAttributes(; result...)
-        prn && println("\tCreated the control functions in $time seconds.")
-        return true
-    end
-    return false
-end
-
-"""
     has_custom_component(sam)
 
 Return `true` when the run `sam` has a non-default winch model or a wing using a
@@ -448,7 +407,7 @@ end
     init!(sam::SymbolicAWEModel; ...)
 
 Load or build the symbolic model, create the `ODEProblem` (and optionally the
-`LinearizationProblem` / control functions), serialize new builds to disk, and
+`LinearizationProblem`), serialize new builds to disk, and
 return a freshly initialized `ODEIntegrator` from the run `sam` as it stands. To
 start from the design geometry again, [`place!`](@ref) the structure first.
 
@@ -466,8 +425,8 @@ start from the design geometry again, [`place!`](@ref) the structure first.
   rebuilds when a custom winch/aero component is present (see
   [`has_custom_component`](@ref)) and reuses the cache otherwise.
 - `reload`: force reloading the serialized model from disk.
-- `outputs`: vector of output variables (used by linearization / control funcs).
-- `create_prob`, `create_lin_prob`, `create_control_func`: which artefacts to build.
+- `outputs`: vector of output variables of the linearization.
+- `create_prob`, `create_lin_prob`: which artefacts to build.
 - `lin_vsm`: solve the VSM aerodynamics from the run's circulation after init; `false`
   keeps the forces and linearisation the model's engines last worked out, which for a run
   resumed by [`update_from_sysstate!`](@ref) is not the logged run's linearisation.
@@ -496,7 +455,6 @@ function init!(sam::SymbolicAWEModel;
     outputs=nothing,
     create_prob::Bool=true,
     create_lin_prob::Bool=false,
-    create_control_func::Bool=false,
     lin_vsm::Bool=true,
     remake_vsm::Bool=false,
     reset_integrator::Bool=true,
@@ -574,15 +532,12 @@ function init!(sam::SymbolicAWEModel;
                             !all(string.(outputs) .== string.(sam.outputs))
         if outputs_changed
             sam.lin_prob = nothing
-            sam.control_functions = nothing
         end
         sam.outputs = outputs
         
         changed |= outputs_changed
         changed |= maybe_create_prob!(sam; create_prob, sparse, analytic_jacobian, prn)
         changed |= maybe_create_lin_prob!(sam, outputs; create_lin_prob, prn)
-        changed |= maybe_create_control_functions!(sam, outputs;
-            create_control_func, prn)
 
         if !isnothing(sam.prob)
             sync_run_params!(sam.prob.param_sync, sam.prob.prob, sam)

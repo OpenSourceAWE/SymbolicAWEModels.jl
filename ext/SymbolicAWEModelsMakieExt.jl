@@ -6,7 +6,6 @@ module SymbolicAWEModelsMakieExt
 using MakieControlPlots.Makie
 import MakieControlPlots
 import MakieControlPlots: plot
-using UnPack
 using LinearAlgebra
 using StaticArrays
 using Statistics
@@ -1182,25 +1181,16 @@ function moving_average_same(x::AbstractVector{<:Real}, window::Int)
 end
 
 """
-    compute_turn_radius(sl_in; smooth_window=10, eps=1e-12)
+    compute_turn_radius(sl; smooth_window=10, eps=1e-12)
 
-Compute signed turn radius from velocity and smoothed acceleration using the
-instantaneous center of rotation (ICR). The sign follows the body x-axis
-projected into the world xy-plane.
-
-# Returns
-- `(radius, time)`: Tuple of signed turn radius [m] and time vector [s]
-- `nothing` if required data is missing
+Compute the signed turn radius [m] of the log `sl` from velocity and smoothed
+acceleration using the instantaneous center of rotation (ICR). The sign follows the body
+x-axis projected into the world xy-plane. Returns `nothing` for a log of fewer than two
+samples.
 """
-function compute_turn_radius(sl_in; smooth_window=10, eps=1e-12)
-    sl = hasproperty(sl_in, :syslog) ? sl_in.syslog : sl_in
+function compute_turn_radius(sl; smooth_window=10, eps=1e-12)
     n = length(sl.time)
-    if n < 2 || isempty(sl.vel_kite) || isempty(sl.orient)
-        return nothing
-    end
-    if length(sl.vel_kite) < n || length(sl.orient) < n
-        return nothing
-    end
+    n < 2 && return nothing
 
     ts = mean(diff(sl.time))
     ts = isfinite(ts) && ts > eps ? ts : eps
@@ -1253,9 +1243,8 @@ function compute_turn_radius(sl_in; smooth_window=10, eps=1e-12)
         end
     end
 
-    return radius, sl.time
+    return radius
 end
-
 
 """
     MakieControlPlots.plot(sam::SymbolicAWEModel, lg::SysLog; kwargs...)
@@ -1268,32 +1257,52 @@ Create a multi-panel plot of key simulation results from a `SysLog`.
 - `lg::SysLog`: The simulation log data to be plotted.
 
 # Keyword Arguments
-- `plot_default::Bool=true`: The default of the panels below marked `plot_default`; the aero force, angle of attack and heading panels need a wing and stay off without one.
-- `plot_turn_rates::Bool=false`: Show the panel with the wing's body-frame angular velocities (ω_x, ω_y, ω_z).
-- `plot_turn_radius::Bool=false`: Show signed turn radius derived from velocity and acceleration.
-- `plot_reelout::Bool=plot_default`: Show the panel with the reel-out velocities of the steering winches.
-- `plot_aero_force::Bool=plot_default`: Show the panel with the z-component of aerodynamic force.
-- `plot_aero_moment::Bool=false`: Show the panel with the y-component of aerodynamic moment.
+- `plot_default::Bool=true`: The default of the panels below marked `plot_default`; the aero
+  force, angle of attack and heading panels need a wing and stay off without one.
+- `plot_turn_rates::Bool=false`: Show the panel with the wing's body-frame angular
+  velocities (ω_x, ω_y, ω_z).
+- `plot_turn_radius::Bool=false`: Show signed turn radius derived from velocity and
+  acceleration.
+- `plot_reelout::Bool=plot_default`: Show the panel with the reel-out velocities of the
+  steering winches.
+- `plot_aero_force::Bool=plot_default`: Show the panel with the z-component of aerodynamic
+  force.
+- `plot_aero_moment::Bool=false`: Show the panel with the z-component of aerodynamic moment.
 - `plot_tether::Bool=false`: Show the panel with winched tether length.
-- `plot_tether_actual::Bool=false`: Show the panel with actual tether length from nodal positions.
+- `plot_tether_actual::Bool=false`: Show the panel with actual tether length from nodal
+  positions.
 - `plot_twist::Bool=false`: Show the panel with the twist angles for each wing group.
-- `plot_v_app`::Bool=false`: Show the panel with the apparent wind speed at the wing.
+- `plot_v_app::Bool=false`: Show the panel with the apparent wind speed at the wing.
+- `plot_kite_vel::Bool=false`: Show the panel with the kite's speed.
 - `plot_aoa::Bool=plot_default`: Show the panel with the angle of attack.
-- `plot_heading::Bool=plot_default`: Show the panel with the kite's heading and course angles.
-- `plot_kiteutils_course::Bool=false`: Also plot course calculated using KiteUtils.calc_course.
+- `plot_sideslip::Bool=false`: Show the panel with the sideslip angle.
+- `plot_heading::Bool=plot_default`: Show the panel with the kite's heading and course
+  angles.
+- `plot_course::Bool=true`: Show the course in the heading panel.
 - `plot_elevation::Bool=false`: Show the panel with the kite's elevation angle.
 - `plot_azimuth::Bool=false`: Show the panel with the kite's azimuth angle.
-- `plot_distance::Bool=false`: Show the panel with the kite distance from origin (norm of position).
-- `plot_yaw_rate::Bool=false`: Show yaw rate `dψ/dt` derived from the wind-referenced heading.
-- `turn_radius_ylims::Union{Nothing,Tuple}=(0.0, 70.0)`: Y-axis limits for the turn-radius panel (`nothing` leaves autoscaling).
-- `plot_cone_angle::Bool=false`: Show the panel with the cone angle (angle between wind vector and normalized kite position).
-- `plot_old_heading::Bool=false`: Show the old heading calculated from orientation quaternion (angle between -R_b_w[:,1] and -R_v_w[:,1]).
+- `plot_distance::Bool=false`: Show the panel with the kite distance from origin (norm of
+  position).
+- `plot_yaw_rate::Bool=false`: Show yaw rate `dψ/dt` derived from the wind-referenced
+  heading.
+- `turn_radius_ylims::Union{Nothing,Tuple}=(0.0, 70.0)`: Y-axis limits for the turn-radius
+  panel (`nothing` leaves autoscaling).
+- `plot_cone_angle::Bool=false`: Show the panel with the cone angle (angle between wind
+  vector and normalized kite position).
+- `plot_wind::Bool=false`: Show the panel with the ground wind speed.
 - `plot_winch_force::Bool=plot_default`: Show the panel with the winch forces.
 - `plot_set_values::Bool=false`: Show the panel with the set torque values.
+- `setpoints::Union{Nothing,Dict}=nothing`: Setpoint series, one value per log sample, drawn
+  dashed with the final error, under the keys `:l_tether`, `:v_app`, `:v_kite`,
+  `:winch_force`, and in radians `:aoa`, `:heading`, `:elevation`, `:azimuth`.
+- `ylims::Union{Nothing,Dict}=nothing`: Y-axis limits `(min, max)` under the keys `:v_app`,
+  `:aoa`, `:heading`, `:winch_force`.
 - `suffixes::Vector{String}`: One label suffix per log; defaults to the system names.
 - `size::Tuple=(1200, 800)`: Figure size in pixels.
 - `label_fontsize::Int=16`: Axis (x/y) label font size.
 - `ticklabelsize::Int=12`: Tick label font size.
+- `show_legend::Bool=true`: Show a legend in each panel with several traces.
+- `legend_position::Symbol=:rt`: Where in the panel the legend goes.
 - `legendsize::Int=10`: Legend label font size.
 
 # Example
@@ -1335,19 +1344,172 @@ function MakieControlPlots.plot(sam::SymbolicAWEModel, logs::Vector{<:SysLog}; k
     return MakieControlPlots.plot([sam for _ in logs], logs; kwargs...)
 end
 
-"""
-    per_winch_series(samples)
-
-Transpose a logged time series of per-winch vectors into one series per winch,
-taking the winch count from the log.
-"""
-function per_winch_series(samples)
-    n_winch = isempty(samples) ? 0 : minimum(length, samples)
-    return [[samples[k][j] for k in eachindex(samples)] for j in 1:n_winch]
-end
-
 """Whether every one of the runs `sams` has a wing."""
 all_winged(sams) = all(sam -> !isempty(sam.definition.wings), sams)
+
+"""The `angles` [rad] in degrees, `nothing` for none."""
+degrees(angles) = rad2deg.(angles)
+degrees(::Nothing) = nothing
+
+"""
+    with_suffix(label, suffix)
+
+The trace `label` followed by the plain-text `suffix`, set inside the math of a LaTeX
+label.
+"""
+with_suffix(label, suffix) = label * suffix
+function with_suffix(label::LaTeXString, suffix)
+    isempty(suffix) && return label
+    math = replace(String(label), r"^\$|\$$" => "")
+    return LaTeXString("\$" * math * "\\text{" * suffix * "}\$")
+end
+
+"""How far `value` ends from `setpoint`, absolute and relative, as a panel states it."""
+function setpoint_error(value, setpoint)
+    difference = value - setpoint
+    percentage = abs(setpoint) > 1e-6 ? 100.0 * difference / abs(setpoint) : NaN
+    relative = isnan(percentage) ? "N/A" : @sprintf("%.1f%%", percentage)
+    return @sprintf("Δ=%.2f (%s)", difference, relative)
+end
+
+"""
+    add_panel!(traces, panels, runs, ylabel; ylim=nothing, setpoint=nothing,
+               setpoint_label="")
+
+Add to `panels` the panel showing, for each `(sam, syslog, suffix)` of `runs`, the
+`label => values` pairs `traces(sam, syslog)` returns, where `values` start at the log's
+first sample. For each log with traces, the `setpoint` is drawn dashed, and the panel
+states how far that log's first trace ends from it. A panel without traces is left out.
+"""
+function add_panel!(traces, panels, runs, ylabel; ylim=nothing, setpoint=nothing,
+                    setpoint_label="")
+    lines = []
+    errors = String[]
+    for (sam, syslog, suffix) in runs
+        log_traces = traces(sam, syslog)
+        isempty(log_traces) && continue
+        for (label, values) in log_traces
+            push!(lines, (; label=with_suffix(label, suffix), values,
+                          time=syslog.time[eachindex(values)], linestyle=:solid))
+        end
+        isnothing(setpoint) && continue
+        push!(lines, (; label=with_suffix(setpoint_label, suffix), values=setpoint,
+                      time=syslog.time, linestyle=:dash))
+        _, controlled = first(log_traces)
+        push!(errors, setpoint_error(controlled[end], setpoint[end]))
+    end
+    isempty(lines) || push!(panels, (; lines, errors, ylabel, ylim))
+    return nothing
+end
+
+"""Draw the traces, limits and setpoint errors of a `panel` made by `add_panel!`."""
+function draw_panel!(ax, panel)
+    for (; label, values, time, linestyle) in panel.lines
+        if length(values) != length(time)
+            @warn "Skipping trace '$label': data length $(length(values)) != " *
+                  "time length $(length(time))"
+            continue
+        end
+        lines!(ax, time, values; label, linestyle)
+    end
+    isnothing(panel.ylim) || Makie.ylims!(ax, panel.ylim...)
+    isempty(panel.errors) ||
+        text!(ax, 0.98, 0.02; text=join(panel.errors, "\n"), space=:relative,
+              align=(:right, :bottom), fontsize=12, color=:black,
+              glowwidth=4.0, glowcolor=(:white, 1.0))
+    return nothing
+end
+
+"""
+    winch_traces(label, samples)
+
+One trace per winch from the logged per-winch vectors `samples`, labelled `label(winch)`.
+A winch after the first whose values are all zero gets none.
+"""
+function winch_traces(label, samples)
+    n_winch = isempty(samples) ? 0 : minimum(length, samples)
+    series = [[sample[winch] for sample in samples] for winch in 1:n_winch]
+    return [label(winch) => series[winch] for winch in 1:n_winch
+            if winch == 1 || !all(iszero, series[winch])]
+end
+
+"""
+The heading's rate of change, holding the last value over jumps above 200 °/s, and the
+body-frame yaw rate where the log has turn rates.
+"""
+function yaw_rate_traces(_, syslog)
+    heading_steps = rem2pi.(diff(syslog.heading), RoundNearest)
+    heading_rate = rad2deg.(heading_steps) ./ diff(syslog.time)
+    for k in eachindex(heading_rate)
+        if abs(heading_rate[k]) > 200
+            heading_rate[k] = k > 1 ? heading_rate[k - 1] : 0.0
+        end
+    end
+    traces = Pair[L"\dot{\psi}" => heading_rate]
+    turn_rates = stack(syslog.turn_rates)
+    all(iszero, turn_rates) ||
+        push!(traces, L"\omega_{b,z}" => rad2deg.(turn_rates[3, :]))
+    return traces
+end
+
+"""
+The angular velocity [rad/s] in the body frame that turns orientation `quat` into
+`next_quat` within `dt`.
+"""
+function body_turn_rate(quat, next_quat, dt)
+    R = quaternion_to_rotation_matrix(quat)
+    R_step = quaternion_to_rotation_matrix(next_quat) * R'
+    angle = acos(clamp((tr(R_step) - 1) / 2, -1.0, 1.0))
+    angle < 1e-9 && return zeros(SVector{3, Float64})
+    axis = SVector(R_step[3, 2] - R_step[2, 3], R_step[1, 3] - R_step[3, 1],
+                   R_step[2, 1] - R_step[1, 2]) / (2 * sin(angle) + eps())
+    return R' * (angle / dt * axis)
+end
+
+"""The body-frame turn rates, from the orientations where the log has no turn rates."""
+function turn_rate_traces(_, syslog)
+    turn_rates = syslog.turn_rates
+    if all(rate -> all(iszero, rate), turn_rates)
+        turn_rates = body_turn_rate.(syslog.orient[1:end-1], syslog.orient[2:end],
+                                     diff(syslog.time) .+ eps())
+    end
+    return ["ω_b,$axis" => [rad2deg(rate[i]) for rate in turn_rates]
+            for (i, axis) in enumerate("xyz")]
+end
+
+"""The signed turn radius, none for a log that is too short."""
+function turn_radius_traces(sam, syslog)
+    radius = compute_turn_radius(syslog)
+    isnothing(radius) || return ["r_turn" => radius]
+    @warn "Too few samples in the log of $(sam.definition.metadata.name); " *
+          "skipping plot_turn_radius"
+    return []
+end
+
+"""The summed distance between the points `(i, j)` of each of `ends`."""
+summed_distance(ends, X, Y, Z) =
+    sum(norm((X[j] - X[i], Y[j] - Y[i], Z[j] - Z[i])) for (i, j) in ends)
+
+"""The length of the first tether along its logged points, none without a tether."""
+function actual_tether_traces(sam, syslog)
+    (; tethers, segments, metadata) = sam.definition
+    if isempty(tethers) || isempty(first(tethers).segments)
+        @warn "No tether segments in $(metadata.name); skipping plot_tether_actual"
+        return []
+    end
+    ends = [segments[segment].points for segment in first(tethers).segments]
+    tether_length = summed_distance.(Ref(ends), syslog.X, syslog.Y, syslog.Z)
+    return ["l_tether_actual" => tether_length]
+end
+
+"""The angle between the ground wind and the direction from the origin to the wing."""
+function cone_angle_traces(sam, syslog)
+    cone_angle = map(eachindex(syslog.X)) do k
+        position = normalize(wing_log_pos(syslog, sam, 1, k))
+        acosd(clamp(dot(position, normalize(syslog.v_wind_gnd[k])), -1.0, 1.0))
+    end
+    return [L"\theta_c" => cone_angle]
+end
 
 function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<:SysLog};
                    plot_default=true,
@@ -1362,7 +1524,6 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
                    plot_sideslip=false,
                    plot_heading=plot_default && all_winged(sams),
                    plot_course=true,
-                   plot_kiteutils_course=false,
                    plot_aero_moment=false,
                    plot_turn_rates=false,
                    plot_turn_radius=false,
@@ -1374,847 +1535,153 @@ function MakieControlPlots.plot(sams::Vector{<:SymbolicAWEModel}, logs::Vector{<
                    plot_set_values=false,
                    plot_distance=false,
                    plot_cone_angle=false,
-                   plot_old_heading=false,
                    plot_tether=false,
-                   setpoints=nothing,  # Dict with keys matching plot names
-                   ylims=nothing,  # Dict with keys matching plot names, values are (min, max)
+                   setpoints=nothing,
+                   ylims=nothing,
                    suffixes=nothing,
                    size=(1200, 800),
                    show_legend=true,
                    ticklabelsize=12,
                    label_fontsize=16,
-                   compact_labels=false,
                    legend_position=:rt,
                    legendsize=10)
+    names = something(suffixes, [sam.definition.metadata.name for sam in sams])
+    log_suffixes = length(logs) == 1 ? [""] : [" ($name)" for name in names]
+    runs = [(sams[i], logs[i].syslog, log_suffixes[i]) for i in eachindex(logs)]
+    setpoint(key) = get(something(setpoints, Dict()), key, nothing)
+    ylim(key) = get(something(ylims, Dict()), key, nothing)
 
-    # Build list of panels to plot by combining data from all logs
     panels = []
-
-    # Generate suffixes: use custom if provided, otherwise use system names
-    # Use empty suffix when only one log (legend not shown anyway)
-    actual_suffixes = if length(logs) == 1
-        [""]
-    elseif isnothing(suffixes)
-        [" (" * sam.definition.metadata.name * ")" for sam in sams]
-    else
-        [" (" * s * ")" for s in suffixes]
-    end
-
-    # Helper to get setpoint for a given key
-    function get_setpoint(key::Symbol)
-        isnothing(setpoints) && return nothing
-        return get(setpoints, key, nothing)
-    end
-
-    # Helper to get ylim for a given key
-    function get_ylim(key::Symbol)
-        isnothing(ylims) && return nothing
-        return get(ylims, key, nothing)
-    end
-
-    # Helper: combine a LaTeX symbol with a plain-text suffix inside one math
-    # environment so MathTeXEngine renders it consistently.
-    # e.g. lbl(L"\gamma", " (SymAWE)") → LaTeXString("$\gamma\text{ (SymAWE)}$")
-    function lbl(var::LaTeXString, suffix::String)
-        isempty(suffix) && return var
-        inner = replace(String(var), r"^\$|\$$" => "")
-        return LaTeXString("\$" * inner * "\\text{" * suffix * "}\$")
-    end
-
-    # Helper to add setpoint data to panel arrays and compute error
-    function add_setpoint!(all_data, all_labels, all_times, all_linestyles,
-                          setpoint_val, time_vec, label_base, suffix;
-                          actual_data=nothing, error_info=nothing, skip_ref_suffix=false)
-        isnothing(setpoint_val) && return
-        push!(all_data, setpoint_val)
-        label = skip_ref_suffix ? label_base * suffix : label_base * " ref" * suffix
-        push!(all_labels, label)
-        push!(all_times, time_vec)
-        push!(all_linestyles, :dash)
-        # Compute error at last timestep if actual_data provided
-        if !isnothing(actual_data) && !isnothing(error_info) && length(actual_data) > 0
-            actual_last = actual_data[end]
-            ref_last = setpoint_val[end]
-            abs_err = actual_last - ref_last
-            rel_err = abs(ref_last) > 1e-6 ? 100.0 * abs_err / abs(ref_last) : NaN
-            push!(error_info, (label=label_base, abs=abs_err, rel=rel_err))
-        end
-    end
-
     if plot_yaw_rate
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-
-            # Calculate heading rate from diff for quaternion wings
-            heading_unwrapped = copy(sl.heading)
-            for j in 2:lastindex(heading_unwrapped)
-                while heading_unwrapped[j] - heading_unwrapped[j-1] > π
-                    heading_unwrapped[j] -= 2π
-                end
-                while heading_unwrapped[j] - heading_unwrapped[j-1] < -π
-                    heading_unwrapped[j] += 2π
-                end
-            end
-            heading_rate = diff(rad2deg.(heading_unwrapped)) ./ diff(sl.time)
-            # Filter out high jumps (> 200 °/s)
-            for j in eachindex(heading_rate)
-                if abs(heading_rate[j]) > 200
-                    heading_rate[j] = j > 1 ? heading_rate[j-1] : 0.0
-                end
-            end
-            push!(all_data, heading_rate)
-            push!(all_labels, lbl(L"\dot{\psi}", suffix))
-            push!(all_times, sl.time[1:end-1])
-
-            # Also plot the body-frame yaw rate ω_b,z if available
-            turn_rates_rad = hcat(sl.turn_rates...)
-            if !all(iszero, turn_rates_rad)
-                omega_z_deg = rad2deg.(turn_rates_rad[3, :])
-                push!(all_data, omega_z_deg)
-                push!(all_labels, lbl(L"\omega_{b,z}", suffix))
-                push!(all_times, sl.time)
-            end
-        end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"\omega \; [°/s]"
-        ))
+        add_panel!(yaw_rate_traces, panels, runs, L"\omega \; [°/s]")
     end
-
     if plot_turn_rates
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = " - " * sams[i].definition.metadata.name
-
-            # Body-frame angular velocity components (ω_b) from log turn_rates
-            turn_rates_rad = hcat(sl.turn_rates...)
-            if !all(iszero, turn_rates_rad)
-                push!(all_data, rad2deg.(turn_rates_rad[1, :]))
-                push!(all_labels, "ω_b,x")
-                push!(all_times, sl.time)
-
-                push!(all_data, rad2deg.(turn_rates_rad[2, :]))
-                push!(all_labels, "ω_b,y")
-                push!(all_times, sl.time)
-
-                push!(all_data, rad2deg.(turn_rates_rad[3, :]))
-                push!(all_labels, "ω_b,z")
-                push!(all_times, sl.time)
-            elseif !isempty(sl.orient)
-                # Fallback for logs without turn_rates: reconstruct ω_b from quaternions
-                n = length(sl.time)
-                ωx = Vector{Float64}(undef, n - 1)
-                ωy = Vector{Float64}(undef, n - 1)
-                ωz = Vector{Float64}(undef, n - 1)
-                @inbounds for k in 1:(n - 1)
-                    dt = sl.time[k + 1] - sl.time[k] + eps()
-                    R1 = quaternion_to_rotation_matrix(sl.orient[k])
-                    R2 = quaternion_to_rotation_matrix(sl.orient[k + 1])
-                    R_rel = R2 * R1'
-                    trR = clamp((R_rel[1, 1] + R_rel[2, 2] + R_rel[3, 3] - 1) / 2, -1.0, 1.0)
-                    angle = acos(trR)
-                    if angle < 1e-9
-                        axis = SVector{3, Float64}(0.0, 0.0, 0.0)
-                    else
-                        denom = 2 * sin(angle) + eps()
-                        axis = SVector{3, Float64}(
-                            (R_rel[3, 2] - R_rel[2, 3]) / denom,
-                            (R_rel[1, 3] - R_rel[3, 1]) / denom,
-                            (R_rel[2, 1] - R_rel[1, 2]) / denom,
-                        )
-                    end
-                    ω_w = (angle / dt) .* axis
-                    ωx[k], ωy[k], ωz[k] = R1' * ω_w
-                end
-                push!(all_data, rad2deg.(ωx))
-                push!(all_labels, "ω_b,x")
-                push!(all_times, sl.time[1:end-1])
-
-                push!(all_data, rad2deg.(ωy))
-                push!(all_labels, "ω_b,y")
-                push!(all_times, sl.time[1:end-1])
-
-                push!(all_data, rad2deg.(ωz))
-                push!(all_labels, "ω_b,z")
-                push!(all_times, sl.time[1:end-1])
-            end
-        end
-        if !isempty(all_data)
-            push!(panels, (
-                data = all_data,
-                labels = all_labels,
-                times = all_times,
-                ylabel = "ω_b [°/s]\nturn-rate"
-            ))
-        end
+        add_panel!(turn_rate_traces, panels, runs, "ω_b [°/s]\nturn-rate")
     end
-
     if plot_turn_radius
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            suffix = actual_suffixes[i]
-            result = compute_turn_radius(lg)
-            if result === nothing
-                @warn "Missing velocity/orientation data in syslog; skipping plot_turn_radius for $suffix"
-                continue
-            end
-            radius, times = result
-            push!(all_data, radius)
-            push!(all_labels, "r_turn" * suffix)
-            push!(all_times, times)
-        end
-        if !isempty(all_data)
-            push!(panels, (
-                data = all_data,
-                labels = all_labels,
-                times = all_times,
-                ylabel = "turn radius [m]",
-                ylim = turn_radius_ylims
-            ))
-        end
+        add_panel!(turn_radius_traces, panels, runs, "turn radius [m]";
+                   ylim=turn_radius_ylims)
     end
-
     if plot_reelout
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            v_ro = per_winch_series(sl.v_reelout)
-            for j in eachindex(v_ro)
-                if j == 1 || !all(iszero, v_ro[j])
-                    push!(all_data, v_ro[j])
-                    push!(all_labels, lbl(L"v_{ro,%$j}", suffix))
-                    push!(all_times, sl.time)
-                end
-            end
-        end
-        if !isempty(all_data)
-            push!(panels, (
-                data = all_data,
-                labels = all_labels,
-                times = all_times,
-                ylabel = L"v_{ro} \; [m/s]"
-            ))
+        add_panel!(panels, runs, L"v_{ro} \; [m/s]") do _, syslog
+            winch_traces(winch -> L"v_{ro,%$winch}", syslog.v_reelout)
         end
     end
-
     if plot_tether
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:l_tether)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            l_tether = [length(sl.l_tether[j]) > 0 ? sl.l_tether[j][1] : 0.0
-                        for j in eachindex(sl.l_tether)]
-            push!(all_data, l_tether)
-            push!(all_labels, lbl(L"l_t", suffix))
-            push!(all_times, sl.time)
-            push!(all_linestyles, :solid)
-            add_setpoint!(all_data, all_labels, all_times, all_linestyles,
-                         sp, sl.time, "l_tether", suffix;
-                         actual_data=l_tether, error_info=all_errors)
+        add_panel!(panels, runs, L"l_t \; [m]"; setpoint=setpoint(:l_tether),
+                   setpoint_label="l_tether ref") do _, syslog
+            [L"l_t" => [isempty(lengths) ? 0.0 : lengths[1]
+                        for lengths in syslog.l_tether]]
         end
-        push!(panels, (
-            data = all_data, labels = all_labels, times = all_times,
-            linestyles = all_linestyles, error_info = all_errors,
-            ylabel = L"l_t \; [m]"
-        ))
     end
-
     if plot_tether_actual
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            definition = sams[i].definition
-            if isempty(definition.tethers)
-                @warn "No tethers found in system; skipping plot_tether_actual for $suffix"
-                continue
-            end
-            if isempty(sl.X) || isempty(sl.Y) || isempty(sl.Z)
-                @warn "Missing position data in syslog; skipping plot_tether_actual for $suffix"
-                continue
-            end
-            tether = definition.tethers[1]
-            seg_idxs = tether.segments
-            if isempty(seg_idxs)
-                @warn "Tether has no segments; skipping plot_tether_actual for $suffix"
-                continue
-            end
-            segs = definition.segments
-            n_samples = length(sl.time)
-            actual_len = Vector{Float64}(undef, n_samples)
-            for j in 1:n_samples
-                X = sl.X[j]
-                Y = sl.Y[j]
-                Z = sl.Z[j]
-                total = 0.0
-                for seg_idx in seg_idxs
-                    seg = segs[seg_idx]
-                    p1, p2 = seg.points
-                    dx = X[p2] - X[p1]
-                    dy = Y[p2] - Y[p1]
-                    dz = Z[p2] - Z[p1]
-                    total += sqrt(dx * dx + dy * dy + dz * dz)
-                end
-                actual_len[j] = total
-            end
-            push!(all_data, actual_len)
-            push!(all_labels, "l_tether_actual" * suffix)
-            push!(all_times, sl.time)
-        end
-        if !isempty(all_data)
-            push!(panels, (
-                data = all_data,
-                labels = all_labels,
-                times = all_times,
-                ylabel = "actual tether length [m]"
-            ))
-        end
+        add_panel!(actual_tether_traces, panels, runs, "actual tether length [m]")
     end
-
     if plot_aero_force
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            aero_force_z = [sl.aero_force_KA[i][3] for i in eachindex(sl.aero_force_KA)]
-            push!(all_data, aero_force_z)
-            push!(all_labels, lbl(L"F_{aero,z}", suffix))
-            push!(all_times, sl.time)
+        add_panel!(panels, runs, L"F_{a,z} \; [N]") do _, syslog
+            [L"F_{aero,z}" => [force[3] for force in syslog.aero_force_KA]]
         end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"F_{a,z} \; [N]"
-        ))
     end
-
     if plot_aero_moment
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            aero_moment_z = [sl.aero_moment_KA[i][3] for i in eachindex(sl.aero_moment_KA)]
-            push!(all_data, aero_moment_z)
-            push!(all_labels, lbl(L"M_{aero,z}", suffix))
-            push!(all_times, sl.time)
+        add_panel!(panels, runs, L"M_{a,z} \; [Nm]") do _, syslog
+            [L"M_{aero,z}" => [moment[3] for moment in syslog.aero_moment_KA]]
         end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"M_{a,z} \; [Nm]"
-        ))
     end
-
     if plot_twist
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            n_groups = length(sl.twist_angles[1])
-            if n_groups > 0
-                twist_deg = rad2deg.(hcat(sl.twist_angles...))
-                for j in 1:n_groups
-                    push!(all_data, twist_deg[j, :])
-                    push!(all_labels, lbl(L"\beta_%$j", suffix))
-                    push!(all_times, sl.time)
-                end
-            end
-        end
-        if !isempty(all_data)
-            push!(panels, (
-                data = all_data,
-                labels = all_labels,
-                times = all_times,
-                ylabel = L"\beta \; [°]"
-            ))
+        add_panel!(panels, runs, L"\beta \; [°]") do _, syslog
+            [L"\beta_%$station" => [rad2deg(twist[station])
+                                    for twist in syslog.twist_angles]
+             for station in eachindex(syslog.twist_angles[1])]
         end
     end
-
     if plot_v_app
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:v_app)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            push!(all_data, sl.v_app)
-            push!(all_labels, lbl(L"v_a", suffix))
-            push!(all_times, sl.time)
-            push!(all_linestyles, :solid)
-            add_setpoint!(all_data, all_labels, all_times, all_linestyles,
-                         sp, sl.time, "v_app", suffix;
-                         actual_data=sl.v_app, error_info=all_errors)
+        add_panel!(panels, runs, L"v_a \; [m/s]"; ylim=ylim(:v_app),
+                   setpoint=setpoint(:v_app), setpoint_label="v_app ref") do _, syslog
+            [L"v_a" => syslog.v_app]
         end
-        push!(panels, (
-            data = all_data, labels = all_labels, times = all_times,
-            linestyles = all_linestyles, error_info = all_errors,
-            ylabel = L"v_a \; [m/s]", ylim = get_ylim(:v_app)
-        ))
     end
-
     if plot_kite_vel
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:v_kite)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            v_kite_norm = [norm(v) for v in sl.vel_kite]
-            push!(all_data, v_kite_norm)
-            push!(all_labels, lbl(L"v_k", suffix))
-            push!(all_times, sl.time)
-            push!(all_linestyles, :solid)
-            add_setpoint!(all_data, all_labels, all_times, all_linestyles,
-                         sp, sl.time, "|v_kite|", suffix;
-                         actual_data=v_kite_norm, error_info=all_errors)
+        add_panel!(panels, runs, L"v_k \; [m/s]"; setpoint=setpoint(:v_kite),
+                   setpoint_label="|v_kite| ref") do _, syslog
+            [L"v_k" => norm.(syslog.vel_kite)]
         end
-        push!(panels, (
-            data = all_data, labels = all_labels, times = all_times,
-            linestyles = all_linestyles, error_info = all_errors,
-            ylabel = L"v_k \; [m/s]"
-        ))
     end
-
     if plot_aoa
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:aoa)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            aoa_deg = rad2deg.(sl.AoA)
-            push!(all_data, aoa_deg)
-            push!(all_labels, lbl(L"\alpha", suffix))
-            push!(all_times, sl.time)
-            push!(all_linestyles, :solid)
-            if !isnothing(sp)
-                sp_deg = rad2deg.(sp)
-                push!(all_data, sp_deg)
-                push!(all_labels, lbl(L"\alpha_{ref}", suffix))
-                push!(all_times, sl.time)
-                push!(all_linestyles, :dash)
-                # Compute error
-                abs_err = aoa_deg[end] - sp_deg[end]
-                rel_err = abs(sp_deg[end]) > 1e-6 ? 100.0 * abs_err / abs(sp_deg[end]) : NaN
-                push!(all_errors, (label="α", abs=abs_err, rel=rel_err))
-            end
+        add_panel!(panels, runs, L"\alpha \; [°]"; ylim=ylim(:aoa),
+                   setpoint=degrees(setpoint(:aoa)),
+                   setpoint_label=L"\alpha_{ref}") do _, syslog
+            [L"\alpha" => degrees(syslog.AoA)]
         end
-        push!(panels, (
-            data = all_data, labels = all_labels, times = all_times,
-            linestyles = all_linestyles, error_info = all_errors,
-            ylabel = L"\alpha \; [°]", ylim = get_ylim(:aoa)
-        ))
     end
-
     if plot_sideslip
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            sideslip_deg = rad2deg.(sl.side_slip)
-            push!(all_data, sideslip_deg)
-            push!(all_labels, lbl(L"\beta", suffix))
-            push!(all_times, sl.time)
+        add_panel!(panels, runs, L"\beta \; [°]") do _, syslog
+            [L"\beta" => degrees(syslog.side_slip)]
         end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"\beta \; [°]"
-        ))
     end
-
     if plot_heading
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:heading)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            heading_deg = rad2deg.(sl.heading)
-            push!(all_data, heading_deg)
-            push!(all_labels, lbl(L"\psi", suffix))
-            push!(all_times, sl.time)
-            push!(all_linestyles, :solid)
-            if plot_course
-                course_deg = rad2deg.(sl.course)
-                push!(all_data, course_deg)
-                push!(all_labels, lbl(L"\chi", suffix))
-                push!(all_times, sl.time)
-                push!(all_linestyles, :solid)
-            end
-            if plot_kiteutils_course
-                course_kiteutils_deg = [rad2deg(KiteUtils.calc_course(sl.vel_kite[i], sl.elevation[i], sl.azimuth[i]))
-                                        for i in eachindex(sl.orient)]
-                push!(all_data, course_kiteutils_deg)
-                push!(all_labels, lbl(L"\chi_{KU}", suffix))
-                push!(all_times, sl.time)
-                push!(all_linestyles, :solid)
-            end
-            if !isnothing(sp)
-                sp_deg = rad2deg.(sp)
-                push!(all_data, sp_deg)
-                push!(all_labels, lbl(L"\psi_{ref}", suffix))
-                push!(all_times, sl.time)
-                push!(all_linestyles, :dash)
-                # Compute error
-                abs_err = heading_deg[end] - sp_deg[end]
-                rel_err = abs(sp_deg[end]) > 1e-6 ? 100.0 * abs_err / abs(sp_deg[end]) : NaN
-                push!(all_errors, (label="ψ", abs=abs_err, rel=rel_err))
-            end
+        ylabel = plot_course ? L"\psi, \chi \; [°]" : L"\psi \; [°]"
+        add_panel!(panels, runs, ylabel; ylim=ylim(:heading),
+                   setpoint=degrees(setpoint(:heading)),
+                   setpoint_label=L"\psi_{ref}") do _, syslog
+            heading = L"\psi" => degrees(syslog.heading)
+            plot_course ? [heading, L"\chi" => degrees(syslog.course)] : [heading]
         end
-        ylabel_heading = plot_course ? L"\psi, \chi \; [°]" : L"\psi \; [°]"
-        push!(panels, (
-            data = all_data, labels = all_labels, times = all_times,
-            linestyles = all_linestyles, error_info = all_errors,
-            ylabel = ylabel_heading, ylim = get_ylim(:heading)
-        ))
     end
-
-    if plot_old_heading
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            # Calculate old heading from orientation quaternion
-            old_heading_rad = similar(sl.heading)
-            for i in eachindex(sl.orient)
-                R_b_w = quaternion_to_rotation_matrix(sl.orient[i])
-                R_v_w = [1.0 0.0 0.0; 0.0 -1.0 0.0; 0.0 0.0 -1.0]
-                v1 = -R_b_w[:, 1]
-                v2 = -R_v_w[:, 1]
-                old_heading_rad[i] = atan(v1[2] - v2[2], v1[1] - v2[1])
-            end
-            old_heading_deg = rad2deg.(old_heading_rad)
-            push!(all_data, old_heading_deg)
-            push!(all_labels, lbl(L"\psi_{old}", suffix))
-            push!(all_times, sl.time)
-        end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"\psi_{old} \; [°]"
-        ))
-    end
-
     if plot_distance
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            distance = [norm(wing_log_pos(sl, sams[i], 1, j)) for j in eachindex(sl.X)]
-            push!(all_data, distance)
-            push!(all_labels, lbl(L"r", suffix))
-            push!(all_times, sl.time)
+        add_panel!(panels, runs, L"r \; [m]") do sam, syslog
+            [L"r" => [norm(wing_log_pos(syslog, sam, 1, k)) for k in eachindex(syslog.X)]]
         end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"r \; [m]"
-        ))
     end
-
     if plot_cone_angle
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            cone_angle_rad = similar(sl.heading)
-            for j in eachindex(sl.X)
-                pos = wing_log_pos(sl, sams[i], 1, j)
-                pos_norm = normalize(pos)
-                wind_norm = normalize(sl.v_wind_gnd[j])
-                cone_angle_rad[j] = acos(clamp(dot(pos_norm, wind_norm), -1.0, 1.0))
-            end
-            cone_angle_deg = rad2deg.(cone_angle_rad)
-            push!(all_data, cone_angle_deg)
-            push!(all_labels, lbl(L"\theta_c", suffix))
-            push!(all_times, sl.time)
-        end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"\theta_c \; [°]"
-        ))
+        add_panel!(cone_angle_traces, panels, runs, L"\theta_c \; [°]")
     end
-
     if plot_elevation
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:elevation)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            elevation_deg = rad2deg.(sl.elevation)
-            push!(all_data, elevation_deg)
-            push!(all_labels, lbl(L"\gamma", suffix))
-            push!(all_times, sl.time)
-            push!(all_linestyles, :solid)
-            if !isnothing(sp)
-                sp_deg = rad2deg.(sp)
-                push!(all_data, sp_deg)
-                push!(all_labels, lbl(L"\gamma_{ref}", suffix))
-                push!(all_times, sl.time)
-                push!(all_linestyles, :dash)
-                # Compute error
-                abs_err = elevation_deg[end] - sp_deg[end]
-                rel_err = abs(sp_deg[end]) > 1e-6 ? 100.0 * abs_err / abs(sp_deg[end]) : NaN
-                push!(all_errors, (label="elev", abs=abs_err, rel=rel_err))
-            end
+        add_panel!(panels, runs, L"\gamma \; [°]"; setpoint=degrees(setpoint(:elevation)),
+                   setpoint_label=L"\gamma_{ref}") do _, syslog
+            [L"\gamma" => degrees(syslog.elevation)]
         end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            linestyles = all_linestyles,
-            error_info = all_errors,
-            ylabel = L"\gamma \; [°]"
-        ))
     end
-
     if plot_azimuth
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:azimuth)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            azimuth_deg = rad2deg.(sl.azimuth)
-            push!(all_data, azimuth_deg)
-            push!(all_labels, lbl(L"\phi", suffix))
-            push!(all_times, sl.time)
-            push!(all_linestyles, :solid)
-            if !isnothing(sp)
-                sp_deg = rad2deg.(sp)
-                push!(all_data, sp_deg)
-                push!(all_labels, lbl(L"\phi_{ref}", suffix))
-                push!(all_times, sl.time)
-                push!(all_linestyles, :dash)
-                # Compute error
-                abs_err = azimuth_deg[end] - sp_deg[end]
-                rel_err = abs(sp_deg[end]) > 1e-6 ? 100.0 * abs_err / abs(sp_deg[end]) : NaN
-                push!(all_errors, (label="azim", abs=abs_err, rel=rel_err))
-            end
+        add_panel!(panels, runs, L"\phi \; [°]"; setpoint=degrees(setpoint(:azimuth)),
+                   setpoint_label=L"\phi_{ref}") do _, syslog
+            [L"\phi" => degrees(syslog.azimuth)]
         end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            linestyles = all_linestyles,
-            error_info = all_errors,
-            ylabel = L"\phi \; [°]"
-        ))
     end
-
     if plot_wind
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            # v_wind_gnd is a vector, take norm
-            wind_speed = [norm(sl.v_wind_gnd[j]) for j in eachindex(sl.v_wind_gnd)]
-            push!(all_data, wind_speed)
-            push!(all_labels, lbl(L"v_w", suffix))
-            push!(all_times, sl.time)
+        add_panel!(panels, runs, L"v_w \; [m/s]") do _, syslog
+            [L"v_w" => norm.(syslog.v_wind_gnd)]
         end
-        push!(panels, (
-            data = all_data,
-            labels = all_labels,
-            times = all_times,
-            ylabel = L"v_w \; [m/s]"
-        ))
     end
-
     if plot_winch_force
-        all_data = []
-        all_labels = []
-        all_times = []
-        all_linestyles = Symbol[]
-        all_errors = []
-        sp = get_setpoint(:winch_force)
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            winch_force = per_winch_series(sl.winch_force)
-            for j in eachindex(winch_force)
-                if j == 1 || !all(iszero, winch_force[j])
-                    push!(all_data, winch_force[j])
-                    if compact_labels
-                        push!(all_labels, "Winch force" * suffix)
-                    else
-                        push!(all_labels, lbl(L"F_{t,%$j}", suffix))
-                    end
-                    push!(all_times, sl.time)
-                    push!(all_linestyles, :solid)
-                end
-            end
-            if !isempty(winch_force)
-                setpoint_label = compact_labels ? "Ref. winch force" : "F_winch ref"
-                add_setpoint!(all_data, all_labels, all_times, all_linestyles,
-                             sp, sl.time, setpoint_label, suffix;
-                             actual_data=winch_force[1], error_info=all_errors,
-                             skip_ref_suffix=compact_labels)
-            end
-        end
-        if !isempty(all_data)
-            ylabel_winch = compact_labels ? L"[N]" : L"F_t \; [N]"
-            push!(panels, (
-                data = all_data, labels = all_labels, times = all_times,
-                linestyles = all_linestyles, error_info = all_errors,
-                ylabel = ylabel_winch, ylim = get_ylim(:winch_force)
-            ))
+        add_panel!(panels, runs, L"F_t \; [N]"; ylim=ylim(:winch_force),
+                   setpoint=setpoint(:winch_force),
+                   setpoint_label="F_winch ref") do _, syslog
+            winch_traces(winch -> L"F_{t,%$winch}", syslog.winch_force)
         end
     end
-
     if plot_set_values
-        all_data = []
-        all_labels = []
-        all_times = []
-        for (i, lg) in enumerate(logs)
-            sl = lg.syslog
-            suffix = actual_suffixes[i]
-            set_values = per_winch_series(sl.set_torque)
-            for j in eachindex(set_values)
-                if j == 1 || !all(iszero, set_values[j])
-                    push!(all_data, set_values[j])
-                    push!(all_labels, lbl(L"\tau_%$j", suffix))
-                    push!(all_times, sl.time)
-                end
-            end
-        end
-        if !isempty(all_data)
-            push!(panels, (
-                data = all_data,
-                labels = all_labels,
-                times = all_times,
-                ylabel = L"\tau \; [Nm]"
-            ))
+        add_panel!(panels, runs, L"\tau \; [Nm]") do _, syslog
+            winch_traces(winch -> L"\tau_%$winch", syslog.set_torque)
         end
     end
-
-    # Check if there's anything to plot
-    if isempty(panels)
+    isempty(panels) &&
         error("No plot sections enabled. Enable at least one plot panel.")
+
+    fig = Figure(; size)
+    axes = map(enumerate(panels)) do (i, panel)
+        ax = Axis(fig[i, 1]; ylabel=panel.ylabel, ylabelsize=label_fontsize,
+                  xticklabelsvisible=i in (1, length(panels)),
+                  xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize)
+        draw_panel!(ax, panel)
+        if show_legend && length(panel.lines) > 1
+            axislegend(ax; position=legend_position, labelsize=legendsize,
+                       patchsize=(10, 5))
+        end
+        ax
     end
-
-    # Create figure with subplots
-    n_panels = length(panels)
-    fig = Figure(size=size)
-
-    axes = []
-    for (i, panel) in enumerate(panels)
-        # Share x-axis with first subplot
-        if i == 1
-            ax = Axis(fig[i, 1], ylabel=panel.ylabel, ylabelsize=label_fontsize,
-                      xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize)
-        else
-            ax = Axis(fig[i, 1], ylabel=panel.ylabel, ylabelsize=label_fontsize,
-                      xticklabelsvisible=false,
-                      xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize)
-            linkxaxes!(axes[1], ax)
-        end
-
-        # Plot each data series in this panel
-        linestyles = haskey(panel, :linestyles) ? panel.linestyles : fill(:solid, length(panel.data))
-        for (j, (data_series, label, time_vec, ls)) in enumerate(zip(panel.data, panel.labels, panel.times, linestyles))
-            if length(data_series) != length(time_vec)
-                @warn "Skipping trace '$label': data length $(length(data_series)) != time length $(length(time_vec))"
-                continue
-            end
-            lines!(ax, time_vec, data_series, label=label, linestyle=ls)
-        end
-
-        # Apply ylims if specified
-        if haskey(panel, :ylim) && !isnothing(panel.ylim)
-            Makie.ylims!(ax, panel.ylim...)
-        end
-
-        # Add legend if multiple traces and show_legend is true
-        if show_legend && length(panel.data) > 1
-            axislegend(ax, position=legend_position, labelsize=legendsize, patchsize=(10, 5))
-        end
-
-        # Display error info as text annotation with white background if present
-        if haskey(panel, :error_info) && !isempty(panel.error_info)
-            err_texts = String[]
-            for err in panel.error_info
-                abs_str = @sprintf("%.2f", err.abs)
-                rel_str = isnan(err.rel) ? "N/A" : @sprintf("%.1f%%", err.rel)
-                push!(err_texts, "Δ=$(abs_str) ($(rel_str))")
-            end
-            err_text = join(err_texts, "\n")
-            text!(ax, 0.98, 0.02; text=err_text, space=:relative,
-                  align=(:right, :bottom), fontsize=12, color=:black,
-                  glowwidth=4.0, glowcolor=(:white, 1.0))
-        end
-
-        push!(axes, ax)
-    end
-
-    # Add x-label to bottom subplot
+    linkxaxes!(axes...)
     axes[end].xlabel = L"t \; [s]"
     axes[end].xlabelsize = label_fontsize
-    axes[end].xticklabelsvisible = true
 
     Makie.resize_to_layout!(fig)
     return fig

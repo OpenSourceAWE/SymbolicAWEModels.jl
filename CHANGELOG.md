@@ -18,7 +18,7 @@
 
 ### Fixed
 
-- `SysState.turn_rates` holds the wing's angular velocity in its body frame, as KiteUtils defines it, instead of in the view frame; the `plot_turn_rates` panel and the heading-rate panel's yaw rate are labelled `ω_b`. The linear-simulation log writes the body-frame yaw rate to `turn_rates[3]`, where it threw a `BoundsError`.
+- `SysState.turn_rates` holds the wing's angular velocity in its body frame, as KiteUtils defines it, instead of in the view frame; the `plot_turn_rates` panel and the heading-rate panel's yaw rate are labelled `ω_b`.
 - On the `KernelBackend`, a pulley point that names a wing, rigid or fitted, is damped against that wing's frame by its `body_frame_damping`, as on the monolith; it was damped only in the world frame.
 - `reposition!(sam)` turns each point and body velocity with the pose, so a re-posed run keeps its motion; it left them pointing where they did before. Runs that reposition, such as `sim_reposition!`, give different results.
 - `sim_reposition!` holds each winch with its own drum radius, gear ratio and friction; it used the settings' drum radius for every winch.
@@ -40,6 +40,7 @@
 - A wing's twist offset is read from its own middle stations when its stations are not numbered consecutively.
 - `find_steady_state!` takes every step of `t / dt`; it could stop one short. `sim_reposition!` steps after each reposition with `prn=false` too.
 - In the log plots, `turn_radius_ylims` sets the limits of the turn-radius panel, the cone-angle panel uses the wind of each sample, and the panels that need a wing stay off for a kite without one.
+- With several logs, the `plot_turn_rates` panel names the log of each trace; it gave the traces of every log the same labels. The setpoint of the winch-force panel is labelled `F_winch ref` instead of `F_winch ref ref`.
 
 ### Changed
 
@@ -104,6 +105,9 @@
 - BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a Julia `Matrix`, which a structure document cannot write, is refused.
 - BREAKING: VortexStepMethod 7 is required. Its artificial viscosity is on by default, and SymbolicAWEModels follows that default: set `is_with_artificial_viscosity: false` under `solver_settings` in `vsm_settings.yaml` to turn it off. Its forces also follow the flow at the quarter chord and include those on the attached trailed vortices, so flights change. The steered 2-plate kite of `examples/coupled_2plate_kite.jl` now turns the other way, reaching 14.8 m to one side after 5 s where it was 8.5 m to the other, and a step takes about 3 times as long with a particle wing and 6 times with a rigid one.
 - The 2-plate kite's `vsm_settings.yaml` sets no `relaxation_factor`, so VortexStepMethod picks it, and `examples/coupled_2plate_kite.jl` steps 0.025 s instead of 0.05 s: at 0.05 s the aerodynamic load flips sign every step and the flight fails after 0.5 s.
+- BREAKING: `sim!` returns its `SysLog` alone, as `sim_reposition!` does, not a tuple: `log = sim!(sam, set_values)`. Its `lin_model` and `y_op` keywords, and the `update_sys_state!(sys_state, y, sam, t)` method that logged a linear model's outputs, are gone.
+- BREAKING: `init!` has no `create_control_func` keyword and a model no `control_functions`. ModelingToolkit's `generate_control_function(sam.full_sys, sam.inputs)` generates them from a model on the `MonolithBackend`; `linearize!` is unchanged.
+- ControlSystemsBase is no longer a dependency; a script that builds a state-space model from `linearize!`'s matrices adds it to its own project.
 - `init!` rebuilds the aero engines only with `remake_vsm=true`. Every VSM solve starts from the circulation the run holds and leaves its converged circulation there; a new run and `place!(sam)` start with none.
 - A segment's stiffness and density come from its material through KiteGeometry, and its `unit_damping` is resolved when a run is built: from `unit_damping`, else `damping_per_stiffness`, else `set.rel_damping`.
 - A wing's twist offset is taken at the middle of its span: with an odd number of stations, from its middle station, where it averaged that station with the one before.
@@ -113,6 +117,7 @@
 - `examples/kps4_comparison.jl` is gone.
 - A station that names a wing is one of its sections, a flap station included; give a flap that spans several pairs of leading and trailing edge points one station per pair.
 - The exported name `animate`, which had no method, is gone.
+- BREAKING: The log plots no longer take `compact_labels`, `plot_old_heading` and `plot_kiteutils_course`; the heading panel shows the logged heading and course.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 
