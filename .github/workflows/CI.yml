@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 180
     env:
       DEPOT_KEY: julia-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.version }}-coverage-${{ matrix.coverage == true }}${{ matrix.newest && '-newest' || '' }}
-      MANIFEST: Manifest-v${{ matrix.version }}.toml.default
+      RESOLVED_FROM: ${{ matrix.newest && 'Project.toml' || format('Manifest-v{0}.toml.default', matrix.version) }}
     strategy:
       fail-fast: false
       matrix:
@@ -80,8 +80,6 @@ jobs:
             prefix: xvfb-run -a
             backend: kernel
             coverage: true
-          # `newest` resolves the newest compatible versions instead of the tracked
-          # manifest, so a dependency release that breaks the package shows here first.
           - os: ubuntu-latest
             version: '1.13'
             arch: x64
@@ -120,7 +118,7 @@ jobs:
           path: ${{ env.DEPOT_CACHE_PATHS }}
           key: >-
             ${{ env.DEPOT_KEY }}-${{ steps.julia.outputs.julia-version }}-${{
-            hashFiles(env.MANIFEST, 'test/Project.toml') }}
+            hashFiles(env.RESOLVED_FROM, 'test/Project.toml') }}
           restore-keys: ${{ env.DEPOT_KEY }}-
 
       - name: Prepare version-specific manifest
