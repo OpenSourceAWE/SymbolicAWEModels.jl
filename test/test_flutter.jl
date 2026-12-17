@@ -214,6 +214,14 @@ end
         speed, frequency = flutter_point(wing, 120.0:10.0:150.0)
         @test speed ≈ 137.2 rtol = 0.01
         @test frequency ≈ 70.0 rtol = 0.02
+
+        # At 1.02 kg/m³ strip theory gives 146.7 m/s and 69.7 rad/s, on the safe side of
+        # the 160 to 174 m/s of three-dimensional codes.
+        wing.set.rho_0 = 1.02
+        speed, frequency = flutter_point(wing, 120.0:10.0:180.0)
+        @test speed ≈ 146.7 rtol = 0.01
+        @test frequency ≈ 69.7 rtol = 0.02
+        @test speed < 160
     end
 
     @testset "a clamped root takes none of the entrained air" begin

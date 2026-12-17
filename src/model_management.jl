@@ -495,6 +495,7 @@ function init!(sam::SymbolicAWEModel;
                                   default_analytic_jacobian(sam.backend))
     prn && @info "Initializing $(sam.definition.metadata.name) model..."
     isnothing(sam.set) && error("init!: $(sam.definition.metadata.name) has no settings")
+    AtmosphericModels.clear(sam.am)
     if isnothing(remake)
         remake = has_custom_component(sam)
         remake && prn && @info "Custom winch/aero model detected; " *

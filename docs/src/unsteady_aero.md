@@ -636,7 +636,7 @@ unsteady.wagner_gains = [0.361, 0.0]
 unsteady.wagner_rates = [0.381, 0.3]
 ```
 
-For design, take the speed with the induced velocity held.
+For design, take the speed with the induced velocity held, the one row of this table that `test/test_flutter.jl` holds: strip theory gives 146.7 m/s there.
 
 ### What is not modelled
 
