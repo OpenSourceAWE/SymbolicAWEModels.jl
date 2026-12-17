@@ -134,6 +134,7 @@ See `coupled_2plate_kite.jl` for the full example with logging and replay.
 | `coupled_2plate_kite_linear_vsm.jl` | The same kite with [`AeroLinearized`](@ref) aerodynamics |
 | `coupled_tether_deflection.jl` | Tether deflection under aerodynamic load |
 | `coupled_linearize.jl` | State-space linearization of a coupled model |
+| `flutter_boundary.jl` | Sweeps the wind speed on a beam wing and finds where it flutters, from eigenvalues and in time ([Predicting flutter](@ref)) |
 | `cosine_steering_trajectory.jl` | Prescribed cosine steering input |
 | `heading_gate.jl` | Heading tracking through a gate |
 | `vsm_linearization.jl` | Plots the VSM linearisation tangents around the operating point |

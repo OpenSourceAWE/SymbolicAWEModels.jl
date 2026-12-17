@@ -663,7 +663,7 @@ function reinit!(
         end
         prn && @info "Initial aero solved in $(round(aero_time; digits=1)) s."
         sync_aero_params!(prob.param_sync, integrator, sam)
-        settle_stall_delay!(integrator, sam)
+        settle_delays!(integrator, sam)
     end
     validate_run(sam)
     return integrator, true

@@ -1,7 +1,7 @@
 # Unsteady aerodynamics
 
 The VSM solve is steady: it answers what the loading would be if the wing held its
-current shape and inflow forever. Three corrections restore what a wing actually feels
+current shape and inflow forever. Four corrections restore what a wing actually feels
 while that state is changing. All are off by default and live on the wing's
 `UnsteadyAero`, held by the `VSMEngine` of its aero mode; give one to the mode a model
 flies the wing with:
@@ -16,7 +16,10 @@ sam = SymbolicAWEModel(set, sys; transforms,
 ```
 
 They are independent — any of them can be used alone, except that `stall_delay` refines
-the separation lag and needs it. The two lags carry states and
+the separation lag and needs it, and that the fourth, `noncirculatory=true`
+([Non-circulatory loads](@ref)), replaces `apparent_mass`. For flutter, use
+`UnsteadyAero(; wagner=SECTION_LAG, noncirculatory=true)` and see
+[Predicting flutter](@ref). The two lags carry states and
 take a `LagScope`: `NO_LAG`, `WING_LAG` or `SECTION_LAG` (see
 [Lag scopes](@ref)). They need a `PARTICLE_DYNAMICS` wing flown with `ContinuousAero`
 or `AeroPressure`, the modes that read their polars per panel.
@@ -87,8 +90,8 @@ Both backends reach every path through shared kernels: points via `point_eqs.jl`
 gravity keeps reading `mass`.
 
 Only the *translational* added mass is modelled. A plate also has an added moment of
-inertia about its pitch axis (`ρπb⁴/8` per unit span); that is not applied, so a
-body's rotational inertia is untouched.
+inertia about its pitch axis (`ρπb⁴/8` per unit span) and a lift `ρπb²·V·α̇` while it
+pitches; neither is applied here. [Non-circulatory loads](@ref) have both.
 
 `apply_apparent_mass!` runs from `refresh_aero!`, next to `sync_aero_density!` and
 at the density that call just read, so the entrained air tracks altitude. It clears
@@ -116,6 +119,40 @@ The `apparent_mass` field is a *scale*, not a switch: `1.0` is the thin-plate va
 `0.0` disables the term, and values in between trade physical fidelity for a weaker
 correction. It errors on a `RIGID_DYNAMICS` wing, where the whole wing is one body
 already carrying the load and the per-node scatter has no meaning.
+
+## Non-circulatory loads
+
+Thin-airfoil theory splits the unsteady load of a section into a circulatory part, which
+the Wagner lag delays, and a part that follows the motion at once, because the plate pushes
+the air out of its way (Theodorsen 1935). Per unit span of a plate of semi-chord `b`,
+pitching at `α̇` and moving normal to itself at mid-chord with normal apparent wind `w`,
+
+```
+F = ρπb²·ẇ                            at mid-chord, along the normal
+M = -ρπb³·V·α̇/2 - ρπb⁴·α̈/8            about mid-chord
+```
+
+With `w = V·α + …` the first holds both the plate's inertia in heave and the lift
+`ρπb²·V·α̇` of a pitching section. The first term of `M` is the VSM solver's
+`flow_curvature`; `UnsteadyAero(; noncirculatory=true)` adds the other two, per panel
+(`plate_load_eqs`). It therefore needs `flow_curvature: true` in the VSM solver settings,
+and it replaces `apparent_mass`: `init!` refuses the two together, since both hold the
+entrained air.
+
+`ẇ` and `α̈` are accelerations, which an ODE right-hand side does not have. Each panel
+carries two states that follow `w` and `α̇` over `noncirculatory_chords` chords of travel,
+`T = 0.05` by default, and the rate is read off how far they trail:
+
+```
+D(w_d) = V/(T·c)·(w - w_d),      ẇ ≈ D(w_d)
+```
+
+The load vanishes in steady flow. Smaller `T` follows the theory to higher frequencies and
+makes the model stiffer; it is a parameter, so changing it needs no rebuild. At the default
+the load trails by `0.1·k` radians at reduced frequency `k = ωb/V`.
+
+Unlike `apparent_mass`, the loads act along each panel's normal only, carry the pitch terms,
+and are forces, so they need no mass on a node. They cost two states per panel.
 
 ## Wagner lag
 
@@ -172,10 +209,11 @@ wing needs is in the log, its circulation in `gamma_distribution` among it.
 ### One deficiency per lag unit
 
 There are **two states per lag unit**, not two per panel (see [Lag scopes](@ref)). The
-reference angle is the unit's own: `build_lag_frames!` averages the frozen VSM mesh
-of the unit's panels into a mean chordwise direction, a mean normal and a mean chord,
-and the lag measures its `α` and its speed against the mean body-frame apparent wind
-of the unit's refined sections.
+lagged `α` is the mean angle of the unit's panels: each panel's apparent wind at
+three-quarter chord against the airfoil axes it has *at that moment*. A section that twists
+or bends with the structure therefore lags like one that pitches with the whole wing. The
+angle carries no induced velocity, so it sits a downwash off the panels' own; only changes
+in it drive the lag.
 
 The unit's `deficiency` is then subtracted from the angle of attack of *every* panel
 in it before the polars are read:
@@ -563,6 +601,87 @@ state. Holding `f` makes the circulation solve unique for given polars, so it re
 the branch choice from the refresh, but it does not remove a polar that changes with
 the last solution. It was not reproduced here, since that needs the SK100 model.
 
+## Predicting flutter
+
+A wing flutters when bending and twisting feed each other: the twist's lift does work on the
+bending, and the air stops damping the pair. The speed at which that starts depends on the
+size and the phase of the unsteady loads at a few hertz, so a flutter calculation needs
+
+```julia
+UnsteadyAero(; wagner=SECTION_LAG, noncirculatory=true)
+```
+
+and `flow_curvature: true` in the VSM solver settings. With steady polars Goland's wing
+below becomes unstable at 37 m/s instead of 137 m/s.
+
+[`state_jacobian`](@ref) linearises a running model about the state it is in; its
+eigenvalues are the modes, `real(λ)` the growth rate and `imag(λ)` the angular frequency.
+`examples/flutter_boundary.jl` sweeps the wind speed over a beam wing that way, bisects to
+the speed where a mode starts to grow, and checks it in time.
+
+![Growth rate and frequency of the two slowest modes of Goland's wing against wind speed, and its tip after a kick just below and just above the flutter speed](assets/flutter_boundary.png)
+
+### Validation
+
+`test/test_flutter.jl` holds these benchmarks, with a lift slope of `2π` and without induced
+velocity, as the theories have it. Speeds and frequencies of the sections are `V/(b·ω_α)`
+and `ω/ω_α`, with `ω_α` the uncoupled pitch frequency.
+
+| Benchmark | Model | Reference |
+|---|---|---|
+| Lift and moment of a section in harmonic plunge and pitch, `k` = 0.05 to 1 | amplitude within 5.3 %, phase within 2.6° | Theodorsen (1935) |
+| Flutter of the standard section of NACA 496 | 1.731, 0.749 | 1.733, 0.755 (Perry 2015) |
+| Flutter of a section of mass ratio 20 (`a = -0.2`, `x_α = 0.1`, `r² = 0.24`, `σ = 0.4`) | 2.170, 0.645 | 2.184, 0.649 (computed from the exact `C(k)`) |
+| Goland's wing in vacuum, 12 tubes | 7.63, 15.2, 38.5, 54.2 Hz | 7.66, 15.2, 38.8, 55.3 Hz |
+| Flutter of Goland's wing, strip theory, 12 tubes | 137.7 m/s, 69.2 rad/s | 135 to 138 m/s, 69.3 to 70.7 rad/s |
+
+What remains is mostly Jones' two-term fit, whose `C(k)` is up to 0.0145 off Theodorsen's,
+and the trailing of the non-circulatory loads, which grows with `k`. Goland's data and the
+strip-theory results are read from the later sources listed under [References](@ref) as
+tabulating them; Goland (1945) itself was not available.
+
+### The induced velocity
+
+The VSM solve runs between steps, so `state_jacobian` holds the induced velocity at its last
+value. Changes in lift then follow the two-dimensional section, as in strip theory. On a wing
+of finite span that overstates them, and the flutter speed comes out low, on the safe side.
+
+Stepping in time with `vsm_interval=1` refreshes the downwash, which responds at once, while
+the Wagner constants are those of an infinite span. The combination damps too much. For
+Goland's wing at 1.02 kg/m³, with six tubes and panels per half wing:
+
+| | Flutter speed | Frequency |
+|---|---|---|
+| Induced velocity held | 149 m/s | 68 rad/s |
+| Refreshed every 1 ms, default constants | 188 m/s | 54 rad/s |
+| Refreshed every 1 ms, Jones' constants for aspect ratio 6 | 177 m/s | 61 rad/s |
+| Published three-dimensional codes (arXiv:2611.12599, Table 5; *Aerospace* 5(3):76) | 160 to 174 m/s | 68 to 71 rad/s |
+
+So with a refreshed downwash use Jones' finite-wing function, `1 - 0.361·exp(-0.381·s)` at
+aspect ratio 6 and `1 - 0.283·exp(-0.540·s)` at 3 (Jones 1940, Eqs. 28 and 29, relative to
+the wing's own steady lift), and still expect a flutter speed a few per cent too high:
+
+```julia
+unsteady.wagner_gains = [0.361, 0.0]
+unsteady.wagner_rates = [0.381, 0.3]
+```
+
+For design, take the speed with the induced velocity held.
+
+### What is not modelled
+
+- **The unsteady wake in three dimensions.** Shed vorticity acts through each section's own
+  lag only, so no setting reproduces the published three-dimensional flutter point.
+- **Chordwise bending of the section.** The loads of a changing camber, `ż` of the camber
+  line, have no unsteady term. Panel flutter and the flapping trailing edge of a canopy are
+  out of reach.
+- **Unsteady drag and moment near stall.** The separation lag acts on lift, so stall flutter
+  is not validated.
+- **Leading-edge suction, the rate of change of wind speed and compressibility.**
+- **Kite wings themselves.** No measured flutter boundary of a soft kite was found to compare
+  with. The benchmarks are stiff, heavy wings with 10 to 20 times the mass of the air they
+  entrain; a kite may weigh less than that air, where the non-circulatory loads matter most.
+
 ## References
 
 - Ayancik, F. & Mulleners, K. (2022). All you need is time to generalise the Goman–Khrabrov dynamic stall model. *Journal of Fluid Mechanics* 942, R8. <https://arxiv.org/abs/2110.08516>
@@ -570,6 +689,7 @@ the last solution. It was not reproduced here, since that needs the SK100 model.
 - Carr, L. W., McCroskey, W. J., McAlister, K. W., Pucci, S. L. & Lambert, O. (1982). *An experimental study of dynamic stall on advanced airfoil sections, volume 3: hot-wire and hot-film measurements*. NASA TM-84245. <https://ntrs.nasa.gov/citations/19830009234>
 - Faber, M. (2018). *A comparison of dynamic stall models and their effect on instabilities of wind turbine blades*. MSc thesis, TU Delft / DTU. <https://repository.tudelft.nl/file/File_a8ae1e52-2302-421f-87b5-26d64391846e>
 - Goman, M. & Khrabrov, A. (1994). State-space representation of aerodynamic characteristics of an aircraft at high angles of attack. *Journal of Aircraft* 31(5), 1109–1115. <https://doi.org/10.2514/3.46618> (not read; the model is used as Ayancik & Mulleners 2022 give it)
+- Goland, M. (1945). The flutter of a uniform cantilever wing. *Journal of Applied Mechanics* 12(4), A197–A208. (not available; not read). Its data and the flutter points compared with are read from a [METU thesis](https://open.metu.edu.tr/bitstream/handle/11511/93263/index.pdf) (2021, Tables 3.7 to 3.12), [arXiv:2611.12599](https://arxiv.org/abs/2611.12599) (Tables 4 and 5), [*Aerospace* 5(3):76](https://www.mdpi.com/2226-4310/5/3/76) (2018, Sec. 7) and the [Aeroelasticity.jl documentation](https://flow.byu.edu/Aeroelasticity.jl/dev/examples/goland-stability)
 - Green, R. B. & Giuni, M. (2017). *Dynamic stall database*. University of Glasgow, CC BY 4.0. <https://doi.org/10.5525/gla.researchdata.464>
 - Hansen, M. H., Gaunaa, M. & Madsen, H. Aa. (2004). *A Beddoes-Leishman type dynamic stall model in state-space and indicial formulations*. Risø-R-1354(EN), Risø National Laboratory. <https://backend.orbit.dtu.dk/ws/portalfiles/portal/7711084/ris_r_1354.pdf>
 - Hansen, M. O. L., Sørensen, J. N., Voutsinas, S., Sørensen, N. & Madsen, H. Aa. (2006). State of the art in wind turbine aerodynamics and aeroelasticity. *Progress in Aerospace Sciences* 42(4), 285–330. <https://doi.org/10.1016/j.paerosci.2006.10.002> (cited through Faber 2018; not read)
@@ -579,6 +699,7 @@ the last solution. It was not reproduced here, since that needs the SK100 model.
 - McAlister, K. W., Pucci, S. L., McCroskey, W. J. & Carr, L. W. (1982). *An experimental study of dynamic stall on advanced airfoil sections, volume 2: pressure and force data*. NASA TM-84245. <https://ntrs.nasa.gov/citations/19830003778>
 - OpenFAST. *AeroDyn unsteady aerodynamics theory*. <https://openfast.readthedocs.io/en/main/source/user/aerodyn/theory_ua.html>
 - Øye, S. (1991). Dynamic stall simulated as time lag of separation. *Proc. 4th IEA Symposium on the Aerodynamics of Wind Turbines*, Rome, ETSU-N-118. (not available online; not read)
+- Perry, B. (2015). *Re-computation of numerical results contained in NACA Report No. 496*. NASA/TP-2015-218765. <https://ntrs.nasa.gov/citations/20150014000>
 - Piziali, R. A. (1994). *2-D and 3-D oscillating wing aerodynamics for a range of angles of attack including stall*. NASA TM-4632. <https://ntrs.nasa.gov/citations/19950012704>
 - QBlade. *Øye dynamic stall model*. <https://docs.qblade.org/src/theory/aerodynamics/dynamic_stall/OYE_stall.html>
 - Ramsay, R. R., Hoffman, M. J. & Gregorek, G. M. (1995). *Effects of grit roughness and pitch oscillations on the S809 airfoil*. NREL/TP-442-7817. <https://doi.org/10.2172/205563>

@@ -155,6 +155,10 @@ aero_poses = [
             VortexStepMethod.BILLOWING
         vsm_wing_settings.billowing_percentage = 8.0
     end
+    # The non-circulatory loads need the solver's pitch-rate moment.
+    vsm_set_curved = VortexStepMethod.VSMSettings(
+        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
+    vsm_set_curved.solver_settings.flow_curvature = true
     particle_yaml = joinpath(data_path, "particle_structural_geometry.yaml")
     rigid_yaml = joinpath(data_path, "rigid_structural_geometry.yaml")
 
@@ -213,15 +217,16 @@ aero_poses = [
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.005, motion_drag_rtol=0.005),
-        # The lags at their steady start add nothing the panels' frozen solve lacks: the
-        # VSM reference holds each panel at its unit's separation too. In motion the
-        # Wagner lag shifts the angle the polars are read at, which a steady VSM solve
-        # has no term for, so under-motion parity does not apply. test_unsteady_aero.jl
+        # The lags and the non-circulatory loads at their steady start add nothing the
+        # panels' frozen solve lacks: the VSM reference holds each panel at its unit's
+        # separation too. In motion the Wagner lag shifts the angle the polars are read
+        # at, which a steady VSM solve has no term for, so under-motion parity does not apply. test_unsteady_aero.jl
         # holds the continuous wing to the same parity on the builds it shares.
-        (name="pressure particle, lags per section",
+        (name="pressure particle, lags per section and non-circulatory loads",
             make=() -> AeroPressure(; unsteady=UnsteadyAero(; wagner=SECTION_LAG,
-                                                           separation=SECTION_LAG)),
-            yaml=particle_yaml, data=data_path, vsm_set=vsm_set,
+                                                           separation=SECTION_LAG,
+                                                           noncirculatory=true)),
+            yaml=particle_yaml, data=data_path, vsm_set=vsm_set_curved,
             dynamics=PARTICLE_DYNAMICS, reference=:vsm,
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,

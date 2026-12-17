@@ -569,8 +569,8 @@ end
 Refuse the unsteady corrections wing `wing_idx` of `sam` asks of aero `mode` but cannot
 carry: any lag or non-circulatory load outside a particle wing whose mode reads its polars
 per panel, non-circulatory loads without the solver's pitch-rate moment or beside an
-apparent mass, and a separation lag on a panel flown with flap polars or on one whose lift polar VortexStepMethod could not
-split into attached and separated flow.
+apparent mass, and a separation lag on a panel flown with flap polars or on one whose lift
+polar VortexStepMethod could not split into attached and separated flow.
 """
 function validate_lags(mode, sam, wing_idx)
     unsteady_states_enabled(mode) || return nothing
@@ -612,14 +612,6 @@ function lag_units(mode, scope::LagScope)
     sections = mode.vsm_wing.refined_panel_mapping
     return [findall(==(section), sections) for section in unique(sections)]
 end
-
-"""
-    lag_unit_sections(panels) -> Vector{Int}
-
-The refined sections bounding the refined `panels` of one lag unit, whose inflow it
-averages.
-"""
-lag_unit_sections(panels) = unique([panels; panels .+ 1])
 
 """
     wagner_deficiencies(mode) -> (deficiency, panel_deficiency)
@@ -1336,9 +1328,8 @@ end
     size_frozen_panel_buffers!(mode, n_panels)
 
 Size the per-panel buffers every live VSM mode freezes — the induced velocity and the
-chord blend weight — reallocating only when the refined mesh
-changed. The chord weights start at the midpoint, which is what they are on a
-uniformly panelled wing.
+chord blend weight — reallocating only when the refined mesh changed. The chord weights
+start at the midpoint, which is what they are on a uniformly panelled wing.
 """
 function size_frozen_panel_buffers!(mode, n_panels::Int)
     size(mode.v_ind) == (3, n_panels) ||
@@ -2293,32 +2284,44 @@ function seed_lag_states!(problem, prob, sam)
     for (wing_idx, slots) in enumerate(prob.lag_slots)
         unsteady = unsteady_aero(sam.aero[wing_idx])
         problem.u0[slots.separation] .= unsteady.separation_start
-        if !isnothing(slots.wagner_alpha)
-            alpha = slots.wagner_alpha(problem)
-            for unit in axes(slots.wagner, 2), i in 1:2
-                problem.u0[slots.wagner[i, unit]] = alpha[unit] / unsteady.wagner_rates[i]
-            end
-        end
-        isnothing(slots.stall_alpha) ||
-            (problem.u0[slots.delayed_alpha] .= slots.stall_alpha(problem))
-        isnothing(slots.plate_motion) ||
-            (problem.u0[slots.delayed_motion] .= slots.plate_motion(problem))
+        steady_lag_states!(problem.u0, problem, slots, unsteady)
     end
     return nothing
 end
 
 """
-    settle_stall_delay!(integrator, sam)
+    steady_lag_states!(u0, source, slots, unsteady)
 
-Restart `integrator` with every stall delay of `sam` steady at the angle of attack its
-panels have with the induced velocity last solved ([`stall_delay_eqs`](@ref)).
+Write into `u0` the Wagner, stall delay and non-circulatory load states of a wing that has
+moved as it does in `source`, an ODE problem or integrator, for ever. `slots` is the wing's
+[`LagSlots`](@ref) and `unsteady` its [`UnsteadyAero`](@ref).
 """
-function settle_stall_delay!(integrator, sam)
-    all(slots -> isnothing(slots.stall_alpha), sam.prob.lag_slots) && return nothing
+function steady_lag_states!(u0, source, slots, unsteady)
+    if !isnothing(slots.wagner_alpha)
+        alpha = slots.wagner_alpha(source)
+        for unit in axes(slots.wagner, 2), i in 1:2
+            u0[slots.wagner[i, unit]] = alpha[unit] / unsteady.wagner_rates[i]
+        end
+    end
+    isnothing(slots.stall_alpha) || (u0[slots.delayed_alpha] .= slots.stall_alpha(source))
+    isnothing(slots.plate_motion) ||
+        (u0[slots.delayed_motion] .= slots.plate_motion(source))
+    return nothing
+end
+
+"""
+    settle_delays!(integrator, sam)
+
+Restart `integrator` with the [`steady_lag_states!`](@ref) of every wing of `sam` at the
+induced velocity and the panel axes the last VSM solve left, which
+[`seed_lag_states!`](@ref) runs before.
+"""
+function settle_delays!(integrator, sam)
+    any(slots -> !(isnothing(slots.wagner_alpha) && isnothing(slots.stall_alpha) &&
+                   isnothing(slots.plate_motion)), sam.prob.lag_slots) || return nothing
     u0 = copy(integrator.u)
-    for slots in sam.prob.lag_slots
-        isnothing(slots.stall_alpha) ||
-            (u0[slots.delayed_alpha] .= slots.stall_alpha(integrator))
+    for (wing_idx, slots) in enumerate(sam.prob.lag_slots)
+        steady_lag_states!(u0, integrator, slots, unsteady_aero(sam.aero[wing_idx]))
     end
     OrdinaryDiffEqCore.reinit!(integrator, u0; t0=integrator.t, reinit_dae=true)
     return nothing

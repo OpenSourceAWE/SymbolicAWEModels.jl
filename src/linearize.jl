@@ -74,3 +74,26 @@ function linearize!(sam::SymbolicAWEModel; set_values=nothing)
     return lin_model
 end
 
+"""
+    state_jacobian(sam::SymbolicAWEModel) -> Matrix{Float64}
+
+The derivative of the model's right-hand side with respect to its ODE state, at the state
+the integrator of `sam` is in and with the aerodynamics as last refreshed: the induced
+velocity of the last VSM solve is held. Its eigenvalues are the modes of small motions about
+that state, growth rate `real(λ)` [1/s] and angular frequency `imag(λ)` [rad/s], so a wing
+flutters where an oscillating pair crosses into a positive growth rate.
+
+The modes are those of a steady motion only where the state is in equilibrium. Run
+[`init!`](@ref) first.
+"""
+function state_jacobian(sam::SymbolicAWEModel)
+    isnothing(sam.integrator) && error("Run init! before state_jacobian.")
+    (; f, u, p, t) = sam.integrator
+    SciMLBase.has_jac(f) || return ForwardDiff.jacobian((du, state) -> f(du, state, p, t),
+                                                        similar(u), copy(u))
+    prototype = f.jac_prototype
+    jacobian = isnothing(prototype) ? zeros(length(u), length(u)) :
+               fill!(similar(prototype, Float64), 0)
+    f.jac(jacobian, u, p, t)
+    return Matrix(jacobian)
+end

@@ -26,6 +26,7 @@ next_step!
 find_steady_state!
 find_equilibrium!
 linearize!
+state_jacobian
 position_slots
 check_live_polar
 ```
