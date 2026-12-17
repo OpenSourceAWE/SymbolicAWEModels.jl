@@ -2326,7 +2326,8 @@ function settle_delays!(integrator, sam)
         steady_lag_states!(integrator.u, integrator, slots,
                            unsteady_aero(sam.aero[wing_idx]))
     end
-    OrdinaryDiffEqCore.reinit!(integrator, copy(integrator.u); t0=integrator.t, reinit_dae=true)
+    OrdinaryDiffEqCore.reinit!(integrator, copy(integrator.u); t0=integrator.t,
+                               reinit_dae=true)
     return nothing
 end
 
