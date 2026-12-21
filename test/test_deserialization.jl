@@ -42,6 +42,21 @@ function reuses_bin(built, changed; callables=Pair{Any, Any}[])
     return load_serialized_model!(changed, path, key; prn=false)
 end
 
+"""
+The key a bin written before [`MODEL_REVISION`](@ref) existed holds for `sam`: the walk
+of [`model_key`](@ref) over the model's inputs alone.
+"""
+function unrevised_key(sam)
+    flags = default_flags(sam)
+    context = SymbolicAWEModels.SHA.SHA1_CTX()
+    baked = NamedTuple{SymbolicAWEModels.BAKED_SETTINGS}(
+        map(name -> getfield(sam.set, name), SymbolicAWEModels.BAKED_SETTINGS))
+    inputs = (sam.definition, sam.transforms, sam.aero, baked, sam.wind_mode, sam.backend,
+              flags.sparse, flags.analytic_jacobian)
+    SymbolicAWEModels.key_walk!(context, inputs, true, IdDict{Any, Int}())
+    return SymbolicAWEModels.SHA.digest!(context)
+end
+
 """`model` with the fields `changes` replaced."""
 with_fields(model; changes...) = typeof(model)(;
     (name => getfield(model, name) for name in fieldnames(typeof(model)))..., changes...)
@@ -375,6 +390,25 @@ system:
             built, edited = plate_model(), plate_model()
             edited.definition.points[:steering_left].model.wing_idx = nothing
             @test !reuses_bin(built, edited)
+        end
+        @testset "a bin compiled by older kernel code is refused" begin
+            for backend in (SymbolicAWEModels.MonolithBackend(),
+                            SymbolicAWEModels.KernelBackend())
+                sam = point_model(; backend)
+                key = model_key(sam; default_flags(sam)...)
+                path = joinpath(get_data_path(), SymbolicAWEModels.get_model_name(sam, key))
+                for old_key in (unrevised_key(sam),
+                                model_key(sam; default_flags(sam)...,
+                                          revision=SymbolicAWEModels.MODEL_REVISION - 1))
+                    @test old_key != key
+                    @test SymbolicAWEModels.get_model_name(sam, old_key) !=
+                          SymbolicAWEModels.get_model_name(sam, key)
+                    # Even an old bin found at the current file name is refused.
+                    serialize(path, SerializedModel(; key=old_key))
+                    @test !load_serialized_model!(sam, path, key; prn=false)
+                end
+                rm(path)
+            end
         end
         @testset "a callable parameter of another type refuses the bin" begin
             sam = point_model()

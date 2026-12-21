@@ -4,20 +4,32 @@
 # What a compiled model depends on, and the key a serialized model is found by.
 
 """
-    model_key(sam; sparse, analytic_jacobian) -> Vector{UInt8}
+Revision of the code a compiled model is generated from: the component kernels and
+equations of both backends. The [`model_key`](@ref) walks the model's inputs, not this
+code, so a bin compiled by older code would otherwise be taken. Increment it whenever
+a change to that code changes what a model computes; every bin of an earlier revision
+is then refused.
+
+Revisions: 1, the segment spring and damper act per unit rest length (#555).
+"""
+const MODEL_REVISION = 1
+
+"""
+    model_key(sam; sparse, analytic_jacobian, revision=MODEL_REVISION) -> Vector{UInt8}
 
 SHA1 key of the model [`init!`](@ref) compiles for the run `sam` with the Jacobian
-options `sparse` and `analytic_jacobian`. It walks everything the model is built from:
-the definition and transforms, the aero modes with their engines, the settings it bakes
-in ([`BAKED_SETTINGS`](@ref)), the wind mode and the backend. Every value counts, except
+options `sparse` and `analytic_jacobian`. It walks the code revision `revision`
+([`MODEL_REVISION`](@ref)) and everything the model is built from: the definition and
+transforms, the aero modes with their engines, the settings it bakes in
+([`BAKED_SETTINGS`](@ref)), the wind mode and the backend. Every value counts, except
 the numbers a run hands a built model ([`run_fields`](@ref)): those count by type and
 size. Scratch state ([`scratch_fields`](@ref)) does not count.
 """
-function model_key(sam; sparse, analytic_jacobian)
+function model_key(sam; sparse, analytic_jacobian, revision=MODEL_REVISION)
     context = SHA1_CTX()
     baked = NamedTuple{BAKED_SETTINGS}(map(name -> getfield(sam.set, name), BAKED_SETTINGS))
-    inputs = (sam.definition, sam.transforms, sam.aero, baked, sam.wind_mode, sam.backend,
-              sparse, analytic_jacobian)
+    inputs = (revision, sam.definition, sam.transforms, sam.aero, baked, sam.wind_mode,
+              sam.backend, sparse, analytic_jacobian)
     key_walk!(context, inputs, true, IdDict{Any, Int}())
     return SHA.digest!(context)
 end

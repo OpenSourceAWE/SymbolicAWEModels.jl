@@ -119,7 +119,8 @@ sizes a `SysState` for the system and starts the run at the placed pose
 `model_v<version>_jl<julia>_<name>_<key>.bin` in `KiteUtils.get_data_path()`.
 Its name carries the package and Julia version, the system's name and the model's
 key ([`model_key`](@ref)), and a bin loads only when the key it holds matches the
-run's. The key covers everything the model is compiled from: the definition and
+run's. The key covers the revision of the kernel and equation code
+([`MODEL_REVISION`](@ref)) and everything the model is compiled from: the definition and
 transforms, the aero modes with their engines, the air constants of the settings, the
 wind mode, the backend and the Jacobian options. Numbers the run hands a built model,
 its parameters and initial state, count by type and size only, so a model is reused
@@ -135,7 +136,8 @@ the run, a polar or the wind profile, has another type than the one compiled in.
 
 Delete the bin or call `init!(sam; remake=true)` to compile again. A model with a
 custom aero or winch component compiles on every `init!`, since the key does not
-cover its equations.
+cover its equations. A change to the package's own kernels or equations increments
+`MODEL_REVISION`, so that no bin compiled by the older code is taken.
 
 ## One time step
 

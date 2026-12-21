@@ -35,6 +35,7 @@ SymbolicAWEModels.reinit!
 SymbolicAWEModels.reposition!
 SymbolicAWEModels.model_key
 SymbolicAWEModels.BAKED_SETTINGS
+SymbolicAWEModels.MODEL_REVISION
 SymbolicAWEModels.run_fields
 SymbolicAWEModels.scratch_fields
 SymbolicAWEModels.key_walk!
