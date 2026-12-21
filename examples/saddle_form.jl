@@ -25,8 +25,12 @@ using YAML
 
 Read the mesh and its parameters from `yaml_file`: the points and segments,
 built with the spring, node and simulation values of its `params` block, and
-those values as a `Dict`. Every key of `params` is required.
+those values as a `Dict`. Every key of `params` is required. With
+`prestretch: true`, the rest length of each segment is `PRESTRETCH` times its
+length at the start, instead of `rest_length`.
 """
+const PRESTRETCH = 0.98  # rest length over start length, with prestretch: true
+
 function load_saddle(yaml_file)
     data = YAML.load_file(yaml_file)
     params = data["params"]
@@ -37,6 +41,9 @@ function load_saddle(yaml_file)
         (Float64(param(key)) for key in ("unit_stiffness",
             "unit_damping", "diameter", "rest_length",
             "compression_frac", "mass", "world_frame_damping"))
+    prestretch = param("prestretch")
+    prestretch isa Bool ||
+        error("$yaml_file: prestretch must be true or false")
     nodes = data["nodes"]
     one_based = get(data, "one_based", true)
 
@@ -59,9 +66,12 @@ function load_saddle(yaml_file)
         if !one_based
             pi_idx += 1; pj_idx += 1
         end
+        l0 = prestretch ? PRESTRETCH * norm(points[pj_idx].pos_ENU -
+                                             points[pi_idx].pos_ENU) :
+             rest_length
         push!(segments, Segment(sid, pi_idx, pj_idx,
             unit_stiffness, unit_damping, diameter;
-            l0=rest_length, compression_frac))
+            l0, compression_frac))
     end
 
     return points, segments, params

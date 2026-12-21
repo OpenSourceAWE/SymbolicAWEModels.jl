@@ -9,6 +9,7 @@ params:                   # read by examples/saddle_form.jl; all required
   unit_damping: 1.0       # unit damping [Ns]; damping = unit_damping / length
   diameter: 0.002         # diameter of every spring [m]
   rest_length: 0.01       # rest length l0 of every spring [m]
+  prestretch: false       # true: rest length 0.98 times each spring's start length, not rest_length
   compression_frac: 1.0   # stiffness in compression, as a fraction of that in tension [-]
   # nodes
   mass: 1.0               # mass of a node that gives none [kg]
