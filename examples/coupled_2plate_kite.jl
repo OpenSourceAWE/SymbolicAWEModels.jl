@@ -41,9 +41,9 @@ sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
 rest_left = run_value(sam, :segments, :kcu_steering_left, :rest_length)
 rest_right = run_value(sam, :segments, :kcu_steering_right, :rest_length)
 init!(sam; remake=false, remake_vsm=false)
-find_steady_state!(sam; dt=0.05)
+find_steady_state!(sam; dt=0.025)
 
-dt = 0.05
+dt = 0.025
 n_steps = max(1, round(Int, SIM_TIME / dt))
 info_every = max(1, div(n_steps, 10))
 

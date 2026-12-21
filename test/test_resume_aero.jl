@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
 # A run resumed from a logged `SysState` continues from the circulation the log carries,
-# on one wing and on two, and steps on as the run that was never interrupted.
+# on one wing and on two, and steps on as the run that was never interrupted. The flight
+# ends before the unsteered kites stall, after 0.7 s: tumbling, they part on rounding.
 
 using Test
 using SymbolicAWEModels
@@ -73,7 +74,7 @@ positions(sam) = reduce(hcat, [run_value(sam, :points, i, :pos_w)
             @test length(uninterrupted.definition.wings) == (label == "two wings" ? 2 : 1)
             start_length = run_value(uninterrupted, :tethers, 1, :len)
             for _ in 1:10
-                next_step!(uninterrupted; dt=0.05)
+                next_step!(uninterrupted; dt=0.025)
             end
             logged = SysState(uninterrupted; precision=Float64)
             @test all(eachindex(uninterrupted.aero)) do wing_idx
@@ -97,8 +98,8 @@ positions(sam) = reduce(hcat, [run_value(sam, :points, i, :pos_w)
             # logged circulation takes the run on as it was.
             if lin_vsm
                 for _ in 1:10
-                    next_step!(uninterrupted; dt=0.05)
-                    next_step!(resumed; dt=0.05)
+                    next_step!(uninterrupted; dt=0.025)
+                    next_step!(resumed; dt=0.025)
                 end
                 # The resumed integrator restarts its step history: ~1e-4 m in 10 steps.
                 @test maximum(abs, positions(resumed) .- positions(uninterrupted)) < 1e-3

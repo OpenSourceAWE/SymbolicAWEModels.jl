@@ -47,6 +47,9 @@ MakieControlPlots = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
 [extensions]
 SymbolicAWEModelsMakieExt = ["GeometryBasics", "MakieControlPlots"]
 
+[sources]
+VortexStepMethod = {url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl", rev = "agent/SymbolicAWEModels.jl-514"}
+
 [compat]
 ADTypes = "1"
 AtmosphericModels = "0.3.13"
@@ -60,7 +63,7 @@ KiteUtils = "0.14.2"
 LaTeXStrings = "1.4.0"
 LinearAlgebra = "1"
 LinearSolve = "2, 3, 4, 5"
-MakieControlPlots = "0.1.5"
+MakieControlPlots = "0.1.28"
 ModelingToolkit = "11"
 OrderedCollections = "1.8"
 OrdinaryDiffEqBDF = "1.16, 2, 3"
@@ -80,6 +83,6 @@ SymbolicIndexingInterface = "0.3, 0.4"
 SymbolicUtils = "4.46.3, 5"
 Symbolics = "7, 8"
 TOML = "1"
-VortexStepMethod = "6.1"
+VortexStepMethod = "6.3.1"
 YAML = "0.4"
 julia = "1.12, 1.13"

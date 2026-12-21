@@ -12,6 +12,7 @@
 - `plot(SymbolicAWEModel(nothing, sys))` draws a definition at the pose a run of it starts from.
 - A log carries each VSM panel's circulation, in the `SysState`'s `gamma_distribution`, and `update_from_sysstate!` restores it, so a run resumed from a logged state gets the same aerodynamics.
 - The Breukels functions take their constants as an optional last argument, `breukels_constants(parameters)`, by default KiteGeometry's.
+- `find_equilibrium!(sam)` moves a run on the `KernelBackend` to its quasi-steady state at rest, its pose held, with the aerodynamics solved on its own shape. It goes only part of the way to a shape whose solve misses, never reports such a shape as converged, and returns the count as `vsm_misses`. With VortexStepMethod's artificial viscosity on, it searches without it first and then settles with it.
 - The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 - `init!` refuses a point that is both fixed in the world and on a body, and one riding a tube that is no Timoshenko tube.
 
@@ -27,6 +28,10 @@
 - A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord`, polars or `group_points_moment`, a point's damping or wing, the VSM engine (`init!(sam; remake_vsm=true)`), the `sparse` or `analytic_jacobian` option of a second `init!`, or a transform's base point.
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
+- An aero solve in deep stall converges with VortexStepMethod's artificial viscosity on, in every aero mode that uses VortexStepMethod. With VortexStepMethod 6.1 and the viscosity on, a 20-panel 2-plate kite in 20° of sideslip stopped converging from 28° angle of attack.
+- A run that holds no circulation solves from the solver's initial distribution. It could start from an earlier run's solution.
+- How the VSM solver iterates, such as its `max_iterations`, `rtol` or artificial viscosity, no longer decides which cached model a run takes. Changing one recompiled the model.
+- The Jacobian of `AeroLinearized` no longer throws on a wing with so many stations that it is worked out in more than one pass.
 - A rigid wing under `AeroDirect` twists its stations by the aerodynamic moment in N·m; it used the moment coefficient itself, so its sections barely twisted.
 - With `vsm_warn_on_fail=true`, a failed VSM solve leaves a rigid wing's operating point, coefficients and Jacobian as the last converged solve left them.
 - `init!(sam; remake_vsm=true)` errors when the settings give another number of VSM panels than the model was built with.
@@ -39,6 +44,7 @@
 
 ### Changed
 
+- `next_step!` and `init!` fly on through a VSM solve that does not converge, on the circulation and forces of the last one that did, with a warning and the miss counted in `sam.vsm_misses`. They threw a `SolveFailure`, which `next_step!(sam; vsm_warn_on_fail=false)` still gives, as does a failure before any solve converged.
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8.1. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
 
   | v0.20.0 | now |
@@ -97,6 +103,8 @@
 - BREAKING: A `SysState` has one position slot and one orientation frame per body, and `position_slots` has no `wings` group: a wing's pose is logged at its body's slot and frame `b` (was a wing slot and frame `w`, bodies after the wings). A log written before reads back wrong.
 - BREAKING: A `SysState` holds the first wing's `AoA`, `elevation`, `azimuth`, `heading`, `course`, `aero_force_KA` and `aero_moment_KA` as the run holds them, as for every other wing. Its `AoA` is the equations' angle of attack; it was `calc_aoa`'s value for the wing's aero mode, and `NaN` below 1e-6 m/s apparent wind.
 - BREAKING: A wing's `unit_inertia` is `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of its matrix; a Julia `Matrix`, which a structure document cannot write, is refused.
+- BREAKING: VortexStepMethod 7 is required. Its artificial viscosity is on by default, and SymbolicAWEModels follows that default: set `is_with_artificial_viscosity: false` under `solver_settings` in `vsm_settings.yaml` to turn it off. Its forces also follow the flow at the quarter chord and include those on the attached trailed vortices, so flights change. The steered 2-plate kite of `examples/coupled_2plate_kite.jl` now turns the other way, reaching 14.8 m to one side after 5 s where it was 8.5 m to the other, and a step takes about 3 times as long with a particle wing and 6 times with a rigid one.
+- The 2-plate kite's `vsm_settings.yaml` sets no `relaxation_factor`, so VortexStepMethod picks it, and `examples/coupled_2plate_kite.jl` steps 0.025 s instead of 0.05 s: at 0.05 s the aerodynamic load flips sign every step and the flight fails after 0.5 s.
 - BREAKING: `sim!` returns its `SysLog` alone, as `sim_reposition!` does, not a tuple: `log = sim!(sam, set_values)`. Its `lin_model` and `y_op` keywords, and the `update_sys_state!(sys_state, y, sam, t)` method that logged a linear model's outputs, are gone.
 - BREAKING: `init!` has no `create_control_func` keyword and a model no `control_functions`. ModelingToolkit's `generate_control_function(sam.full_sys, sam.inputs)` generates them from a model on the `MonolithBackend`; `linearize!` is unchanged.
 - ControlSystemsBase is no longer a dependency; a script that builds a state-space model from `linearize!`'s matrices adds it to its own project.

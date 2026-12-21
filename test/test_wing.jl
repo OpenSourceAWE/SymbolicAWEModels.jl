@@ -108,8 +108,8 @@ end
     for (wtn, sam, expected_dynamics_type) in sam_configs
         is_linearized = expected_dynamics_type ==
             SymbolicAWEModels.RIGID_DYNAMICS
-        dt = is_linearized ? 0.2 : 0.05
-        n_steps = is_linearized ? 5 : 20
+        dt = is_linearized ? 0.2 : 0.025
+        n_steps = is_linearized ? 5 : 40
 
         @testset "$wtn Wing" begin
             # ========================================================

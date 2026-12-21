@@ -20,6 +20,9 @@ SymbolicAWEModels.triples
 SymbolicAWEModels.largest_norm
 SymbolicAWEModels.EquilibriumProblem
 SymbolicAWEModels.pose_rows
+SymbolicAWEModels.pose_turn
+SymbolicAWEModels.kite_distance
+SymbolicAWEModels.hold_pose
 SymbolicAWEModels.at_rest
 SymbolicAWEModels.generalized_force
 SymbolicAWEModels.stiffness
@@ -33,6 +36,9 @@ SymbolicAWEModels.line_search
 SymbolicAWEModels.limit_step
 SymbolicAWEModels.descent_step
 SymbolicAWEModels.loads_at!
+SymbolicAWEModels.balance_rounds!
+SymbolicAWEModels.loads_towards!
+SymbolicAWEModels.in_equilibrium
 SymbolicAWEModels.settle_structure
 SymbolicAWEModels.coordinate_change
 SymbolicAWEModels.next_input

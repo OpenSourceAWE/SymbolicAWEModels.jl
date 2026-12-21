@@ -270,6 +270,9 @@ SymbolicAWEModels.AeroSpec
 SymbolicAWEModels.setup_model_aero!
 SymbolicAWEModels.couples_to_sections
 SymbolicAWEModels.has_vsm_wing
+SymbolicAWEModels.vsm_solvers
+SymbolicAWEModels.has_artificial_viscosity
+SymbolicAWEModels.without_artificial_viscosity
 SymbolicAWEModels.calc_side_slip
 SymbolicAWEModels.validate_aero_component
 SymbolicAWEModels.validate_aero_structure
@@ -307,10 +310,16 @@ SymbolicAWEModels.safe_vsm_solve!
 SymbolicAWEModels.circulation
 SymbolicAWEModels.circulation_alpha
 SymbolicAWEModels.n_vsm_panels
-SymbolicAWEModels.circulation_start
+SymbolicAWEModels.circulation_start!
 SymbolicAWEModels.solve_circulation!
 SymbolicAWEModels.warn_or_rethrow
 SymbolicAWEModels.solve_and_freeze_circulation!
+SymbolicAWEModels.FROZEN_PANEL_FIELDS
+SymbolicAWEModels.frozen_params
+SymbolicAWEModels.frozen_panel
+SymbolicAWEModels.clear_frozen_loads!
+SymbolicAWEModels.freeze_panel_loads!
+SymbolicAWEModels.store_trailed_loads!
 SymbolicAWEModels.set_particle_panel_va!
 SymbolicAWEModels.set_refined_panel_va!
 SymbolicAWEModels.couple_shape
@@ -321,6 +330,7 @@ SymbolicAWEModels.panel_span_width
 SymbolicAWEModels.chord_blend_weights!
 SymbolicAWEModels.store_chord_weights!
 SymbolicAWEModels.corner_chord_weights
+SymbolicAWEModels.FROZEN_LOAD_FIELDS
 SymbolicAWEModels.size_frozen_panel_buffers!
 SymbolicAWEModels.build_section_interp
 SymbolicAWEModels.section_interp_caches

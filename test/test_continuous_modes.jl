@@ -29,7 +29,8 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod, aero_inflow_groups, wing_points
+using SymbolicAWEModels: VortexStepMethod, aero_inflow_groups, wing_points,
+    circulation, freeze_panel_loads!, frozen_panel, frozen_params
 using KiteUtils
 using LinearAlgebra
 
@@ -165,14 +166,21 @@ group_means(groups, values) =
             # reading a compiled model, whose variable names are codegen
             # artefacts and which the KernelBackend does not expose at all.
             #
-            # The frozen `mode.v_ind` is the reference circulation because VSM
-            # builds its forces from the one its last iteration was handed;
-            # `solver.lr.gamma_new` is already a step past it.
+            # The reference circulation is the one VSM's last iteration was handed, since it
+            # builds its forces from it; `solver.lr.gamma_new` is already a step past it.
+            # Without the viscosity, which every solve starts from zero, a second solve
+            # stops on its first iteration, so it is handed what the first one left.
             @testset "per-panel equations reproduce VSM" begin
                 solver = mode.vsm_solver
+                solver.is_with_artificial_viscosity = false
                 VortexStepMethod.solve!(solver, mode.vsm_aero)
+                freeze_panel_loads!(mode)
+                v_ind_reference = copy(mode.v_ind)
+                VortexStepMethod.solve!(solver, mode.vsm_aero)
+                freeze_panel_loads!(mode)
+                mode.v_ind .= v_ind_reference
+                @test norm(mode.trailed_force) > 0.0
                 panels = mode.vsm_aero.panels
-                spanwise = collect(Float64, mode.vsm_wing.spanwise_direction)
                 scale = 1.0 + mode.aero_scale_chord
                 @test scale == 1.0
                 force_scale = maximum(norm(Vector(solver.sol.f_body_3D[:, i]))
@@ -191,20 +199,22 @@ group_means(groups, values) =
                     result = evaluate_panel_equations(
                         (le_1, te_1, le_2, te_2),
                         (panel_va, panel_va, solver.density, solver.density,
-                         mode.v_ind[:, i], nothing, nothing),
+                         nothing, nothing),
                         alpha -> (VortexStepMethod.calculate_cl(panel, alpha),
                             VortexStepMethod.calculate_cd_cm(panel, alpha)...),
-                        spanwise, scale, mode.chord_weight[i])
+                        frozen_panel(frozen_params(mode), i), scale)
                     reference_q = 0.5 * solver.density * solver.lr.v_rel_dist[i]^2
                     reference_couple = solver.sol.panel_moment_dist[i] *
-                        panel.width / panel.chord .* Vector(panel.z_airf)
+                        panel.width / panel.chord .* Vector(panel.z_airf) .+
+                        mode.trailed_couple[:, i]
                     record(:chord, abs(result.chord - panel.chord) / panel.chord)
                     record(:width, abs(result.width - panel.width) / panel.width)
                     record(:span_axis, norm(result.y_airf .- Vector(panel.y_airf)))
                     record(:q_dyn, abs(result.q_dyn - reference_q) / reference_q)
                     record(:chord_axis, norm(result.x_airf .- Vector(panel.x_airf)))
                     record(:normal_axis, norm(result.z_airf .- Vector(panel.z_airf)))
-                    # The forces use this one; the corrected AoA goes elsewhere.
+                    # The polars are read at this one; the forces turn with the
+                    # quarter-chord flow, which `force` checks.
                     record(:alpha, abs(result.alpha - solver.lr.alpha_dist[i]))
                     record(:force, norm(result.force .-
                                         Vector(solver.sol.f_body_3D[:, i])) /
@@ -222,14 +232,15 @@ group_means(groups, values) =
                 @test worst[:q_dyn] < 1e-13
                 @test worst[:force] < 1e-13
                 @test worst[:couple] < 1e-13
+                solver.is_with_artificial_viscosity = true
             end
 
             @testset "solve-point parity with full VSM" begin
                 # Reference: full nonlinear solve + calc_forces! on the same panel
-                # apparent wind the refresh used. Remaining differences: the
-                # per-panel va assignment (nearest strut vs interpolated) and the
-                # corrected-AoA direction triad.
-                VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero)
+                # apparent wind and from the circulation the refresh left. Remaining differences: the
+                # per-panel va assignment (nearest strut vs interpolated).
+                VortexStepMethod.solve!(mode.vsm_solver, mode.vsm_aero,
+                                        copy(circulation(sam, 1)))
                 force_reference = vec(sum(mode.vsm_solver.sol.f_body_3D, dims=2))
                 @test all(isfinite, force_symbolic)
                 @test norm(force_reference) > 1.0

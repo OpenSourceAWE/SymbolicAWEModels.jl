@@ -192,6 +192,8 @@ struct EquilibriumProblem{S}
     rows::Vector{Int}
     "ground-station position the pose turns about [m]"
     base::Vector{Float64}
+    "the ODE state whose pose is held"
+    start::Vector{Float64}
 end
 
 function EquilibriumProblem(sam::SymbolicAWEModel)
@@ -201,7 +203,7 @@ function EquilibriumProblem(sam::SymbolicAWEModel)
                                               first(transforms)))
     rows = [layout.velocity; vec(layout.spin); layout.scalar_rate]
     inertia = [layout.mass; vec(layout.inertia); layout.scalar_inertia]
-    return EquilibriumProblem(sam, layout, inertia, rows, base)
+    return EquilibriumProblem(sam, layout, inertia, rows, base, copy(sam.integrator.u))
 end
 
 """
@@ -221,6 +223,41 @@ function pose_rows(problem::EquilibriumProblem, u)
                                              eachcol(layout.inertia))]
     return [reduce(hcat, translational; init = zeros(3, 0)) reduce(hcat, rotational;
             init = zeros(3, 0)) zeros(3, length(layout.scalar))]
+end
+
+"""
+    pose_turn(problem, u) -> Vector
+
+The mass-weighted rotation [kg m²] that takes the kite from `problem.start`, moved along
+its tether to the distance it has at `u`, to `u`: zero where the pose is held.
+"""
+function pose_turn(problem::EquilibriumProblem, u)
+    (; layout, start) = problem
+    change = coordinate_change(problem, start, u)
+    change[coordinate_ranges(layout).translation] .*=
+        kite_distance(problem, u) / kite_distance(problem, start)
+    return pose_rows(problem, start) * change
+end
+
+"""
+    kite_distance(problem, u) -> Float64
+
+The mass-weighted distance of the kite from the base at `u` [√kg m], tethers left out.
+"""
+kite_distance(problem::EquilibriumProblem, u) =
+    norm(sqrt.(problem.layout.mass .* problem.layout.on_kite) .*
+         vec(reshape(u[problem.layout.position], 3, :) .- problem.base))
+
+"""
+    hold_pose(problem, u) -> Vector
+
+`u` turned back towards the pose held at `problem.start` by the smallest step, weighted
+by each coordinate's inertia, that cancels its [`pose_turn`](@ref) to first order.
+"""
+function hold_pose(problem::EquilibriumProblem, u)
+    pose = pose_rows(problem, u)
+    mobility = pose' ./ problem.inertia
+    return move(problem, u, -mobility * ((pose * mobility) \ pose_turn(problem, u)))
 end
 
 """
@@ -391,54 +428,114 @@ aerodynamics solved on its own shape. Each round settles the structure under the
 aerodynamics of the current shape as dead loads, in at most `max_iterations` Newton
 steps of no more than `move_limit` [m] per point and `turn_limit` [rad] per body, and
 solves the aerodynamics on the settled shape; the next round starts from the shape
-[`next_input`](@ref) predicts from the last five. Stops once no coordinate carries more
-than `rtol` times the kite's weight plus its aerodynamic force, in [N] or [N m], or
-after `max_rounds` rounds. Needs the `KernelBackend`.
+[`next_input`](@ref) predicts from the last five. Every solve starts from the circulation
+of the last one that converged, and where one misses the shape goes only part of the way
+([`loads_towards!`](@ref)). Stops once no coordinate carries more than `rtol` times the
+kite's weight plus its aerodynamic force, in [N] or [N m], or after `max_rounds` rounds.
+Where the VSM solves with its artificial viscosity on, the rounds first run without it, and
+what is left of them with it from the state those end in. Needs the `KernelBackend`.
 
-Returns `(; converged, rounds, iterations, residual, moment)`: the rounds and Newton
-steps taken, the largest unbalanced load left [N] and the moment about the base [N m,
-world frame] that holding the pose takes, zero where the pose is itself an equilibrium.
+Returns `(; converged, rounds, iterations, vsm_misses, residual, moment)`: the rounds and
+Newton steps taken in all, the aerodynamic solves that missed, the largest unbalanced load
+left [N] and the moment about the base [N m, world frame] that holding the pose takes, zero
+where the pose is itself an equilibrium.
 """
 function find_equilibrium!(sam::SymbolicAWEModel; rtol = 1e-4, max_rounds = 30,
                            max_iterations = 100, move_limit = 0.25, turn_limit = 0.2)
     problem = EquilibriumProblem(sam)
     reference = at_rest(problem, copy(sam.integrator.u))
+    misses = sam.vsm_misses
+    limits = (; rtol, max_iterations, move_limit, turn_limit)
+    u, rounds, iterations = reference, 0, 0
+    if has_artificial_viscosity(sam)
+        (; u, rounds, iterations) = without_artificial_viscosity(sam) do
+            balance_rounds!(problem, reference; max_rounds, limits...)
+        end
+    end
+    balance = balance_rounds!(problem, u; max_rounds = max_rounds - rounds, limits...)
+    (; loads) = balance
+    return (; converged = in_equilibrium(loads), rounds = rounds + balance.rounds,
+            iterations = iterations + balance.iterations,
+            vsm_misses = sam.vsm_misses - misses, residual = loads.residual,
+            moment = pose_moment(problem, balance.u, loads.force))
+end
+
+"""
+    balance_rounds!(problem, reference; rtol, max_rounds, max_iterations, move_limit,
+                    turn_limit) -> (; u, loads, rounds, iterations)
+
+The rounds of [`find_equilibrium!`](@ref) from the state `reference`: the state they end
+in, its [`loads_at!`](@ref), and the rounds and Newton steps taken.
+"""
+function balance_rounds!(problem::EquilibriumProblem, reference; rtol, max_rounds,
+                         max_iterations, move_limit, turn_limit)
     u, loads = reference, loads_at!(problem, reference, rtol)
+    solved = reference
     inputs, outputs = Vector{Float64}[], Vector{Float64}[]
     rounds, iterations = 0, 0
-    while true
+    while !in_equilibrium(loads) && rounds < max_rounds
+        if rounds > 0
+            push!(outputs, coordinate_change(problem, reference, u))
+            length(inputs) > 5 && (popfirst!(inputs); popfirst!(outputs))
+            predicted = hold_pose(problem, move(problem, reference,
+                                                next_input(inputs, outputs)))
+            u, loads = loads_towards!(problem, solved, predicted, rtol)
+            loads.solved && (solved = u)
+        end
         rounds += 1
         push!(inputs, coordinate_change(problem, reference, u))
         settled = settle_structure(problem, u, loads.force, loads.tolerance;
                                    max_iterations, move_limit, turn_limit)
         iterations += settled.iterations
-        u, loads = settled.u, loads_at!(problem, settled.u, rtol)
-        (loads.residual <= loads.tolerance || rounds == max_rounds) && break
-        push!(outputs, coordinate_change(problem, reference, u))
-        length(inputs) > 5 && (popfirst!(inputs); popfirst!(outputs))
-        u = move(problem, reference, next_input(inputs, outputs))
-        loads = loads_at!(problem, u, rtol)
+        u, loads = loads_towards!(problem, solved, settled.u, rtol)
+        loads.solved && (solved = u)
     end
-    return (; converged = loads.residual <= loads.tolerance, rounds, iterations,
-            residual = loads.residual, moment = pose_moment(problem, u, loads.force))
+    return (; u, loads, rounds, iterations)
 end
 
 """
-    loads_at!(problem, u, rtol) -> (; force, residual, tolerance)
+    in_equilibrium(loads) -> Bool
+
+Whether the `loads` of [`loads_at!`](@ref) balance, aerodynamics solved.
+"""
+in_equilibrium(loads) = loads.solved && loads.residual <= loads.tolerance
+
+"""
+    loads_towards!(problem, solved, target, rtol; max_halvings=5) -> (u, loads)
+
+The [`loads_at!`](@ref) `target` and that shape, or where the aerodynamics miss there, of
+the first shape half, a quarter and so on of the way to it from `solved`, the last shape
+they converged on, that they converge on.
+"""
+function loads_towards!(problem::EquilibriumProblem, solved, target, rtol; max_halvings = 5)
+    u, loads = target, loads_at!(problem, target, rtol)
+    change = coordinate_change(problem, solved, target)
+    for halvings in 1:max_halvings
+        loads.solved && break
+        u = move(problem, solved, change ./ 2^halvings)
+        loads = loads_at!(problem, u, rtol)
+    end
+    return u, loads
+end
+
+"""
+    loads_at!(problem, u, rtol) -> (; force, residual, tolerance, solved)
 
 Put the model at `u`, solve its aerodynamics there and return the generalized force,
-its largest unbalanced load and the residual it must fall below [N, N m].
+its largest unbalanced load, the residual it must fall below [N, N m] and whether the
+solve converged; the loads of one that missed are those of the last that did.
 """
 function loads_at!(problem::EquilibriumProblem, u, rtol)
     (; sam) = problem
+    misses = sam.vsm_misses
     settle!(sam, u)
     if has_vsm_wing(sam)
-        refresh_aero!(sam; vsm_warn_on_fail = true)
+        refresh_aero!(sam)
         sync_aero_params!(sam.prob.param_sync, sam.integrator, sam)
     end
     force = generalized_force(problem, u)
     return (; force, residual = largest_load(problem, unbalanced(problem, u, force)),
-            tolerance = rtol * kite_load(sam))
+            tolerance = rtol * kite_load(sam), solved = sam.vsm_misses == misses)
 end
 
 """
@@ -458,7 +555,7 @@ function settle_structure(problem::EquilibriumProblem, u, force, tolerance;
         (; step, damping, smallest) = descent_step(problem, u, force, damping)
         step = limit_step(problem, step, move_limit, turn_limit)
         α = line_search(problem, u, step, -dot(force, step))
-        u = move(problem, u, α .* step)
+        u = hold_pose(problem, move(problem, u, α .* step))
         force = generalized_force(problem, u)
         residual = largest_load(problem, unbalanced(problem, u, force))
         damping = α < 0.25 ? max(4damping, smallest) : α == 1 ? damping / 2 : damping

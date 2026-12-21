@@ -33,8 +33,7 @@ function aero_component(mode::AeroLinearized, ::RigidDynamics, sam, wing_idx; na
 
     num_stations = length(wing_station_idxs(sam, wing_idx))
     num_aero_inputs = length(mode.aero_y)
-    area = mode.vsm_aero.projected_area
-    c_ref = mode.vsm_aero.c_ref
+    area = mode.ref_area
 
     connectors = rigid_aero_connectors(num_stations)
     @variables aero_input(t)[1:num_aero_inputs]
@@ -66,14 +65,14 @@ function aero_component(mode::AeroLinearized, ::RigidDynamics, sam, wing_idx; na
 
     force_rhs = collect(qA * (CL * lift_dir +
         CD * drag_frac * drag_dir + CS * side_dir))
-    moment_rhs = [qA * c_ref * coeff(3 + i) for i in 1:3]
+    moment_rhs = [qA * mode.ref_chord * coeff(3 + i) for i in 1:3]
 
     eqs = [collect(aero_input) .~ input_rhs
            collect(connectors.force) .~ force_rhs
            collect(connectors.moment) .~ moment_rhs]
     for k in 1:num_stations
         moment = isempty(mode.engine.station_sections[k]) ? 0 :
-            qA * c_ref * coeff(6 + k)
+            qA * mode.ref_chord * coeff(6 + k)
         push!(eqs, connectors.twist_moment[k] ~ moment)
     end
 

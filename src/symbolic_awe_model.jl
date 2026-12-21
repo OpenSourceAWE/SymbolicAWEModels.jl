@@ -217,6 +217,8 @@ $(TYPEDFIELDS)
     t_0::SimFloat = 0.0
     "Number of next_step! calls"
     iter::Int64 = 0
+    "Number of VSM solves missed since a fresh start, each flown on the last converged one"
+    vsm_misses::Int64 = 0
     "Time spent in the VSM linearization step"
     t_vsm::SimFloat  = zero(SimFloat)
     "Time spent in the ODE integration step"
@@ -464,7 +466,7 @@ function next_step!(
     sam::SymbolicAWEModel,
     integrator::OrdinaryDiffEqCore.ODEIntegrator;
     set_values=nothing, dt=1/sam.set.sample_freq,
-    vsm_interval=1, vsm_min_wind=0.5, vsm_warn_on_fail=false
+    vsm_interval=1, vsm_min_wind=0.5, vsm_warn_on_fail=true
 )
     !(sam.integrator === integrator) && error(
         "The ODEIntegrator doesn't belong to " *
@@ -490,15 +492,16 @@ integrator. Errors on an unstable solver retcode.
 - `vsm_min_wind=0.5`: Minimum apparent wind [m/s] for
     a VSM solve. Below this the solve is skipped and
     the wing's aero outputs are zeroed.
-- `vsm_warn_on_fail=false`: Warn instead of erroring
-    when a VSM solve fails, keeping the circulation, the
-    angles of attack and the frozen forces of the last
-    converged solve. The next scheduled update solves
-    again.
+- `vsm_warn_on_fail=true`: Go on when a VSM solve fails,
+    with a warning and the miss counted in `sam.vsm_misses`,
+    keeping the circulation, the angles of attack and the
+    frozen forces of the last converged solve. The next
+    scheduled update solves again. `false` errors instead,
+    as does a failure before any solve converged.
 """
 function next_step!(sam::SymbolicAWEModel;
     set_values=nothing, dt=1/sam.set.sample_freq,
-    vsm_interval=1, vsm_min_wind=0.5, vsm_warn_on_fail=false
+    vsm_interval=1, vsm_min_wind=0.5, vsm_warn_on_fail=true
 )
     prob = sam.prob
     integrator = sam.integrator

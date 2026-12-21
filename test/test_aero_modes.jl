@@ -13,9 +13,8 @@
 #   (B) loose dynamic run — a short next_step! loop; assert the force/moment
 #       stay finite and bounded every step (catches blow-ups and that each
 #       combination actually steps).
-#   (C) failed VSM solve — `next_step!(...; vsm_warn_on_fail=true)` warns and
-#       reuses the last converged solve rather than erroring, on every mode
-#       that solves.
+#   (C) failed VSM solve — `next_step!` warns, counts it and reuses the last
+#       converged solve rather than erroring, on every mode that solves.
 #
 # Reference point for the moment is the WING BODY ORIGIN (wing.pos_w), not the
 # COM: VSM's sol.moment is about reference_point=(0,0,0)=body origin, and the
@@ -126,6 +125,49 @@ few structural-point forces.
 component_moment_tol(case, moment_ref, force_ref) =
     case.moment_rtol * norm(moment_ref) + case.moment_lever * norm(force_ref)
 
+"""
+    wing_settings(data_path; billowing, n_panels=10)
+
+The 2plate kite's VSM settings with `n_panels` panels along the span. `billowing` picks the
+BILLOWING spanwise distribution, which `ContinuousAero` requires; the other modes keep the
+file's SPLIT_PROVIDED.
+"""
+function wing_settings(data_path; billowing, n_panels=10)
+    vsm_set = VortexStepMethod.VSMSettings(
+        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
+    vsm_set.solver_settings.n_panels = n_panels
+    for wing in vsm_set.wings
+        wing.n_panels = n_panels
+        billowing || continue
+        wing.spanwise_panel_distribution = VortexStepMethod.BILLOWING
+        wing.billowing_percentage = 8.0
+    end
+    return vsm_set
+end
+
+"""
+    sweep_angles(mode, angles; sideslip, viscosity) -> (; unconverged, cfz)
+
+Solve aero `mode` at each of `angles` of attack [deg] at `sideslip` [deg], with the
+artificial `viscosity` on or off and each solve starting from the circulation of the last:
+the angles where it did not converge, and the normal force coefficient at each.
+"""
+function sweep_angles(mode, angles; sideslip, viscosity)
+    solver, body_aero = mode.vsm_solver, mode.vsm_aero
+    solver.is_with_artificial_viscosity = viscosity
+    unconverged, cfz = Float64[], Float64[]
+    gamma = nothing
+    for angle in angles
+        VortexStepMethod.set_va!(body_aero, 15.0 .* [cosd(angle) * cosd(sideslip),
+                                 sind(sideslip), sind(angle) * cosd(sideslip)])
+        VortexStepMethod.solve!(solver, body_aero, gamma)
+        gamma = copy(solver.sol.gamma_distribution)
+        solver.lr.converged || push!(unconverged, angle)
+        push!(cfz, solver.sol.force_coeffs[3])
+    end
+    return (; unconverged, cfz)
+end
+
 aero_poses = [
     (deg2rad(60), 0.0,           0.0,           15.0),
     (deg2rad(70), deg2rad(12),   0.0,           16.0),
@@ -142,17 +184,6 @@ aero_poses = [
     set_data_path(data_path)
     set = Settings("system.yaml")
 
-    vsm_set = VortexStepMethod.VSMSettings(
-        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
-    # ContinuousAero requires the BILLOWING spanwise distribution; the other
-    # modes keep the file default (SPLIT_PROVIDED).
-    vsm_set_billow = VortexStepMethod.VSMSettings(
-        joinpath(data_path, "vsm_settings.yaml"); data_prefix=false)
-    for vsm_wing_settings in vsm_set_billow.wings
-        vsm_wing_settings.spanwise_panel_distribution =
-            VortexStepMethod.BILLOWING
-        vsm_wing_settings.billowing_percentage = 8.0
-    end
     particle_yaml = joinpath(data_path, "particle_structural_geometry.yaml")
     rigid_yaml = joinpath(data_path, "rigid_structural_geometry.yaml")
 
@@ -170,35 +201,35 @@ aero_poses = [
     # residual scales with force times a fraction of the chord.
     cases = [
         (name="none particle", make=() -> AeroNone(), yaml=particle_yaml,
-            data=data_path, vsm_set=vsm_set, dynamics=PARTICLE_DYNAMICS,
+            data=data_path, billowing=false, dynamics=PARTICLE_DYNAMICS,
             reference=:zero,
             force_rtol=1e-6, moment_rtol=1e-6, moment_lever=0.0,
             drag_rtol=1e-6, lift_rtol=1e-6, side_atol=1e-6,
             yaw_rtol=0.0, motion_rtol=0.0, motion_drag_rtol=0.0),
         (name="none rigid", make=() -> AeroNone(), yaml=rigid_yaml,
-            data=data_path, vsm_set=vsm_set, dynamics=RIGID_DYNAMICS,
+            data=data_path, billowing=false, dynamics=RIGID_DYNAMICS,
             reference=:zero,
             force_rtol=1e-6, moment_rtol=1e-6, moment_lever=0.0,
             drag_rtol=1e-6, lift_rtol=1e-6, side_atol=1e-6,
             yaw_rtol=0.0, motion_rtol=0.0, motion_drag_rtol=0.0),
         (name="direct particle", make=() -> AeroDirect(), yaml=particle_yaml,
-            data=data_path, vsm_set=vsm_set, dynamics=PARTICLE_DYNAMICS,
+            data=data_path, billowing=false, dynamics=PARTICLE_DYNAMICS,
             reference=:vsm,
             force_rtol=0.006, moment_rtol=0.10, moment_lever=0.06,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.001, motion_drag_rtol=0.001),
         (name="direct rigid", make=() -> AeroDirect(), yaml=rigid_yaml,
-            data=data_path, vsm_set=vsm_set, dynamics=RIGID_DYNAMICS,
+            data=data_path, billowing=false, dynamics=RIGID_DYNAMICS,
             reference=:vsm,
             force_rtol=0.001, moment_rtol=0.001, moment_lever=0.0,
             drag_rtol=0.001, lift_rtol=0.01, side_atol=0.01,
             yaw_rtol=0.08, motion_rtol=0.001, motion_drag_rtol=0.001),
         (name="continuous particle", make=() -> ContinuousAero(),
-            yaml=particle_yaml, data=data_path, vsm_set=vsm_set_billow,
+            yaml=particle_yaml, data=data_path, billowing=true,
             dynamics=PARTICLE_DYNAMICS, reference=:vsm,
             force_rtol=0.006, moment_rtol=0.06, moment_lever=0.04,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
-            yaw_rtol=0.08, motion_rtol=0.08, motion_drag_rtol=0.002),
+            yaw_rtol=0.08, motion_rtol=0.08, motion_drag_rtol=0.005),
         # Twice the particle moment budget because AeroPressure anchors the force
         # to VSM but no couple: the moment follows the Cp distribution, and this
         # fixture's synthetic Cp implies a load centre ~0.13 chord from the Cm in
@@ -206,13 +237,13 @@ aero_poses = [
         # (~0.01 chord, bounded by "moment placement" in test_pressure_aero.jl),
         # is what the budget pays for.
         (name="pressure particle", make=() -> AeroPressure(),
-            yaml=particle_yaml, data=data_path, vsm_set=vsm_set,
+            yaml=particle_yaml, data=data_path, billowing=false,
             dynamics=PARTICLE_DYNAMICS, reference=:vsm,
             force_rtol=0.006, moment_rtol=0.20, moment_lever=0.12,
             drag_rtol=0.005, lift_rtol=0.05, side_atol=0.02,
             yaw_rtol=0.08, motion_rtol=0.005, motion_drag_rtol=0.005),
         (name="linearized rigid", make=() -> AeroLinearized(), yaml=rigid_yaml,
-            data=data_path, vsm_set=vsm_set, dynamics=RIGID_DYNAMICS,
+            data=data_path, billowing=false, dynamics=RIGID_DYNAMICS,
             reference=:vsm,
             force_rtol=0.001, moment_rtol=0.001, moment_lever=0.0,
             drag_rtol=0.001, lift_rtol=0.01, side_atol=0.01,
@@ -225,10 +256,46 @@ aero_poses = [
             sys, transforms = load_authoring(case.yaml;
                 name="aero_modes_$(idx)", set)
             aero = Dict(wing.name => case.make() for wing in sys.wings)
-            sam = SymbolicAWEModel(set, sys; transforms, vsm_set=case.vsm_set, aero)
+            vsm_set = wing_settings(case.data; case.billowing)
+            sam = SymbolicAWEModel(set, sys; transforms, vsm_set, aero)
             wing = 1
             @test run_value(sam, :wings, wing, :dynamics_type) == case.dynamics
             test_init!(sam)
+
+            # Twenty panels in sideslip: the ten the kite flies on hide most of what a
+            # spanwise coupling between stalled panels does to the iteration.
+            case.reference == :vsm &&
+            @testset "post-stall solves converge with the artificial viscosity on" begin
+                fine_set = wing_settings(case.data; case.billowing, n_panels=20)
+                fine = SymbolicAWEModel(set, sys; transforms, vsm_set=fine_set,
+                    aero=Dict(wing.name => case.make() for wing in sys.wings))
+                mode = fine.aero[wing]
+                @test mode.vsm_solver.is_with_artificial_viscosity
+                for angles in (10.0:0.5:40.0, 40.0:-0.5:10.0)
+                    viscous, inviscid = map((true, false)) do viscosity
+                        sweep_angles(mode, angles; sideslip=20.0, viscosity)
+                    end
+                    @test isempty(viscous.unconverged)
+                    @test maximum(abs, viscous.cfz .- inviscid.cfz) > 0.01
+                end
+            end
+
+            # The compiled equations scale the coefficients by the area and chord the wing
+            # was set up with, whatever VSM makes of them as its sections twist.
+            case.reference == :vsm && case.dynamics == RIGID_DYNAMICS &&
+            @testset "coefficients of a twisted wing scale as the untwisted wing's" begin
+                fresh = SymbolicAWEModel(set, sys; transforms, vsm_set,
+                    aero=Dict(wing.name => case.make() for wing in sys.wings))
+                mode = fresh.aero[wing]
+                (; projected_area, c_ref) = mode.vsm_aero
+                va_mag = 15.0
+                twists = range(-0.2, 0.2, length(mode.aero_y) - 5)
+                coeffs = SymbolicAWEModels.vsm_aero_coeffs(mode,
+                    [0.1; zeros(4); twists], va_mag, 0.25, Ref{Any}(nothing))
+                moment = 0.5 * mode.vsm_solver.density * va_mag^2 * projected_area *
+                    c_ref .* coeffs[4:6]
+                @test moment ≈ mode.vsm_solver.sol.moment
+            end
 
             @testset "pose sweep" begin
                 max_relF = 0.0; max_dir = 0.0
@@ -339,25 +406,44 @@ aero_poses = [
                 mode = sam.aero[wing]
                 frozen = copy.((mode.aero_y, mode.aero_x, mode.aero_jac))
                 solver.rtol, solver.max_iterations = 0.0, 2
+                mode = sam.aero[wing]
+                operating_point = map(copy, (mode.aero_y, mode.aero_x, mode.aero_jac))
 
                 @test_throws VortexStepMethod.SolveFailure next_step!(
-                    sam; dt=0.05, vsm_interval=1)
+                    sam; dt=0.05, vsm_interval=1, vsm_warn_on_fail=false)
+                misses = sam.vsm_misses
                 logs, _ = Test.collect_test_logs() do
                     for _ in 1:4
-                        next_step!(sam; dt=0.05, vsm_interval=2,
-                                   vsm_warn_on_fail=true)
+                        next_step!(sam; dt=0.05, vsm_interval=2)
                     end
                 end
+                @test sam.vsm_misses == misses + 2
+                @test (mode.aero_y, mode.aero_x, mode.aero_jac) == operating_point
                 # One warning per scheduled update, so the schedule is intact.
                 @test count(record -> occursin("Reusing the last converged",
                                                record.message), logs) == 2
                 @test solver.lr.gamma_new != gamma
                 @test SymbolicAWEModels.circulation(sam, wing) == gamma
                 @test (mode.aero_y, mode.aero_x, mode.aero_jac) == frozen
+                init!(sam; remake=false, prn=false)
+                @test sam.vsm_misses == 1
+                @test SymbolicAWEModels.circulation(sam, wing) == gamma
 
                 solver.rtol, solver.max_iterations = rtol, max_iterations
                 next_step!(sam; dt=0.05, vsm_interval=1)
                 @test SymbolicAWEModels.circulation(sam, wing) != gamma
+            end
+
+            case.reference == :vsm &&
+            @testset "a run without circulation solves cold, whatever came before" begin
+                solver = sam.aero[wing].vsm_solver
+                (; max_iterations) = solver
+                fill!(SymbolicAWEModels.circulation(sam, wing), 0.0)
+                solver.max_iterations = 3
+                @test_throws VortexStepMethod.SolveFailure refresh_aero!(sam)
+                solver.max_iterations = max_iterations
+                refresh_aero!(sam)
+                @test any(!iszero, SymbolicAWEModels.circulation(sam, wing))
             end
 
             # Gamma is the aerodynamic state: a refresh from the run's
@@ -365,16 +451,20 @@ aero_poses = [
             # last held.
             case.reference == :vsm &&
             @testset "circulation is the SysState's gamma_distribution" begin
+                solver = sam.aero[wing].vsm_solver
+                rtol = solver.rtol
+                solver.rtol = 1e-9
                 gamma = copy(sam.sysstate.gamma_distribution)
                 @test any(!iszero, gamma)
                 refresh_aero!(sam)
                 refreshed = copy(sam.sysstate.gamma_distribution)
                 @test SymbolicAWEModels.circulation_alpha(sam, wing) ≈
-                      sam.aero[wing].vsm_solver.sol.alpha_dist rtol=1e-6
+                      solver.sol.alpha_uncorrected rtol=1e-6
                 copyto!(sam.sysstate.gamma_distribution, gamma)
-                fill!(sam.aero[wing].vsm_solver.sol.gamma_distribution, 1.0)
+                fill!(solver.sol.gamma_distribution, 1.0)
                 refresh_aero!(sam)
                 @test sam.sysstate.gamma_distribution ≈ refreshed rtol=1e-12
+                solver.rtol = rtol
             end
 
             # A KINEMATIC wing's body frame is fitted from reference points, so

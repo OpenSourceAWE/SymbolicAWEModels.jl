@@ -80,7 +80,7 @@ end
 the coefficients `aero_x` of its aero `mode` give at the wing's apparent wind, until the
 next refresh."""
 function hold_station_moments!(mode, sam, wing_idx)
-    moment_scale = wing_force_scale(mode, sam, wing_idx) * mode.vsm_aero.c_ref
+    moment_scale = wing_force_scale(mode, sam, wing_idx) * mode.ref_chord
     mode.engine.station_moment = moment_scale .* mode.aero_x[7:end]
     for (k, station_idx) in enumerate(wing_station_idxs(sam, wing_idx))
         isempty(mode.engine.station_sections[k]) && continue
@@ -90,14 +90,13 @@ function hold_station_moments!(mode, sam, wing_idx)
     return nothing
 end
 
-"""Dynamic pressure times projected area of wing `wing_idx` of `sam` [N], at its body's
+"""Dynamic pressure times reference area of wing `wing_idx` of `sam` [N], at its body's
 apparent wind: what its force coefficients are scaled by."""
 function wing_force_scale(mode, sam, wing_idx)
     body_idx = wing_body(sam, wing_idx)
     va_b = wing_apparent_wind(sam, wing_idx)
     height = run_value(sam, Val(:bodies), body_idx, Val(:pos_w))[3]
-    return 0.5 * air_density(sam.am, height) * dot(va_b, va_b) *
-        mode.vsm_aero.projected_area
+    return 0.5 * air_density(sam.am, height) * dot(va_b, va_b) * mode.ref_area
 end
 
 """Set the aerodynamic force of every node of wing `wing_idx` of `sam` to zero."""
@@ -157,6 +156,6 @@ function apply_direct_forces!(mode, sam, wing_idx, x0)
                    force_scale * (CL .* lift_dir .+ CD * drag_frac .* drag_dir .+
                                   CS .* side_dir))
     set_run_value!(sam, :wings, wing_idx, :aero_moment_b,
-                   force_scale * mode.vsm_aero.c_ref .* x0[4:6])
+                   force_scale * mode.ref_chord .* x0[4:6])
     return nothing
 end
