@@ -234,6 +234,7 @@ system:
 
         @testset "init! keeps the model's one VSM engine" begin
             vsm_wing = sam_cached.aero[1].vsm_wing
+            place!(sam_cached)
             init!(sam_cached; remake=false, prn=false)
             @test sam_cached.aero[1].vsm_wing === vsm_wing
         end
