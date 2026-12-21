@@ -32,6 +32,8 @@ AeroPlate
 ContinuousAero
 AeroPressure
 UnsteadyAero
+LagScope
+SectionLagModel
 aero_component
 is_builtin_aero
 ```

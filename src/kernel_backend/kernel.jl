@@ -41,10 +41,10 @@ unchanged with element index `0`.
 function group_name(name::Symbol)
     text = string(name)
     cut = findlast('_', text)
-    (cut === nothing || cut == length(text)) && return name, 0
+    (cut === nothing || cut == lastindex(text)) && return name, 0
     tail = text[(cut + 1):end]
     all(isdigit, tail) || return name, 0
-    return Symbol(text[1:(cut - 1)]), parse(Int, tail)
+    return Symbol(text[1:prevind(text, cut)]), parse(Int, tail)
 end
 
 Base.length(map::SlotMap) = length(map.names)

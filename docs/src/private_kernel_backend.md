@@ -125,8 +125,12 @@ SymbolicAWEModels.build_jacobian
 SymbolicAWEModels.check_jacobian_finite
 SymbolicAWEModels.wrap_jacobian
 SymbolicAWEModels.KernelDuals
+SymbolicAWEModels.DUAL_CHUNK
 SymbolicAWEModels.packed_slice
 SymbolicAWEModels.fill_blocks!
+SymbolicAWEModels.seed_chunk!
+SymbolicAWEModels.chunk_seed
+SymbolicAWEModels.store_chunk!
 SymbolicAWEModels.InputGather
 SymbolicAWEModels.self_feeding_instances
 SymbolicAWEModels.output_owners
@@ -175,8 +179,6 @@ SymbolicAWEModels.damping_base_position
 SymbolicAWEModels.WingNodePoint
 SymbolicAWEModels.wing_frame_damping
 SymbolicAWEModels.ParticleWingAero
-SymbolicAWEModels.WagnerLag
-SymbolicAWEModels.wagner_variables
 SymbolicAWEModels.AeroInflowPoint
 SymbolicAWEModels.inflow_point_variables
 SymbolicAWEModels.AeroInflow
@@ -248,12 +250,14 @@ SymbolicAWEModels.point_damping_sources
 SymbolicAWEModels.add_ride_point!
 SymbolicAWEModels.add_hermite_ride_point!
 SymbolicAWEModels.add_wing_aero!
+SymbolicAWEModels.panel_decomposed
 SymbolicAWEModels.add_panel_wing_aero!
 SymbolicAWEModels.add_aero_inflow_points!
 SymbolicAWEModels.add_aero_inflows!
 SymbolicAWEModels.add_aero_panels!
+SymbolicAWEModels.kernel_lag_slots
+SymbolicAWEModels.KernelObservedReader
 SymbolicAWEModels.panel_sources
-SymbolicAWEModels.add_wagner_lag!
 SymbolicAWEModels.add_aero_point_forces!
 SymbolicAWEModels.aero_force_slots
 SymbolicAWEModels.add_wing_aero_sum!

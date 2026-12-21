@@ -34,6 +34,9 @@ KERNEL_SKIP_FILES = Dict(
                        "zero-allocation RHS through test_init!",
     "test_backend_parity.jl" => "builds both backends itself, so the " *
                                 "monolith run already covers it",
+    "test_section_loops.jl" => "picks its own backend for the one wing it builds",
+    "test_unsteady_aero.jl" => "names the backend of every model it builds, so the " *
+                               "monolith run already covers it",
 )
 
 backend_name = lowercase(strip(get(ENV, "SYMAWE_TEST_BACKEND", "")))
@@ -77,6 +80,9 @@ end
     for f in test_files
         println("--> $f")
         include(f)
+    end
+    @testset "no test file replaces a name of Base" begin
+        @test isempty(Base.invokelatest(replaced_base_names))
     end
 end
 nothing
