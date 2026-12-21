@@ -96,6 +96,21 @@ end
     sys = system_definition("segment_nl_test", set;
         points=[ground, hang], segments=[spring])
 
+    @testset "The nonlinear damper acts per unit rest length" begin
+        # A moving, stretched segment: len ≠ rest_length and spring_vel ≠ 0, so the
+        # damping coefficient tells unit_damping/rest_length from unit_damping/len.
+        len, spring_vel = 2.08, 0.7
+        force(spring_vel) = SymbolicAWEModels.segment_nonlinear_force(
+            len, rest_length, spring_vel, force_law, damping)
+        strain = (len - rest_length) / rest_length
+        damping_coeff = (force(0.0) - force(spring_vel)) / spring_vel
+
+        @test force(0.0) ≈ c1 * strain
+        @test damping_coeff ≈ damping / rest_length
+        @test !isapprox(damping_coeff, damping / len; rtol=1e-3)
+        @test force(spring_vel) ≈ c1 * strain - damping / rest_length * spring_vel
+    end
+
     @testset "Model setup" begin
         @info "Wiring: one segment with a callable (nonlinear) unit_stiffness."
         @test length(sys.segments) == 1
