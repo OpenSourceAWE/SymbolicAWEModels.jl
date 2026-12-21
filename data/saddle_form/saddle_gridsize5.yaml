@@ -13,7 +13,7 @@ params:                   # read by examples/saddle_form.jl; all required
   compression_frac: 1.0   # stiffness in compression, as a fraction of that in tension [-]
   # nodes
   mass: 1.0               # mass of a node that gives none [kg]
-  world_frame_damping: 1.0 # damping of the free nodes [Ns/m]
+  world_frame_damping: 1.0 # damping of the free nodes per unit mass [1/s]
   # simulation
   v_wind: 0.0             # wind speed [m/s]
   g_earth: 0.0            # acceleration of gravity [m/s²]
