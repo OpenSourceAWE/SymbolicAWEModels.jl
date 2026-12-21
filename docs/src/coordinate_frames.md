@@ -1,3 +1,7 @@
+```@meta
+CurrentModule = SymbolicAWEModels
+```
+
 # Coordinate Frames
 
 ## Overview
@@ -12,10 +16,14 @@ and dynamics:
 
 The transformation chain is:
 
-```
-             R_b_to_w, wing.pos_w
-Body frame ─────────────────────▶ World frame
-(wing-attached)                   (simulation)
+```mermaid
+flowchart LR
+    body["Body frame (b, KA)<br/>wing-attached"]
+    principal["Principal frame (p)<br/>diagonal inertia"]
+    world["World frame (w, ENU)<br/>simulation"]
+    body -->|"R_b_to_p, constant"| principal
+    principal -->|"R_p_to_w, from the state Q_p_to_w of a rigid body"| world
+    body -->|"R_b_to_w, pos_w"| world
 ```
 
 `R_b_to_w` evolves during simulation — from the quaternion state
@@ -24,29 +32,36 @@ Body frame ─────────────────────▶ Wo
 ## Initial Pose
 
 Every point and body holds an initial pose in the world frame: `pos_ENU`, and for a
-body `Q_KA_to_ENU`, its body→world orientation. It is where a run starts from, and
+body `Q_KA2ENU`, its body→world orientation. It is where a run starts from, and
 a run never changes it; what moves is `pos_w` and `Q_b_to_w`.
 
-- Everything derived from geometry is derived from the initial pose, by
-  [`init!`](@ref) on every call: each body's mass properties and principal frame,
-  each tube's rest geometry and each flap's rest deflection. A run restarted from a
+- Everything derived from geometry is derived from the initial pose, whenever it is read:
+  each body's mass properties and principal frame, each tube's rest geometry and each
+  flap's rest deflection. A run restarted from a
   logged state therefore keeps the rest shape it started with.
-- A wing's `pos_ENU` is its centre of mass (RIGID_DYNAMICS without reference
-  points) or its weighted `origin` reference position.
+- A body's `pos_ENU`, a wing's body among them, is the centre of its own mass, which
+  is what placing moves; the origin of its frame is `origin_ENU(sam, body_idx)`.
+- A wing's row in `sys.wings` gives the origin of the wing's KA frame, the frame its
+  aerodynamic mesh is drawn in, as its `pos_ENU` and that frame's orientation as its
+  `Q_KA2ENU`.
 - [`reset_to_initial_pose!`](@ref) puts the structure back at it.
 
 ## Transform: Authoring Geometry to World
 
 Geometry is authored wherever convenient — the YAML's `pos_cad` column, or the
-position passed to a constructor — and a [`Transform`](@ref) moves it into the
-world. [`place!`](@ref) applies each Transform in three steps, then makes where the
-structure lands its initial pose:
+position passed to a constructor — and a KiteGeometry `Transform` moves it into the
+world. [`place!`](@ref)`(sys, transforms)` applies each transform with KiteGeometry's
+`place_transforms!` in three steps, then makes where the structure lands its initial
+pose:
 
-1. **Translation**: `pos_w = pos_ENU + (base_pos - curr_base_pos)`
+1. **Translation**: the members move by `base_pos - curr_base_pos`
 2. **Rotation**: spherical repositioning using `elevation` and
-   `azimuth` angles around the base point
-3. **Heading**: orientation solve for wings (yaw about the radial
-   axis)
+   `azimuth` angles around the base point. Azimuth turns anti-clockwise seen from
+   above, from east towards north, as KiteUtils' `azimuth_east` does: a transform
+   with `azimuth: 30.0` places the rotated point 30° north of east, and a run reads
+   that wing's azimuth back as 30°.
+3. **Heading**: a turn about the radial until the transform's `body` has its
+   `heading`
 
 Without a Transform, the authored position is the initial pose. This lets you
 place geometry defined in any convenient orientation into the correct world-frame
@@ -59,19 +74,21 @@ transforms:
     azimuth: 0.0
     heading: 0.0
     base_pos: [0, 0, 50]
-    base_point: anchor
-    rot_point: tip
+    base_point_idx: anchor
+    rot_point_idx: tip
 ```
 
-The `base_point` is the reference point that gets placed at
-`base_pos`. The `rot_point` (or `wing`) is what gets rotated to the
+The `base_point_idx` is the reference point that gets placed at
+`base_pos`. The `rot_point_idx` (or `wing_idx`) is what gets rotated to the
 specified elevation and azimuth. Transforms can chain: use
-`base_transform` instead of `base_pos` to use the already-rotated
-`rot_point`/`wing` position of another transform as the base.
+`base_transform_idx` instead of `base_pos` to use the already-rotated
+position of another transform as the base.
 
-`SystemStructure` places once when it is built; after changing a Transform, call
-`place!(sys_struct)` before `init!`. Placing again starts from the initial pose,
-and the steps above land on the same pose whatever orientation they start from.
+An authoring YAML is placed by its transforms when it is loaded
+(`load_authoring` returns them beside the structure), and the model
+holds them, `sam.transforms`. After changing a transform, call `place!(sam)` before
+`init!`. Placing again starts from the initial pose, and the steps above land on the
+same pose whatever orientation they start from.
 
 ## World Frame
 
@@ -104,7 +121,7 @@ it carries (see [Mass of a rigid body](@ref)):
    point mass ``m_i`` (its `total_mass`) at its body-frame position
    ``\mathbf{p}_i``.
 3. **COM**: ``\text{com\_offset}_b = \frac{m_e \mathbf{c}_e + \sum m_i \mathbf{p}_i}
-   {m_e + \sum m_i}``, measured from the body origin (`wing.pos_ENU`,
+   {m_e + \sum m_i}``, measured from the body origin (`origin_ENU(sam, body_idx)`,
    the weighted `origin` reference position), with each ``\mathbf{p}_i`` taken
    from the initial pose.
 4. **Inertia** about that COM, by the parallel-axis theorem:
@@ -115,8 +132,8 @@ At runtime, the quaternion state gives ``R_{b \to w}``, and world
 positions are recovered as
 ``\mathbf{p}_w = \mathbf{wing.pos}_w + R_{b \to w} \, \mathbf{p}_b``.
 
-See `setup_wing_frame!` and [`update_mass_properties!`](@ref) in
-`system_structure_core.jl`.
+See [`body_mass_properties`](@ref) in `run_values.jl`: a model works them out from its
+definition whenever they are read.
 
 ## Principal Frame — RIGID_DYNAMICS
 
@@ -127,7 +144,7 @@ terms. It is a constant rotation off the body frame,
 ``R_{b \to p} = R_{p \to c}^\top R_{b \to c}``.
 
 The inertia it diagonalises is the body's with the points it carries
-([`update_mass_properties!`](@ref)), expressed in the body frame, and
+([`body_mass_properties`](@ref)), expressed in the body frame, and
 [`PrincipalFrameMethod`](@ref) selects how ``R_{b \to p}`` is found from it:
 
 - `EIGEN_DECOMP` (`principal_frame`) — full 3-axis eigendecomposition
@@ -188,13 +205,13 @@ Key points:
 - Different reference point choices produce different body frames —
   pick what makes physical sense for your model
 
-See `calc_particle_dynamics_wing_frame` in `transforms.jl`.
+See [`wing_frame_columns`](@ref) and [`wing_kinematics_from_points!`](@ref).
 
 ## Aero Geometry to Body Transformation (VSM Panels)
 
 The VSM aero geometry is read in the frame it was authored in, the same one as the
-structure's authored geometry. Both wing types move it into the body frame during
-[`SystemStructure`](@ref) construction, from the wing's authored origin and
+structure's authored geometry. Both wing types move it into the body frame when
+the `SymbolicAWEModel` is built, from the wing's authored origin and
 orientation, which the VSM wing records as `T_cad_body` and `R_cad_body` so that a
 rebuilt aero geometry lands the same way:
 

@@ -20,8 +20,10 @@ import SymbolicAWEModels: Point  # resolve ambiguity with GLMakie
 using LinearAlgebra
 using YAML
 
+const PRESTRETCH = 0.98  # rest length over start length, with prestretch: true
+
 """
-    load_saddle(yaml_file)
+    load_saddle(yaml_file, set)
 
 Read the mesh and its parameters from `yaml_file`: the points and segments,
 built with the spring, node and simulation values of its `params` block, and
@@ -29,9 +31,7 @@ those values as a `Dict`. Every key of `params` is required. With
 `prestretch: true`, the rest length of each segment is `PRESTRETCH` times its
 length at the start, instead of `rest_length`.
 """
-const PRESTRETCH = 0.98  # rest length over start length, with prestretch: true
-
-function load_saddle(yaml_file)
+function load_saddle(yaml_file, set)
     data = YAML.load_file(yaml_file)
     params = data["params"]
     param(key) = haskey(params, key) ? params[key] :
@@ -53,14 +53,13 @@ function load_saddle(yaml_file)
                Float64(n["z"])]
         is_fixed = get(n, "fixed", false)
         mass = Float64(get(n, "mass", default_mass))
-        type = is_fixed ? STATIC : DYNAMIC
-        kw = is_fixed ? (; extra_mass=mass) :
-            (; extra_mass=mass,
-               world_frame_damping=world_frame_damping)
-        push!(points, Point(i, pos, type; kw...))
+        kw = is_fixed ? (; fixed=true) :
+            (; model=PointModel(; world_frame_damping))
+        push!(points, Point(; name=Symbol(i), pos_ENU=pos,
+                            extra_mass=mass, kw...))
     end
 
-    segments = Segment[]
+    segments = KiteGeometry.Segment[]
     for (sid, c) in enumerate(data["connections"])
         pi_idx = Int(c["i"]); pj_idx = Int(c["j"])
         if !one_based
@@ -69,9 +68,10 @@ function load_saddle(yaml_file)
         l0 = prestretch ? PRESTRETCH * norm(points[pj_idx].pos_ENU -
                                              points[pi_idx].pos_ENU) :
              rest_length
-        push!(segments, Segment(sid, pi_idx, pj_idx,
-            unit_stiffness, unit_damping, diameter;
-            l0, compression_frac))
+        push!(segments, KiteGeometry.line_segment(
+            Symbol(sid), (pi_idx, pj_idx), set;
+            rest_length=l0, diameter, unit_stiffness,
+            model=SegmentSpring(; unit_damping, compression_frac)))
     end
 
     return points, segments, params
@@ -92,13 +92,15 @@ function run_saddle(; yaml_file=nothing)
         yaml_file = joinpath(get_data_path(),
                              structural_geometry_file("system.yaml"))
     end
-    points, segments, params = load_saddle(yaml_file)
+    # the settings first: the segments are built with `set`
+    params = YAML.load_file(yaml_file)["params"]
     set.v_wind = Float64(params["v_wind"])
     set.g_earth = Float64(params["g_earth"])
     set.l_tether = Float64(params["l_tether"])
     n_steps = Int(params["n_steps"])
+    points, segments, _ = load_saddle(yaml_file, set)
 
-    sys = SystemStructure("saddle_form", set;
+    sys = system_definition("saddle_form", set;
                           points, segments)
     sam = SymbolicAWEModel(set, sys)
     init!(sam; remake=false)
@@ -113,19 +115,20 @@ function run_saddle(; yaml_file=nothing)
         log!(logger, sys_state)
     end
 
-    save_log(logger, "saddle_form")
-    syslog = load_log("saddle_form")
-    scene = replay(syslog, sam.sys_struct)
-    display(scene)
-
+    # before the replay, which moves the model back along the log
     fixed = Set(i for (i, p) in enumerate(points)
-                if p.type == STATIC)
-    disp = [norm(sam.sys_struct.points[i].pos_w .-
+                if p.fixed)
+    disp = [norm(run_value(sam, :points, i, :pos_w) .-
                  points[i].pos_ENU)
             for i in eachindex(points) if i ∉ fixed]
     avg = sum(disp) / length(disp)
     @info "Relaxation" max_disp=round(maximum(disp);
         digits=4) avg_disp=round(avg; digits=4)
+
+    save_log(logger, "saddle_form")
+    syslog = load_log("saddle_form")
+    scene = replay(syslog, sam)
+    display(scene)
     return sam
 end
 
