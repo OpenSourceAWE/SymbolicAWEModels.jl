@@ -222,6 +222,14 @@ system:
         @test node_gap(:force) < 1e-2
         @test node_gap(:pos_w) < 1e-4
 
+        # Runs before the frozen-force steps below: these leave the bridle slack,
+        # a shape the VSM solve of init! need not converge from.
+        @testset "init! keeps the model's one VSM engine" begin
+            vsm_wing = sam_cached.aero[1].vsm_wing
+            init!(sam_cached; remake=false, prn=false)
+            @test sam_cached.aero[1].vsm_wing === vsm_wing
+        end
+
         @testset "a frozen point force stays fixed in its wing's frame" begin
             frozen_b = node_values(sam_cached, :aero_force_b)
             frozen_w = node_values(sam_cached, :aero_force)
@@ -230,12 +238,6 @@ system:
             end
             @test maximum(norm.(node_values(sam_cached, :aero_force_b) .- frozen_b)) < 1e-4
             @test maximum(norm.(node_values(sam_cached, :aero_force) .- frozen_w)) > 1e-3
-        end
-
-        @testset "init! keeps the model's one VSM engine" begin
-            vsm_wing = sam_cached.aero[1].vsm_wing
-            init!(sam_cached; remake=false, prn=false)
-            @test sam_cached.aero[1].vsm_wing === vsm_wing
         end
 
         @testset "a run's model key holds while it runs" begin

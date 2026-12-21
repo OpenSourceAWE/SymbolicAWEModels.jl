@@ -27,8 +27,8 @@ using VortexStepMethod
 # ============================================================================
 # YAML Configuration - Minimal 2-point system with 1 segment
 # Note: unit_stiffness and unit_damping are per-unit-length properties:
-#   effective k = unit_stiffness / length [N/m]
-#   effective c = unit_damping / length [N·s/m]
+#   effective k = unit_stiffness / rest length [N/m]
+#   effective c = unit_damping / rest length [N·s/m]
 # ============================================================================
 const SEGMENT_TEST_YAML = """
 ##############################
@@ -285,8 +285,8 @@ system:
         force(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping, compression_frac)
         # At spring_vel 0 only the spring acts; the drop to 1 is the damper alone.
-        stiffness_of(len) = force(len, 0.0) * len / (len - l0)
-        damping_of(len) = (force(len, 0.0) - force(len, 1.0)) * len
+        stiffness_of(len) = force(len, 0.0) * l0 / (len - l0)
+        damping_of(len) = (force(len, 0.0) - force(len, 1.0)) * l0
 
         @test stiffness_of(10.5) ≈ unit_stiffness
         @test stiffness_of(9.5) ≈ compression_frac * unit_stiffness
@@ -302,20 +302,20 @@ system:
         slack_free(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping, 0.0)
         @test slack_free(9.5, 0.0) == 0.0
-        @test slack_free(9.5, 1.0) ≈ -unit_damping / 9.5
+        @test slack_free(9.5, 1.0) ≈ -unit_damping / l0
 
         # compression_damping_frac softens the damper over the same branch.
         half(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping,
             compression_frac, 0.5)
-        @test (half(10.5, 0.0) - half(10.5, 1.0)) * 10.5 ≈ unit_damping
-        @test (half(9.5, 0.0) - half(9.5, 1.0)) * 9.5 ≈ 0.5unit_damping
+        @test (half(10.5, 0.0) - half(10.5, 1.0)) * l0 ≈ unit_damping
+        @test (half(9.5, 0.0) - half(9.5, 1.0)) * l0 ≈ 0.5unit_damping
 
         # Both fracs 0 → a slack segment carries no force at all.
         dead(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping, 0.0, 0.0)
         @test dead(9.5, 1.0) == 0.0
-        @test dead(10.5, 1.0) ≈ unit_stiffness * 0.5 / 10.5 - unit_damping / 10.5
+        @test dead(10.5, 1.0) ≈ unit_stiffness * 0.5 / l0 - unit_damping / l0
 
         println("\n  ====== stiffness taut $(round(stiffness_of(10.5); sigdigits=4)), " *
                 "slack $(round(stiffness_of(9.5); sigdigits=4)); damping " *
@@ -388,17 +388,13 @@ system:
         m = run_value(sam, :points, :mass_point, :total_mass)
         @test m ≈ expected_total_mass rtol=0.01
 
-        # Expected equilibrium stretch, accounting for k = unit_stiffness / len
-        # At equilibrium: k * stretch = m * g
-        # (unit_stiffness / (l0 + stretch)) * stretch = m * g
-        # Solving: stretch = m * g * l0 / (unit_stiffness - m * g)
-        stretch_eq = m * set.g_earth * l0 / (unit_stiffness - m * set.g_earth)
-        len_eq = l0 + stretch_eq
-        z_eq_expected = z0 - stretch_eq
+        # Effective k and c, from the rest length (#555):
+        k = unit_stiffness / l0
+        c = unit_damping / l0
 
-        # At equilibrium length, effective k and c are:
-        k = unit_stiffness / len_eq
-        c = unit_damping / len_eq
+        # Expected equilibrium stretch: k * stretch = m * g
+        stretch_eq = m * set.g_earth / k
+        z_eq_expected = z0 - stretch_eq
 
         # Expected natural frequency: omega_n = sqrt(k/m)
         omega_n_expected = sqrt(k / m)
@@ -427,8 +423,7 @@ system:
         # Calculate stiffness from measured equilibrium and compare to expected
         z_final = z_history[end]
         stretch_measured = z0 - z_final
-        len_measured = l0 + stretch_measured
-        k_measured = unit_stiffness / len_measured
+        k_measured = m * set.g_earth / stretch_measured
         @test k_measured ≈ k rtol=0.001
 
         # Find peaks for frequency and damping estimation

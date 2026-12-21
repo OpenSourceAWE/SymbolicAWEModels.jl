@@ -61,8 +61,8 @@ tether:
     steering_tether_diameter: 1 # [mm]
     cd_tether: 0.958       # drag coefficient of the tether
     # Per-unit-length spring-damper properties:
-    # Effective stiffness k = unit_stiffness / length [N/m]
-    # Effective damping   c = unit_damping / length [N·s/m]
+    # Effective stiffness k = unit_stiffness / rest length [N/m]
+    # Effective damping   c = unit_damping / rest length [N·s/m]
     unit_damping: 473.0         # damping per unit length         [N·s]
     unit_stiffness: 614600.0    # stiffness per unit length       [N]
     rho_tether:  724.0     # density of Dyneema           [kg/m³]

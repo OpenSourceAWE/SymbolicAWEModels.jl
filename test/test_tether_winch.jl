@@ -316,8 +316,8 @@ environment:
     # ============================================================
     # Test 5: Steady-state tether stretch
     # Brake on (l0 constant), weight sags under gravity.
-    # At equilibrium: (unit_stiffness / len) * (len - l0) = m*g
-    # Exact: extension = m*g*l0 / (unit_stiffness - m*g)
+    # At equilibrium: (unit_stiffness / l0) * (len - l0) = m*g (#555)
+    # Exact: extension = m*g*l0 / unit_stiffness
     # ============================================================
     @testset "Steady-state tether stretch" begin
         sam.definition.winches[:main_winch].model.friction_epsilon = 6.0
@@ -349,8 +349,8 @@ environment:
             next_step!(sam; dt=dt, vsm_interval=0)
         end
 
-        # Exact equilibrium: k * ext = m*g where k = EA/len
-        extension = m * g * l0 / (unit_k - m * g)
+        # Exact equilibrium: k * ext = m*g where k = EA/l0
+        extension = m * g * l0 / unit_k
         expected_z = -(l0 + extension)
 
         weight_z = run_value(sam, :points, :weight, :pos_w)[3]

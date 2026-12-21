@@ -28,10 +28,13 @@ end
                          compression_frac, compression_damping_frac=1.0)
 
 Scalar spring-damper force along a segment (the Real-`unit_stiffness` branch of
-`segment_eqs!`). Stiffness is `unit_stiffness / len` in tension and softens to
-`compression_frac` of that under compression; the damping term
-`(unit_damping / len) · spring_vel` opposes the closing speed and softens to
-`compression_damping_frac` of itself over the same branch.
+`segment_eqs!`). Stiffness is `unit_stiffness / rest_length` in tension, Hooke's law with
+the engineering strain `(len - rest_length) / rest_length` (as KiteModels.jl), and softens
+to `compression_frac` of that under compression; the damping term
+`(unit_damping / rest_length) · spring_vel` opposes the closing speed and softens to
+`compression_damping_frac` of itself over the same branch. Dividing by the current length
+`len` instead would cap the tension at `unit_stiffness` however far the segment is
+stretched (#555).
 
 The default `compression_damping_frac = 1.0` leaves the damping unaffected and the
 force continuous at `len == rest_length`, but the damping ratio jumps by
@@ -47,9 +50,8 @@ function segment_spring_force(len, rest_length, spring_vel, unit_stiffness, unit
                               compression_frac, compression_damping_frac=1.0)
     taut = len > rest_length
     damping = ifelse(taut, unit_damping,
-                     compression_damping_frac * unit_damping) / len
-    stiffness = ifelse(taut, unit_stiffness / len,
-                       compression_frac * unit_stiffness / len)
+                     compression_damping_frac * unit_damping) / rest_length
+    stiffness = ifelse(taut, unit_stiffness, compression_frac * unit_stiffness) / rest_length
     return stiffness * (len - rest_length) - damping * spring_vel
 end
 
@@ -59,11 +61,12 @@ end
 Scalar force along a segment whose `unit_stiffness` is a callable force law of the
 strain `(len − rest_length) / rest_length` (the callable branch of `segment_eqs!`). The
 law owns the whole curve, slack and compression included, so there is no
-`compression_frac`; the damping term `(unit_damping / len) · spring_vel` is the same as
-in the linear case.
+`compression_frac`; the damping term `(unit_damping / rest_length) · spring_vel` is the
+same as in the linear case.
 """
 function segment_nonlinear_force(len, rest_length, spring_vel, force_law, unit_damping)
-    return force_law((len - rest_length) / rest_length) - (unit_damping / len) * spring_vel
+    return force_law((len - rest_length) / rest_length) -
+           (unit_damping / rest_length) * spring_vel
 end
 
 """

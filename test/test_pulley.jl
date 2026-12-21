@@ -597,7 +597,7 @@ system:
         end
 
         elastic, _ = leg(0.0, 0.0)
-        @test elastic ≈ unit_stiffness / len * (len - l0)
+        @test elastic ≈ unit_stiffness / l0 * (len - l0)
 
         # `spring_vel` is the closing speed of the extension, not of the endpoints.
         @test leg(-0.4, 0.0)[2] ≈ 0.4
@@ -606,8 +606,8 @@ system:
         # Paying rope in relaxes the segment exactly as approaching endpoints do,
         # and hauling it out strains it, symmetrically.
         @test leg(0.0, 0.3)[1] ≈ leg(-0.3, 0.0)[1]
-        @test leg(0.0, 0.3)[1] ≈ elastic - unit_damping / len * 0.3
-        @test leg(0.0, -0.3)[1] ≈ elastic + unit_damping / len * 0.3
+        @test leg(0.0, 0.3)[1] ≈ elastic - unit_damping / l0 * 0.3
+        @test leg(0.0, -0.3)[1] ≈ elastic + unit_damping / l0 * 0.3
 
         # A still segment at a fixed rest length is the untouched force law.
         @test leg(0.0, 0.0)[1] ≈ SymbolicAWEModels.segment_spring_force(
@@ -617,7 +617,7 @@ system:
         # the other, so the imbalance driving it opposes it with c_left + c_right.
         speed = 0.2
         imbalance = leg(0.0, speed)[1] - leg(0.0, -speed)[1]
-        @test imbalance ≈ -2 * (unit_damping / len) * speed
+        @test imbalance ≈ -2 * (unit_damping / l0) * speed
 
         # The rate the segments see is the one the split integrates, brake included.
         @test SymbolicAWEModels.pulley_len_rate((; brake = false), 0.4) ≈ 0.4
