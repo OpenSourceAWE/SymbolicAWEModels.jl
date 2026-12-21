@@ -13,17 +13,30 @@ end
 
 using GLMakie
 using MakieControlPlots
-using KiteUtils: azimuth_east, calc_elevation, init!, next_step!, update_sys_state!
+using KiteUtils: azimuth_east, calc_elevation, init!, next_step!, update_sys_state!,
+                 structural_geometry_file
 using SymbolicAWEModels
 import SymbolicAWEModels: Point  # resolve ambiguity with GLMakie
 using LinearAlgebra
 using YAML
 
-function load_saddle(yaml_file;
-                     unit_stiffness, unit_damping, diameter,
-                     rest_length, world_frame_damping,
-                     compression_frac)
+"""
+    load_saddle(yaml_file)
+
+Read the mesh and its parameters from `yaml_file`: the points and segments,
+built with the spring, node and simulation values of its `params` block, and
+those values as a `Dict`. Every key of `params` is required.
+"""
+function load_saddle(yaml_file)
     data = YAML.load_file(yaml_file)
+    params = data["params"]
+    param(key) = haskey(params, key) ? params[key] :
+        error("$yaml_file: params has no $key")
+    unit_stiffness, unit_damping, diameter, rest_length,
+        compression_frac, default_mass, world_frame_damping =
+        (Float64(param(key)) for key in ("unit_stiffness",
+            "unit_damping", "diameter", "rest_length",
+            "compression_frac", "mass", "world_frame_damping"))
     nodes = data["nodes"]
     one_based = get(data, "one_based", true)
 
@@ -32,7 +45,7 @@ function load_saddle(yaml_file;
         pos = [Float64(n["x"]), Float64(n["y"]),
                Float64(n["z"])]
         is_fixed = get(n, "fixed", false)
-        mass = Float64(get(n, "mass", 1))
+        mass = Float64(get(n, "mass", default_mass))
         type = is_fixed ? STATIC : DYNAMIC
         kw = is_fixed ? (; extra_mass=mass) :
             (; extra_mass=mass,
@@ -51,24 +64,29 @@ function load_saddle(yaml_file;
             l0=rest_length, compression_frac))
     end
 
-    return points, segments
+    return points, segments, params
 end
 
-function run_saddle(; yaml_file)
+"""
+    run_saddle(; yaml_file)
+
+Relax the saddle form of `yaml_file`, by default the `structural_geometry`
+named in data/saddle_form/system.yaml.
+"""
+function run_saddle(; yaml_file=nothing)
     project_dir = dirname(@__DIR__)
     set_data_path(joinpath(project_dir, "data",
                            "saddle_form"))
     set = Settings("system.yaml")
-    set.v_wind = 0.0
-    set.g_earth = 0.0
-    set.l_tether = 10
-    n_steps = 100
-
-    points, segments = load_saddle(yaml_file;
-        unit_stiffness=24.0, unit_damping=1.0,
-        diameter=0.002, rest_length=0.01,
-        world_frame_damping=1.0,
-        compression_frac=1.0)
+    if isnothing(yaml_file)
+        yaml_file = joinpath(get_data_path(),
+                             structural_geometry_file("system.yaml"))
+    end
+    points, segments, params = load_saddle(yaml_file)
+    set.v_wind = Float64(params["v_wind"])
+    set.g_earth = Float64(params["g_earth"])
+    set.l_tether = Float64(params["l_tether"])
+    n_steps = Int(params["n_steps"])
 
     sys = SystemStructure("saddle_form", set;
                           points, segments)
@@ -101,7 +119,5 @@ function run_saddle(; yaml_file)
     return sam
 end
 
-project_dir = dirname(@__DIR__)
-sam = run_saddle(yaml_file=joinpath(project_dir, "data",
-      "saddle_form", "saddle_gridsize4.yaml"))
+sam = run_saddle()
 @info "Type 'sam' to inspect the final model."
