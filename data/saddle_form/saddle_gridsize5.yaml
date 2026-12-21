@@ -3,32 +3,28 @@ one_based: true        # keep true so i/j match Julia directly
 name: "saddle_form_gridsize5" # optional metadata
 units: "SI"            # optional
 
-params:                # optional, anything you want to carry along
-  n: 41
-  k_t: 1
-  c: 1
-  L: 10
-  m_block: 100
-  rho_tether: 0.1
-  dt: 0.1
-  t_steps: 1000
-  abs_tol: 1e-50
-  rel_tol: 1e-05
-  max_iter: 100000.0
-  g: 9.807
-  v_w: [5, 0, 0]
-  rho: 1.225
-  c_d_bridle: 1.05
-  d_bridle: 0.02
-  l0: 0
-  m_segment: 1
-  k: 9
+params:                   # read by examples/saddle_form.jl; all required
+  # springs
+  unit_stiffness: 24.0    # unit stiffness [N]; spring constant = unit_stiffness / length
+  unit_damping: 1.0       # unit damping [Ns]; damping = unit_damping / length
+  diameter: 0.002         # diameter of every spring [m]
+  rest_length: 0.01       # rest length l0 of every spring [m]
+  prestretch: false       # true: rest length 0.98 times each spring's start length, not rest_length
+  compression_frac: 1.0   # stiffness in compression, as a fraction of that in tension [-]
+  # nodes
+  mass: 1.0               # mass of a node that gives none [kg]
+  world_frame_damping: 1.0 # damping of the free nodes per unit mass [1/s]
+  # simulation
+  v_wind: 0.0             # wind speed [m/s]
+  g_earth: 0.0            # acceleration of gravity [m/s²]
+  l_tether: 10.0          # tether length [m]
+  n_steps: 100            # number of time steps, each 1/sample_freq of settings.yaml [-]
 
 # Nodes are in order; the order is the index (1..N)
 # Fields:
 #   x, y, z :: Float (meters)
 #   fixed   :: Bool
-#   mass    :: Float (optional; default 0.1 in loader)
+#   mass    :: Float (optional; default params.mass)
 nodes:
   - { x: 0.0,   y: 0,    z: 0.0,   fixed: true  }
   - { x: 2.5,   y: 0,    z: 1.25,  fixed: true  }
@@ -75,67 +71,67 @@ nodes:
 # Connections are just index pairs (1-based!).
 # Optional k,c are kept for parity with your Python (ignored by the builder unless you want to use them).
 connections:
-  - { i: 6,  j: 1,  k: 9, c: 1 }
-  - { i: 6,  j: 2,  k: 9, c: 1 }
-  - { i: 6,  j: 10, k: 9, c: 1 }
-  - { i: 6,  j: 11, k: 9, c: 1 }
-  - { i: 7,  j: 2,  k: 9, c: 1 }
-  - { i: 7,  j: 3,  k: 9, c: 1 }
-  - { i: 7,  j: 11, k: 9, c: 1 }
-  - { i: 7,  j: 12, k: 9, c: 1 }
-  - { i: 8,  j: 3,  k: 9, c: 1 }
-  - { i: 8,  j: 4,  k: 9, c: 1 }
-  - { i: 8,  j: 12, k: 9, c: 1 }
-  - { i: 8,  j: 13, k: 9, c: 1 }
-  - { i: 9,  j: 4,  k: 9, c: 1 }
-  - { i: 9,  j: 5,  k: 9, c: 1 }
-  - { i: 9,  j: 13, k: 9, c: 1 }
-  - { i: 9,  j: 14, k: 9, c: 1 }
-  - { i: 11, j: 15, k: 9, c: 1 }
-  - { i: 11, j: 16, k: 9, c: 1 }
-  - { i: 12, j: 16, k: 9, c: 1 }
-  - { i: 12, j: 17, k: 9, c: 1 }
-  - { i: 13, j: 17, k: 9, c: 1 }
-  - { i: 13, j: 18, k: 9, c: 1 }
-  - { i: 15, j: 10, k: 9, c: 1 }
-  - { i: 15, j: 19, k: 9, c: 1 }
-  - { i: 15, j: 20, k: 9, c: 1 }
-  - { i: 16, j: 20, k: 9, c: 1 }
-  - { i: 16, j: 21, k: 9, c: 1 }
-  - { i: 17, j: 21, k: 9, c: 1 }
-  - { i: 17, j: 22, k: 9, c: 1 }
-  - { i: 18, j: 14, k: 9, c: 1 }
-  - { i: 18, j: 22, k: 9, c: 1 }
-  - { i: 18, j: 23, k: 9, c: 1 }
-  - { i: 20, j: 24, k: 9, c: 1 }
-  - { i: 20, j: 25, k: 9, c: 1 }
-  - { i: 21, j: 25, k: 9, c: 1 }
-  - { i: 21, j: 26, k: 9, c: 1 }
-  - { i: 22, j: 26, k: 9, c: 1 }
-  - { i: 22, j: 27, k: 9, c: 1 }
-  - { i: 24, j: 19, k: 9, c: 1 }
-  - { i: 24, j: 28, k: 9, c: 1 }
-  - { i: 24, j: 29, k: 9, c: 1 }
-  - { i: 25, j: 29, k: 9, c: 1 }
-  - { i: 25, j: 30, k: 9, c: 1 }
-  - { i: 26, j: 30, k: 9, c: 1 }
-  - { i: 26, j: 31, k: 9, c: 1 }
-  - { i: 27, j: 23, k: 9, c: 1 }
-  - { i: 27, j: 31, k: 9, c: 1 }
-  - { i: 27, j: 32, k: 9, c: 1 }
-  - { i: 29, j: 33, k: 9, c: 1 }
-  - { i: 29, j: 34, k: 9, c: 1 }
-  - { i: 30, j: 34, k: 9, c: 1 }
-  - { i: 30, j: 35, k: 9, c: 1 }
-  - { i: 31, j: 35, k: 9, c: 1 }
-  - { i: 31, j: 36, k: 9, c: 1 }
-  - { i: 33, j: 28, k: 9, c: 1 }
-  - { i: 33, j: 37, k: 9, c: 1 }
-  - { i: 33, j: 38, k: 9, c: 1 }
-  - { i: 34, j: 38, k: 9, c: 1 }
-  - { i: 34, j: 39, k: 9, c: 1 }
-  - { i: 35, j: 39, k: 9, c: 1 }
-  - { i: 35, j: 40, k: 9, c: 1 }
-  - { i: 36, j: 32, k: 9, c: 1 }
-  - { i: 36, j: 40, k: 9, c: 1 }
-  - { i: 36, j: 41, k: 9, c: 1 }
+  - { i: 6,  j: 1 }
+  - { i: 6,  j: 2 }
+  - { i: 6,  j: 10 }
+  - { i: 6,  j: 11 }
+  - { i: 7,  j: 2 }
+  - { i: 7,  j: 3 }
+  - { i: 7,  j: 11 }
+  - { i: 7,  j: 12 }
+  - { i: 8,  j: 3 }
+  - { i: 8,  j: 4 }
+  - { i: 8,  j: 12 }
+  - { i: 8,  j: 13 }
+  - { i: 9,  j: 4 }
+  - { i: 9,  j: 5 }
+  - { i: 9,  j: 13 }
+  - { i: 9,  j: 14 }
+  - { i: 11, j: 15 }
+  - { i: 11, j: 16 }
+  - { i: 12, j: 16 }
+  - { i: 12, j: 17 }
+  - { i: 13, j: 17 }
+  - { i: 13, j: 18 }
+  - { i: 15, j: 10 }
+  - { i: 15, j: 19 }
+  - { i: 15, j: 20 }
+  - { i: 16, j: 20 }
+  - { i: 16, j: 21 }
+  - { i: 17, j: 21 }
+  - { i: 17, j: 22 }
+  - { i: 18, j: 14 }
+  - { i: 18, j: 22 }
+  - { i: 18, j: 23 }
+  - { i: 20, j: 24 }
+  - { i: 20, j: 25 }
+  - { i: 21, j: 25 }
+  - { i: 21, j: 26 }
+  - { i: 22, j: 26 }
+  - { i: 22, j: 27 }
+  - { i: 24, j: 19 }
+  - { i: 24, j: 28 }
+  - { i: 24, j: 29 }
+  - { i: 25, j: 29 }
+  - { i: 25, j: 30 }
+  - { i: 26, j: 30 }
+  - { i: 26, j: 31 }
+  - { i: 27, j: 23 }
+  - { i: 27, j: 31 }
+  - { i: 27, j: 32 }
+  - { i: 29, j: 33 }
+  - { i: 29, j: 34 }
+  - { i: 30, j: 34 }
+  - { i: 30, j: 35 }
+  - { i: 31, j: 35 }
+  - { i: 31, j: 36 }
+  - { i: 33, j: 28 }
+  - { i: 33, j: 37 }
+  - { i: 33, j: 38 }
+  - { i: 34, j: 38 }
+  - { i: 34, j: 39 }
+  - { i: 35, j: 39 }
+  - { i: 35, j: 40 }
+  - { i: 36, j: 32 }
+  - { i: 36, j: 40 }
+  - { i: 36, j: 41 }
