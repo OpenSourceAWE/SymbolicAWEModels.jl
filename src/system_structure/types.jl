@@ -329,8 +329,8 @@ axis_column(values::AbstractVector) = Vector(SVector{3, Float64}(values))
     segment_unit_damping(row, material, set)
 
 The damping force per unit strain rate [N·s] of segment `row` of `material` in a run
-with settings `set`: its `unit_damping`, else its `damping_per_stiffness` times its stiffness, else
-`set.rel_damping` times its stiffness.
+with settings `set`: its `unit_damping`, else its `damping_per_stiffness` times its
+stiffness, else `set.rel_damping` times its stiffness.
 """
 function segment_unit_damping(row::KiteGeometry.Segment{SegmentSpring}, material, set)
     (; name, unit_damping, damping_per_stiffness) = row
