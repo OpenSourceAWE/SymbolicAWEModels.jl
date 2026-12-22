@@ -29,7 +29,6 @@ env:
 
 jobs:
   test:
-    # The branch rules of main require this check by its name.
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ matrix.backend }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
