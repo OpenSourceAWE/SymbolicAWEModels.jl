@@ -34,8 +34,8 @@ print_usage() {
     echo "  +X.Y, --version X.Y   Use Julia channel X.Y for this run (juliaup default unchanged)."
     echo "                        A channel with a suffix, such as 1.14+opt, uses the manifest of"
     echo "                        its version, 1.14."
-    echo "                        Without this, a menu will ask you to choose 1.12, 1.13, 1.14"
-    echo "                        or 1.14+opt"
+    echo "                        Without this, a menu will ask you to choose 1.13, 1.14 or"
+    echo "                        1.14+opt (1.12 only with +1.12 or --version 1.12)."
     echo "                        (with the currently active Julia version as default)."
     echo "  -h, --help            Show this help message and exit."
 }
@@ -126,24 +126,27 @@ if [[ -z "$_desired_julia" ]]; then
     echo "Which Julia version would you like to use?"
     echo ""
     
-    _versions=(1.12 1.13 1.14 1.14+opt)
+    _versions=(1.13 1.14 1.14+opt)
     # The current channel if it is in the menu, else the first entry of its version (a channel
     # such as 1.14~x64 counts as 1.14), else 1.13.
-    _default_choice=2
+    _default_choice=1
+    _label="(default)"
     for _i in "${!_versions[@]}"; do
         if [[ "${_versions[$_i]}" == "${_current_major%%[+~]*}" ]]; then
             _default_choice=$((_i + 1))
+            _label="(current, default)"
             break
         fi
     done
     for _i in "${!_versions[@]}"; do
         if [[ "${_versions[$_i]}" == "$_current_major" ]]; then
             _default_choice=$((_i + 1))
+            _label="(current, default)"
         fi
     done
     for _i in "${!_versions[@]}"; do
         if [[ $((_i + 1)) -eq $_default_choice ]]; then
-            echo -e "  ${_green}[$((_i + 1))]${_reset} Julia ${_versions[$_i]} (current, default)"
+            echo -e "  ${_green}[$((_i + 1))]${_reset} Julia ${_versions[$_i]} ${_label}"
         else
             echo -e "  ${_reset}[$((_i + 1))]${_reset} Julia ${_versions[$_i]}"
         fi
@@ -159,7 +162,7 @@ if [[ -z "$_desired_julia" ]]; then
         echo "Invalid choice. Using default: $_default_choice"
         _desired_julia="${_versions[$((_default_choice - 1))]}"
     fi
-    unset _versions _i _choice _default_choice
+    unset _versions _i _choice _default_choice _label
 fi
 
 # The version of the channel, without a suffix such as +opt or ~x64: it names the manifests and
