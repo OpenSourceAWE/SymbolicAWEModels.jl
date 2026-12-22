@@ -26,6 +26,7 @@ using SymbolicAWEModels: KVec3, wind_frame_to_enu
 using KiteUtils
 using LinearAlgebra
 using VortexStepMethod
+using Base.CoreLogging: NullLogger, with_logger
 using AtmosphericModels: calc_turbulent_wind, set_windfield_path!
 
 # Two free points on a stiff vertical segment: both carry point drag (area,
@@ -135,15 +136,21 @@ end
 
 """
 The turbulent wind at `pos`: the level wind AtmosphericModels gives in the ENU frame,
-tilted about the horizontal cross-wind axis to the upwind elevation of `set`.
+rotated about the horizontal cross-wind axis onto the mean wind `set.wind_vec`.
 """
 function tilted_turbulent_wind(am, set, pos, t)
     upwind_dir = deg2rad(set.upwind_dir)
     level_wind, _ = calc_turbulent_wind(am, pos, t; upwind_dir, interpolate = true)
-    level_frame = wind_frame_to_enu(upwind_dir, 0.0)
-    tilted_frame = wind_frame_to_enu(upwind_dir, deg2rad(set.upwind_elevation))
-    return tilted_frame * level_frame' * level_wind
+    level = normalize([set.wind_vec[1], set.wind_vec[2], 0.0])
+    tilted = normalize(set.wind_vec)
+    axis = level × tilted
+    return level_wind + axis × level_wind +
+           axis × (axis × level_wind) / (1 + level ⋅ tilted)
 end
+
+"""Load a structure without the messages AtmosphericModels logs on building a field."""
+load_quietly(yaml_path; kwargs...) =
+    with_logger(() -> load_sys_struct_from_yaml(yaml_path; kwargs...), NullLogger())
 
 @testset "Per-point wind tests" begin
     tmpdir = mktempdir()
@@ -248,7 +255,7 @@ end
     # ========================================================================
     @testset "Turbulent wind is sampled at each step's start and held" begin
         turbulent = turbulent_settings!(Settings("system.yaml"))
-        sys = load_sys_struct_from_yaml(yaml_path;
+        sys = load_quietly(yaml_path;
             system_name = "per_point_wind_test", set = turbulent,
             wind_mode = TurbulentWind())
         sam = SymbolicAWEModel(turbulent, sys)
@@ -288,7 +295,7 @@ end
         turbulent.profile_law = 1
         vsm_set = VortexStepMethod.VSMSettings(
             joinpath(kite_path, "vsm_settings.yaml"); data_prefix=false)
-        load_kite(wind_mode) = load_sys_struct_from_yaml(
+        load_kite(wind_mode) = load_quietly(
             joinpath(kite_path, "particle_structural_geometry.yaml");
             system_name = "per_point_wind_kite", set = turbulent, vsm_set,
             wind_mode, prn = false)

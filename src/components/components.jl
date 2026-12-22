@@ -68,16 +68,10 @@ struct PerPointWind <: PrescribedWind end
 Wind mode in which every point and wing flies in the turbulent wind field of
 `AtmosphericModels` at its own position: the winds of [`PerPointWind`](@ref), written by
 [`update_turbulent_wind!`](@ref) at the start of every step and held through it. The mean
-wind is that of [`ProfileWind`](@ref), along `set.wind_vec`; with
-`set.use_turbulence == 0` it is all there is.
+wind is that of [`ProfileWind`](@ref), except that below 10 m it stays at its 10 m value.
+With `set.use_turbulence == 0` the wind is that of [`ProfileWind`](@ref) at every height.
 """
-struct TurbulentWind <: PrescribedWind
-    "positions the field is sampled at, the points' then the wings' [m]"
-    positions::Vector{SVec3}
-    "wind at `positions`, world frame [m/s]"
-    winds::Vector{SVec3}
-end
-TurbulentWind() = TurbulentWind(SVec3[], SVec3[])
+struct TurbulentWind <: PrescribedWind end
 
 """The [`WindMode`](@ref) of the structure a build-time `params` view reads."""
 wind_mode(params) = params.reg.sys_struct.wind_mode

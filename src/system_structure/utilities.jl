@@ -742,9 +742,9 @@ end
     update_turbulent_wind!(sys_struct::SystemStructure, t)
 
 Write the wind of the turbulent field at time `t` [s] into every point's and wing's
-`wind_vec`, each sampled at its own position with the height raised to at least
-$(AtmosphericModels.MIN_TETHER_HEIGHT) m. With `set.use_turbulence == 0` it is the height
-profile's wind at that position. The winds of a [`TurbulentWind`](@ref) run.
+`wind_vec`, each sampled at its own position; anything below 10 m gets the wind at 10 m.
+With `set.use_turbulence == 0` it is the height profile's wind at that position, whatever
+its height. The winds of a [`TurbulentWind`](@ref) run.
 """
 function update_turbulent_wind!(sys_struct::SystemStructure, t)
     (; points, wings, set, am) = sys_struct
@@ -756,15 +756,10 @@ function update_turbulent_wind!(sys_struct::SystemStructure, t)
         end
         return nothing
     end
-    (; positions, winds) = sys_struct.wind_mode::TurbulentWind
-    resize!(positions, length(points) + length(wings))
-    resize!(winds, length(positions))
-    for (i, component) in enumerate(components)
-        x, y, z = component.pos_w
-        positions[i] = SVec3(x, y, max(z, AtmosphericModels.MIN_TETHER_HEIGHT))
-    end
+    positions = [SVec3(x, y, max(z, AtmosphericModels.MIN_TETHER_HEIGHT))
+                 for (x, y, z) in (component.pos_w for component in components)]
     upwind_dir = deg2rad(set.upwind_dir)
-    get_wind!(winds, am, positions, t; upwind_dir, interpolate=true)
+    winds = get_wind!(similar(positions), am, positions, t; upwind_dir, interpolate=true)
     R_wind_to_w = wind_frame_to_enu(upwind_dir, deg2rad(set.upwind_elevation))
     for (component, wind) in zip(components, winds)
         component.wind_vec .= R_wind_to_w * wind
