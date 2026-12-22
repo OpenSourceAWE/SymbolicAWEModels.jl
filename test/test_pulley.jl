@@ -255,8 +255,6 @@ system:
         @test haskey(sys.pulleys, :main_pulley)
 
         @test pulley_type(sys.pulleys[:main_pulley]) == SymbolicAWEModels.DYNAMIC
-
-        println("\n  ====== Loaded pulley system: $(length(sys.points)) points, $(length(sys.segments)) segments, $(length(sys.pulleys)) pulley ======\n")
     end
 
     # ========================================================================
@@ -311,8 +309,6 @@ system:
 
         # The final sum should still be close to initial
         @test sum_len_history[end] ≈ initial_sum_len atol=0.1
-
-        println("\n  ====== Length constraint: initial=$(round(initial_sum_len, digits=2))m, max_deviation=$(round(max_deviation*1000, digits=1))mm ======\n")
     end
 
     # ========================================================================
@@ -346,8 +342,6 @@ system:
 
         # Should be close to x=0 (symmetric equilibrium)
         @test abs(final_x) < 0.001
-
-        println("\n  ====== Equilibrium finding: initial_x=$(round(initial_x, digits=2))m, final_x=$(round(final_x, digits=3))m ======\n")
     end
 
     # ========================================================================
@@ -410,9 +404,6 @@ system:
         len_right = norm(final_pos - attach_right)
 
         @test len_left ≈ len_right atol=0.001  # Equal lengths = equal tensions
-
-        println("\n  ====== Analytical equilibrium: z_expected=$(round(initial_z, digits=3))m, z_measured=$(round(final_z, digits=3))m")
-        println("  ====== Leg lengths: left=$(round(len_left, digits=3))m, right=$(round(len_right, digits=3))m, rest_length=$(round(l0_left_expected, digits=3))m ======\n")
     end
 
     # ========================================================================
@@ -467,9 +458,6 @@ system:
         # If tensions are equal: T * (unit_left + unit_right) should have x ≈ 0
         combined_horizontal = unit_left[1] + unit_right[1]
         @test abs(combined_horizontal) < 0.1  # Horizontal forces balance
-
-        println("\n  ====== Tension balance: pulley_vel=$(round(norm(pulley_vel)*1000, digits=1))mm/s, weight_vel=$(round(norm(weight_vel)*1000, digits=1))mm/s")
-        println("  ====== Weight pos: z=$(round(weight_pos[3], digits=2))m (below pulley at z=$(round(pulley_pos[3], digits=2))m) ======\n")
     end
 
     # ========================================================================
@@ -597,7 +585,7 @@ system:
         end
 
         elastic, _ = leg(0.0, 0.0)
-        @test elastic ≈ unit_stiffness / len * (len - l0)
+        @test elastic ≈ unit_stiffness / l0 * (len - l0)
 
         # `spring_vel` is the closing speed of the extension, not of the endpoints.
         @test leg(-0.4, 0.0)[2] ≈ 0.4
@@ -606,8 +594,8 @@ system:
         # Paying rope in relaxes the segment exactly as approaching endpoints do,
         # and hauling it out strains it, symmetrically.
         @test leg(0.0, 0.3)[1] ≈ leg(-0.3, 0.0)[1]
-        @test leg(0.0, 0.3)[1] ≈ elastic - unit_damping / len * 0.3
-        @test leg(0.0, -0.3)[1] ≈ elastic + unit_damping / len * 0.3
+        @test leg(0.0, 0.3)[1] ≈ elastic - unit_damping / l0 * 0.3
+        @test leg(0.0, -0.3)[1] ≈ elastic + unit_damping / l0 * 0.3
 
         # A still segment at a fixed rest length is the untouched force law.
         @test leg(0.0, 0.0)[1] ≈ SymbolicAWEModels.segment_spring_force(
@@ -617,7 +605,7 @@ system:
         # the other, so the imbalance driving it opposes it with c_left + c_right.
         speed = 0.2
         imbalance = leg(0.0, speed)[1] - leg(0.0, -speed)[1]
-        @test imbalance ≈ -2 * (unit_damping / len) * speed
+        @test imbalance ≈ -2 * (unit_damping / l0) * speed
 
         # The rate the segments see is the one the split integrates, brake included.
         @test SymbolicAWEModels.pulley_len_rate((; brake = false), 0.4) ≈ 0.4
@@ -683,11 +671,6 @@ system:
         # Undamped legs leave the split ringing at its starting amplitude.
         undamped = transient(0.0)
         @test ripple(undamped[2001:3000], half) > 0.8 * ripple(undamped[1:1000], half)
-
-        println("\n  ====== Split ring left after 20 ms, by leg damping factor: " *
-                join(("$(f)x=$(round(r, sigdigits=3))"
-                      for (f, r) in zip((0.0, 0.25, 1.0, 4.0), late)), ", ") *
-                " ======\n")
     end
 
     # Cleanup

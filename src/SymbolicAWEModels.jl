@@ -17,23 +17,17 @@ using Serialization
 using SHA
 using Statistics
 using Suppressor
-using Timers
 
 # --- Numerical, Modeling & Scientific Computing ---
 using ModelingToolkit
-using ControlSystemsBase
-using RecipesBase
 using StaticArrays
 using SymbolicIndexingInterface
 
-# --- Solvers (Nonlinear, Differential Equations) ---
+# --- Solvers (Linear, Differential Equations) ---
 using ADTypes: AutoFiniteDiff, AutoForwardDiff
 using LinearSolve: KLUFactorization
-using NonlinearSolve
 using OrdinaryDiffEqBDF
 using OrdinaryDiffEqCore
-using OrdinaryDiffEqNonlinearSolve
-using SteadyStateDiffEq
 
 # --- Open Source AWE Packages ---
 using Reexport
@@ -76,7 +70,7 @@ export PointModel, StationModel, SegmentSpring, TetherModel, PulleyModel, WinchM
 export TimoshenkoTubeModel, ElasticTubeModel, TubeFormulation, ForceLaws, StrainEnergy
 export segment_role
 export VSMEngine, AbstractVSMAero
-export create_plate_interpolations
+export create_plate_interpolations, unit_inertia_from_obj
 
 # Inflated-tube rigidity laws
 export TubeRigidityLaw, TUBE_SHEAR_COEFF, TUBE_POISSON_RATIO
@@ -128,7 +122,6 @@ export winch_component, is_builtin_winch, validate_winch_component, register_win
 # --- Helper Functions ---
 export init_module
 export update_plot_observables!
-export animate
 export project_file
 export replay
 export record
@@ -156,7 +149,6 @@ Basic 3-dimensional vector, stack allocated, mutable.
 """
 const KVec3    = MVector{3, SimFloat}
 const KVec2    = MVector{2, SimFloat}
-const MVec3    = MVector{3, Float64}  # Used by VortexStepMethod functions
 
 """
    const SVec3    = SVector{3, SimFloat}
@@ -166,7 +158,6 @@ Basic 3-dimensional vector, stack allocated, immutable.
 const SVec3    = SVector{3, SimFloat}  
 
 function update_plot_observables! end
-function animate end
 function replay end
 function record end
 function plot_sphere_trajectory end

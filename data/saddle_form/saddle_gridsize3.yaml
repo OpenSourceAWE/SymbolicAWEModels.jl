@@ -3,26 +3,22 @@ one_based: true
 name: "saddle_form_gridsize3"
 units: "SI"
 
-params:
-  n: 13
-  k_t: 1
-  c: 1
-  L: 10
-  m_block: 100
-  rho_tether: 0.1
-  dt: 0.1
-  t_steps: 1000
-  abs_tol: 1e-50
-  rel_tol: 1e-05
-  max_iter: 100000.0
-  g: 9.807
-  v_w: [5, 0, 0]
-  rho: 1.225
-  c_d_bridle: 1.05
-  d_bridle: 0.02
-  l0: 0
-  m_segment: 1
-  k: 9
+params:                   # read by examples/saddle_form.jl; all required
+  # springs
+  unit_stiffness: 24.0    # unit stiffness [N]; spring constant = unit_stiffness / rest length
+  unit_damping: 1.0       # unit damping [Ns]; damping = unit_damping / rest length
+  diameter: 0.002         # diameter of every spring [m]
+  rest_length: 0.01       # rest length l0 of every spring [m]
+  prestretch: false       # true: rest length 0.98 times each spring's start length, not rest_length
+  compression_frac: 1.0   # stiffness in compression, as a fraction of that in tension [-]
+  # nodes
+  mass: 1.0               # mass of a node that gives none [kg]
+  world_frame_damping: 1.0 # damping of the free nodes per unit mass [1/s]
+  # simulation
+  v_wind: 0.0             # wind speed [m/s]
+  g_earth: 0.0            # acceleration of gravity [m/s²]
+  l_tether: 10.0          # tether length [m]
+  n_steps: 100            # number of time steps, each 1/sample_freq of settings.yaml [-]
 
 nodes:
   - { x: 0.0,   y: 0.0,   z: 0.0,   fixed: true  }
@@ -40,19 +36,19 @@ nodes:
   - { x: 10.0,  y: 10.0,  z: 0.0,   fixed: true  }
 
 connections:
-  - { i: 4,  j: 1,  k: 9, c: 1 }
-  - { i: 4,  j: 2,  k: 9, c: 1 }
-  - { i: 4,  j: 6,  k: 9, c: 1 }
-  - { i: 4,  j: 7,  k: 9, c: 1 }
-  - { i: 5,  j: 2,  k: 9, c: 1 }
-  - { i: 5,  j: 3,  k: 9, c: 1 }
-  - { i: 5,  j: 7,  k: 9, c: 1 }
-  - { i: 5,  j: 8,  k: 9, c: 1 }
-  - { i: 7,  j: 9,  k: 9, c: 1 }
-  - { i: 7,  j: 10, k: 9, c: 1 }
-  - { i: 9,  j: 6,  k: 9, c: 1 }
-  - { i: 9,  j: 11, k: 9, c: 1 }
-  - { i: 9,  j: 12, k: 9, c: 1 }
-  - { i: 10, j: 8,  k: 9, c: 1 }
-  - { i: 10, j: 12, k: 9, c: 1 }
-  - { i: 10, j: 13, k: 9, c: 1 }
+  - { i: 4,  j: 1 }
+  - { i: 4,  j: 2 }
+  - { i: 4,  j: 6 }
+  - { i: 4,  j: 7 }
+  - { i: 5,  j: 2 }
+  - { i: 5,  j: 3 }
+  - { i: 5,  j: 7 }
+  - { i: 5,  j: 8 }
+  - { i: 7,  j: 9 }
+  - { i: 7,  j: 10 }
+  - { i: 9,  j: 6 }
+  - { i: 9,  j: 11 }
+  - { i: 9,  j: 12 }
+  - { i: 10, j: 8 }
+  - { i: 10, j: 12 }
+  - { i: 10, j: 13 }

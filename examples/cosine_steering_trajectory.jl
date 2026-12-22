@@ -18,14 +18,14 @@ Run from REPL:
     plot_trajectory(j0_zero=1)
 
     # Slightly open trajectory
-    plot_trajectory(j0_zero=1, δ=0.01)
+    plot_trajectory(j0_zero=1, y_shift=0.01)
 
     # More complex closed pattern (2nd zero)
     plot_trajectory(j0_zero=2)
 
     # Animated version - watch the simulation evolve
     animate_trajectory(j0_zero=1)
-    animate_trajectory(j0_zero=1, δ=0.05, speed=0.5)  # slower
+    animate_trajectory(j0_zero=1, y_shift=0.05, speed=0.5)  # slower
     animate_trajectory(j0_zero=2, n_periods=2)        # more loops
 """
 
@@ -659,7 +659,7 @@ function compare_deltas(; j0_zero = 1)
     deltas = [-0.05, 0.0, 0.05]
 
     for (i, δ) in enumerate(deltas)
-        result = simulate_cosine_steering(; j0_zero, δ, T = 4π)
+        result = simulate_cosine_steering(; j0_zero, y_shift = δ, T = 4π)
         B = J0_ZEROS[j0_zero] * (1 + δ)
         ax = Axis(fig[1, i],
             xlabel = "x", ylabel = "y",

@@ -214,6 +214,8 @@ julia> @which Revise
 Now any changes you make to package source code will be automatically reflected
 in your Julia session!
 
+A cached model's `model_*.bin` is keyed on the package version, not the kernel code, so between releases a kernel change on `main` needs `init!(sam; remake=true)` or a deleted bin.
+
 ### Running examples during development
 
 When developing the package, you'll want to test your changes with the examples.
@@ -300,6 +302,8 @@ The prompt `(ProjectName) pkg>` always tells you which project you're modifying.
 
 ### Building documentation locally
 
+The pages are the Markdown files in `docs/src`, except the Julia tutorial: edit `docs/src/literate/tutorial_julia.jl`, from which each build writes `tutorial_julia.md`.
+
 To preview documentation changes as you work:
 
 #### Using LiveServer (recommended)
@@ -370,7 +374,7 @@ SYMAWE_TEST_BACKEND=kernel jl -e 'using Pkg; Pkg.test()'
 
 `SYMAWE_TEST_BACKEND` selects the [`ModelBackend`](@ref) the suite builds its
 models with: `monolith` (the default) or `kernel`. CI runs both, the kernel one as
-its own job on Ubuntu with Julia 1.12.
+its own job on Ubuntu with Julia 1.13.
 
 ### Test files
 

@@ -4,14 +4,14 @@
 # Scalar kinematic equation generation
 
 """
-    scalar_eqs!(s, eqs, params; kwargs...)
+    scalar_eqs!(sam, eqs, params; kwargs...)
 
 Generate equations for the derived scalar kinematics used in control and analysis:
 elevation, azimuth, heading, course, angle of attack, their time derivatives, and the
 apparent wind.
 
 # Arguments
-- `s::SymbolicAWEModel`: The run.
+- `sam::SymbolicAWEModel`: The run.
 - `eqs`: Accumulating equation vector.
 - `kwargs...`: Symbolic variables for the system's state.
 
@@ -19,12 +19,12 @@ apparent wind.
 - `eqs`: The updated list of system equations.
 """
 function scalar_eqs!(
-    s, eqs, params;
+    sam, eqs, params;
     R_b_to_w, wind_vec_gnd, va_wing_b, wing_pos,
     wing_vel, wing_acc, twist_angle, ω_b, α_b,
     R_v_to_w, pos
 )
-    wings = s.definition.wings
+    wings = sam.definition.wings
     @variables begin
         # Body frame axes and apparent wind (column-major: [1:3, wing_idx])
         e_x(t)[1:3, eachindex(wings)]
@@ -36,7 +36,7 @@ function scalar_eqs!(
     end
     eqs = [eqs; collect(wind_vec_gnd) .~ ground_wind_vec(params)]
     for wing_idx in eachindex(wings)
-        body_idx = wing_body(s, wing_idx)
+        body_idx = wing_body(sam, wing_idx)
         eqs = [
             eqs
             e_x[:, wing_idx] ~ R_b_to_w[:, 1, body_idx]
@@ -72,9 +72,9 @@ function scalar_eqs!(
     end
 
     for wing_idx in eachindex(wings)
-        body_idx = wing_body(s, wing_idx)
+        body_idx = wing_body(sam, wing_idx)
         # Spherical coords are centered at the transform base point, not origin.
-        base_point = transform_base_point(s.transforms, body_idx)
+        base_point = transform_base_point(sam.transforms, body_idx)
         rel_pos = base_point == 0 ? wing_pos[:, body_idx] :
             wing_pos[:, body_idx] .- pos[:, base_point]
 
@@ -90,7 +90,7 @@ function scalar_eqs!(
             alpha_b = α_b[:, body_idx],
             va_b = va_wing_b[:, wing_idx],
             twist_offset = mid_span_twist(i -> twist_angle[i],
-                                          wing_station_idxs(s, wing_idx)))
+                                          wing_station_idxs(sam, wing_idx)))
 
         eqs = [
             eqs

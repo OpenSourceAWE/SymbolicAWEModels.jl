@@ -39,7 +39,7 @@ structure and aerodynamics.
 
 - Wing structure consists of ordinary [`DYNAMIC`](@ref DynamicsType) points
   organized in leading edge (LE) and trailing edge (TE) pairs. Their wing
-  membership comes from station membership (`point.is_wing_node`), not
+  membership comes from station membership (the run value `is_wing_node`), not
   from a dedicated point type
 - Each consecutive pair (point i, point i+1) forms a structural segment (strut)
 - Points can move independently — the wing can deform structurally
@@ -49,10 +49,11 @@ structure and aerodynamics.
 
 The structural segments map 1:1 to VSM unrefined sections:
 
-```
-Structural points:  [LE₁, TE₁]  [LE₂, TE₂]  [LE₃, TE₃]
-                        ↓            ↓            ↓
-Unrefined sections:   Sec₁         Sec₂         Sec₃
+```mermaid
+flowchart TB
+    p1["points LE₁, TE₁"] --> s1["section 1"]
+    p2["points LE₂, TE₂"] --> s2["section 2"]
+    p3["points LE₃, TE₃"] --> s3["section 3"]
 ```
 
 Each VSM section is defined by its LE and TE point positions, taken directly
@@ -66,7 +67,7 @@ Each timestep, structural point positions update VSM section geometry:
 
 ```julia
 # For each structural point mapped to a VSM section point:
-pos_b = R_b_to_w' * (point.pos_w - wing.origin)
+pos_b = R_b_to_w' * (pos_w - origin_w)
 section.LE_point = pos_b  # or section.TE_point
 ```
 
@@ -81,13 +82,13 @@ Per-panel forces are distributed to structural points:
    section via `refined_panel_mapping`
 2. **Moment-preserving LE/TE split** (`compute_aerostruc_loads`): Each panel's
    force and moment are split into LE and TE contributions that preserve the
-   total moment about a reference point
+   total moment about the body origin
 3. **Accumulation at structural points**: LE/TE forces are accumulated at the
    corresponding structural points via the `point_to_vsm_point` mapping
 
 ### RIGID_DYNAMICS
 
-The `RIGID_DYNAMICS` wing type uses a rigid body representation with optional
+The `RIGID_DYNAMICS` wing type uses a rigid body representation with
 deformable stations.
 
 #### Structural model
@@ -95,21 +96,21 @@ deformable stations.
 - Wing treated as a rigid body with quaternion-based orientation
 - No per-point wing structure — aerodynamic forces applied to wing center of
   mass
-- Optional **stations** represent deformable sections with twist degrees
-  of freedom
-- Stations control segment twist angles. With `use_prior_polar=true`,
-  their LE/TE positions also define the aerodynamic section geometry
+- **Stations** represent deformable sections and control their twist angle; a wing with a
+  VSM aero mode needs at least one
 
 #### VSM mapping
 
 VSM still uses unrefined sections, but they don't correspond to individual
 structural points:
 
-```
-Unrefined sections: [Sec₁,  Sec₂,  Sec₃,  Sec₄,  Sec₅]
-                        ╲       ╱       ╲       ╱
-Stations:      [─ Surf₁ ─]    [─ Surf₂ ─]
-                     twist DOF θ₁    twist DOF θ₂
+```mermaid
+flowchart TB
+    st1["station 1<br/>twist θ₁"] --> s1["section 1"]
+    st1 --> s2["section 2"]
+    st1 --> s3["section 3"]
+    st2["station 2<br/>twist θ₂"] --> s4["section 4"]
+    st2 --> s5["section 5"]
 ```
 
 Multiple unrefined sections can be combined into a single station for
@@ -197,8 +198,8 @@ symbolically each RHS step from the frozen circulation — but the force is
 **scattered onto arbitrary structural surface points** rather than split LE/TE,
 using the airfoil surface traction (`-C_p \hat{n} + c_f \hat{s}`) as the
 placement pattern. VSM owns the totals; the traction pattern owns only placement
-and direction. Each point gets its frozen traction plus an equal share of (live
-panel force − frozen pattern net), so the point forces sum to the live total
+and direction. Each point gets its frozen traction plus its share, weighted towards the
+leading edge, of (live panel force − frozen pattern net), so the point forces sum to the live total
 exactly.
 
 It also supports a live flap deflection `\delta` — the signed angle between two
@@ -275,10 +276,8 @@ next attempt, and what a live polar re-centres its knots on
 
 `next_step!(sam; vsm_warn_on_fail=true)` downgrades that to a warning and the
 simulation goes on. Each mode solves before it writes anything frozen, so the
-wing keeps the forces of its last converged solve; the one exception is
-[`AeroLinearized`](@ref), where a solve that fails during the Jacobian pass
-keeps the baseline coefficients of the operating point it just refreshed and
-the Jacobian columns the pass had not reached. `vsm_interval` is untouched, so
+wing keeps the forces of its last converged solve, or with [`AeroLinearized`](@ref) its
+last linearisation. `vsm_interval` is untouched, so
 the next scheduled update solves again. The assertions on an already corrupted
 frozen state — a non-finite point force or traction pattern — are
 `AssertionError` and stay fatal.
@@ -352,10 +351,7 @@ frame**):
 The wiring layer drives the inputs and reads the outputs; the component is
 flattened by `mtkcompile`, so its connectors become inlined unknowns (no array
 crosses a registered-function boundary). `validate_aero_component` checks the
-contract at build time. A rigid component may additionally expose an
-`aero_input` connector vector (as `AeroLinearized` does); it is detected by name
-and logged as wing state — no extra method needed.
-
+contract at build time.
 A custom model returns `false` from [`is_builtin_aero`](@ref) by default, so its
 equations bypass the compiled-model cache and `init!` rebuilds (via
 `has_custom_component`). Every field of a mode enters the compiled model's key
@@ -377,14 +373,14 @@ end
 function SymbolicAWEModels.aero_component(::ConstantLiftAero,
                                           ::SymbolicAWEModels.RigidDynamics,
                                           sam, wing_idx; name, params)
-    CL = params.wings[wing_idx].aero.CL   # flat param, synced with the aero refresh
+    CL = params.wings[wing_idx].aero.CL   # flat param, synced between steps
     # ... use CL in the force equation ...
 end
 ```
 
 Mutate the field between steps — no `remake`. A mode's fields are synced into the
-integrator with each aerodynamic refresh (every `vsm_interval` steps of a model with a
-VSM wing) and at `init!`:
+integrator at `init!`, then every step, or with each aerodynamic refresh (every
+`vsm_interval` steps) of a model with a VSM wing:
 
 ```julia
 sam.aero[1].CL = 0.8
@@ -468,7 +464,7 @@ The mapping enables:
 | Aspect                 | PARTICLE_DYNAMICS                       | RIGID_DYNAMICS                                        |
 | ---------------------- | --------------------------------------- | ----------------------------------------------------- |
 | **Structural repr.**   | Individual `DYNAMIC` wing nodes         | Rigid body + quaternion                               |
-| **Section count**      | = structural LE/TE pairs                | Independent; optionally rebuilt via `use_prior_polar` |
+| **Section count**      | = structural LE/TE pairs                | Independent                                           |
 | **Force distribution** | Per-point moment-preserving LE/TE split | Integrated force/moment on body                       |
 | **Deformation**        | Direct: point motion → VSM geometry     | Indirect: station twists → sections             |
 | **Default aero mode**  | [`AeroDirect`](@ref)                    | [`AeroLinearized`](@ref)                              |
@@ -483,12 +479,11 @@ The mapping enables:
   a wing's frame from its reference points
 - `src/aero_modes/`: one file per aero mode (`none.jl`, `direct.jl`,
   `linearized.jl`, `continuous.jl`, `pressure.jl`, `plate.jl`), plus `common.jl`
-  with the dispatch interface, the connector scaffolding and the shared VSM
-  numerics
+  with the dispatch interface, the connector scaffolding, the refresh
+  (`refresh_aero!`) and the shared VSM numerics
 - `src/generate_system/aero_eqs.jl`: mode-agnostic wiring of the aero component
   into the rest of the system
 - `src/generate_system/station_eqs.jl`: twist DOF equations
 - `src/generate_system/wing_eqs.jl`: Wing dynamics equation generation
-- `src/linearize.jl`: low-frequency refresh dispatch (`refresh_aero!`)
 - VortexStepMethod.jl `src/wing_geometry.jl`: `refined_panel_mapping`
   computation

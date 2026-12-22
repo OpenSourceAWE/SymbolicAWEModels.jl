@@ -27,8 +27,10 @@ $(TYPEDFIELDS)
     anchor_b::Union{Nothing, Vector{Float64}} = nothing
     "Entrained-air mass resisting acceleration without adding weight [kg]."
     apparent_mass::Union{Nothing, Float64} = nothing
-    "The `wings` row whose frame a bridle or pulley point is damped in."
+    "The `wings` row whose frame a bridle or pulley point is damped in; 0 is none."
     wing_idx::Union{Nothing, KiteGeometry.NameRef} = nothing
+    PointModel(columns...) =
+        new(Base.front(columns)..., last(columns) == 0 ? nothing : last(columns))
 end
 
 KiteGeometry.model_columns(::Type{PointModel}) = fieldnames(PointModel)
@@ -44,9 +46,9 @@ A run resolves its damping with [`segment_unit_damping`](@ref).
 $(TYPEDFIELDS)
 """
 @kwdef mutable struct SegmentSpring <: KiteGeometry.AbstractModel
-    "Damping per unit length [N·s]."
+    "Damping force per unit strain rate [N·s]."
     unit_damping::Union{Nothing, Float64} = nothing
-    "Damping per unit length over stiffness per unit length [s]."
+    "`unit_damping` over `unit_stiffness` [s]."
     damping_per_stiffness::Union{Nothing, Float64} = nothing
     "Compressive over tensile stiffness (0-1)."
     compression_frac::Union{Nothing, Float64} = nothing
@@ -99,7 +101,7 @@ $(TYPEDFIELDS)
     y_airf::Union{Nothing, Vector{Float64}} = nothing
     "Surface area of a flat-plate section [m²]."
     area::Union{Nothing, Float64} = nothing
-    "Twist angle a run starts from, held for a `STATIC` station [rad]."
+    "Twist angle a `STATIC` station is held at [rad]; any other starts untwisted."
     twist::Union{Nothing, Float64} = nothing
     "Reference chord directions `[main, flap]` of a body flap, each body's frame."
     flap_chord_refs::Union{Nothing, Vector{Vector{Float64}}} = nothing
@@ -137,8 +139,6 @@ $(TYPEDFIELDS)
     z_ref_points::Any = nothing
     "The two weighted point groups the wing's y-axis runs between."
     y_ref_points::Any = nothing
-    "Origin of the wing's body frame in the authoring frame [m]."
-    pos_cad::Union{Nothing, Vector{Float64}} = nothing
     "Centre of the wing's own mass in the authoring frame [m]."
     com::Union{Nothing, Vector{Float64}} = nothing
     "Inertia per unit mass [m²], `[Ixx, Iyy, Izz, Ixy, Ixz, Iyz]` or the three rows of
@@ -360,6 +360,20 @@ KiteGeometry.wing_spec(model::WingModel) = KiteGeometry.WingSpec(;
     z_ref_points=model.z_ref_points, y_ref_points=model.y_ref_points, com=model.com,
     unit_inertia=unit_inertia_tensor(model.unit_inertia))
 
+"""What frames and weighs the body of a wing whose row carries `model`, a rigid wing taking
+the centre and unit inertia its row leaves unset from the `.obj` mesh `set.model` names in
+the data path, where there is one."""
+function KiteGeometry.wing_spec(model::WingModel, set::Settings)
+    spec = KiteGeometry.wing_spec(model)
+    obj_path = joinpath(get_data_path(), set.model)
+    (spec.particle || !isfile(obj_path) ||
+     !isnothing(spec.com) && !isnothing(spec.unit_inertia)) && return spec
+    com, unit_inertia = unit_inertia_from_obj(obj_path)
+    return KiteGeometry.WingSpec(spec.particle, spec.origin, spec.frame,
+                                 something(spec.com, com),
+                                 something(spec.unit_inertia, unit_inertia))
+end
+
 """Per-unit-mass inertia [m²] as a 3×3 matrix, given as its three rows or as `[Ixx, Iyy,
 Izz, Ixy, Ixz, Iyz]`; `nothing` for none."""
 unit_inertia_tensor(::Nothing) = nothing
@@ -390,8 +404,7 @@ function register_definition_models()
                      "rad", "-");
                     default=true)
     register_model!(:wings, "sam_wing", WingModel,
-                    ("-", "1/s", "-", "m", "-", "-", "-", "-", "-", "m", "m", "m^2", "-",
-                     "-");
+                    ("-", "1/s", "-", "m", "-", "-", "-", "-", "-", "m", "m^2", "-", "-");
                     default=true)
     register_model!(:pulleys, "sam_pulley", PulleyModel,
                     ("-", "-", "N*s/m", "-", "m/s"); default=true)

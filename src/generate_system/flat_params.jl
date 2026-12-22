@@ -27,8 +27,9 @@ is_item_path(path) = length(path) >= 3 && is_collection(path[1]) && path[2] isa 
 """
     canonical_path(sam, path)
 
-`path` as the parameter it reads is named: a quantity of wing `w` of `sam` that is its
-body's, `(:wings, w, quantity)`, reads `(:bodies, wing_body(sam, w), quantity)`.
+`path` as the parameter it reads is named: a quantity of wing `wing_idx` of `sam` that is
+its body's, `(:wings, wing_idx, quantity)`, reads
+`(:bodies, wing_body(sam, wing_idx), quantity)`.
 """
 function canonical_path(sam, path)
     length(path) == 3 && path[1] === :wings && path[2] isa Int &&
@@ -317,7 +318,7 @@ end
 """
     StiffnessReader(reader)
 
-Reads the numeric stiffness per unit length of a segment `reader` reads as a `Float64`.
+Reads the numeric force per unit strain [N] of a segment `reader` reads as a `Float64`.
 """
 struct StiffnessReader{R}
     reader::R
@@ -429,11 +430,11 @@ refresh changes: a sync at another attitude would turn it with the wing."""
 refreshed_path(path) = length(path) >= 3 && path[1] === :points && path[3] === :aero_force_b
 
 """The `(collection, field)` pairs whose parameters read a column of a run's `SysState`,
-or what follows from them."""
+or what follows from them, and the fields of a winch's model."""
 const LIVE_FIELDS = Set([(:points, :pos_w), (:points, :wind_vec), (:points, :total_mass),
     (:bodies, :wind_vec), (:wings, :aero_force_b), (:wings, :aero_moment_b),
     (:bodies, :pos_w), (:bodies, :Q_b_to_w), (:bodies, :com_w),
-    (:spanwise_stations, :twist), (:tethers, :len)])
+    (:spanwise_stations, :twist), (:tethers, :len), (:winches, :model)])
 
 """The fields of a wing an aerodynamic refresh changes: its aero mode and its engine's."""
 const AERO_FIELDS = Set([:aero, :aero_y, :aero_x, :aero_jac, :unsteady])
@@ -442,9 +443,11 @@ const AERO_FIELDS = Set([:aero, :aero_y, :aero_x, :aero_jac, :unsteady])
     sync_class(path) -> Symbol
 
 When the parameter read at `path` changes: `:live` every step, `:aero` with each
-aerodynamic refresh, `:run` only where a run writes it.
+aerodynamic refresh, `:run` only where a run writes it. A setting and a field of a
+winch's model are `:live`, so a change to them between steps reaches the next one.
 """
 function sync_class(path)
+    first(path) === :set && return :live
     length(path) >= 3 || return :run
     (path[1], path[3]) in LIVE_FIELDS && return :live
     (refreshed_path(path) || path[3] in AERO_FIELDS) && return :aero

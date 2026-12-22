@@ -51,6 +51,12 @@ set_angular_damping
 calc_steady_torque
 ```
 
+## Wing mass properties
+
+```@docs
+unit_inertia_from_obj
+```
+
 ## Placing a SystemDefinition
 
 [`place!`](@ref) puts a structure in the world by KiteGeometry transforms and makes where it lands its initial pose (`pos_ENU`, `Q_KA2ENU`); `system_definition` and `load_authoring` run it. A model, the run of a structure, starts there ([`start_run!`](@ref)), and `init!(sam)` takes the run as it stands, so a run restarted from a logged state resumes. Mass properties and rest geometry are not stored: the model works them out from its definition's initial pose whenever they are read ([`run_value`](@ref)). To move the system for a new run, change its transforms and `place!(sam)` it again: a model places rows of its own, so the definition it was built from and other models built on it stay where they were. To change only part of it — a tether's unstretched length, say, without moving the kite — change the run before `init!`:
@@ -236,14 +242,14 @@ set on or off as a group; the panels below default to `plot_default`:
 - `plot_reelout`: Reel-out velocities of the steering winches
 - `plot_aero_force`: z-component of the aerodynamic force
 - `plot_aoa`: Angle of attack
-- `plot_heading`: Heading and course angles
+- `plot_heading`: Heading and, unless `plot_course=false`, course angles
 - `plot_winch_force`: Winch forces
 
 Opt-in panels (all default `false`): `plot_twist`, `plot_turn_rates`,
 `plot_turn_radius`, `plot_aero_moment`, `plot_tether`, `plot_tether_actual`,
-`plot_v_app`, `plot_elevation`, `plot_azimuth`, `plot_distance`,
-`plot_yaw_rate`, `plot_cone_angle`, `plot_old_heading`,
-`plot_kiteutils_course`, `plot_set_values`.
+`plot_v_app`, `plot_kite_vel`, `plot_sideslip`, `plot_elevation`,
+`plot_azimuth`, `plot_distance`, `plot_yaw_rate`, `plot_cone_angle`,
+`plot_wind`, `plot_set_values`.
 
 Appearance: `suffixes::Vector{String}` (one label suffix per log, defaulting to
 the system names), `size::Tuple=(1200, 800)`, `label_fontsize::Int=16`,

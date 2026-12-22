@@ -346,6 +346,13 @@ system:
         z_expected = z0 + vz0 * total_time - 0.5 * set.g_earth * total_time^2
         @test z_final ≈ z_expected atol=0.001
 
+        set.g_earth = 0.0
+        for _ in 1:n_steps
+            next_step!(sam; dt=dt, vsm_interval=0)
+        end
+        @test run_value(sam, :points, :test_point, :vel_w)[3] ≈ vz_final atol=0.01
+        set.g_earth = 9.81
+
         println("\n  ====== Free fall: v=$(round(vz_final, digits=3)) m/s, expected=$(round(vz_expected, digits=3)) m/s ======\n")
     end
 
@@ -415,7 +422,7 @@ system:
 
         sam = SymbolicAWEModel(set, sys; transforms)
         test_init!(sam)
-        @test start_value(sys, :total_mass) == 2.3
+        @test run_value(sam, :points, :test_point, :total_mass) == 2.3
 
         # Verify point properties are preserved after init
         point(quantity) = run_value(sam, :points, :test_point, quantity)
@@ -552,8 +559,8 @@ end
     end
 
     # The KCU carries no body-frame damping, so its physics is unchanged by this.
-    @testset "free point with no wing builds and flies" begin
-        sys, transforms = load_authoring(geometry_with_wing(:kcu, "~");
+    @testset "free point with wing_idx $no_wing builds and flies" for no_wing in ("~", "0")
+        sys, transforms = load_authoring(geometry_with_wing(:kcu, no_wing);
             name="point_no_wing", set)
         free = SymbolicAWEModel(nothing, sys)
         @test isnothing(run_value(free, :points, :kcu, :owning_wing))
