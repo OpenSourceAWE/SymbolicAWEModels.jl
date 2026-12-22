@@ -176,6 +176,23 @@ if [[ $julia_major != "1.12" ]] && [[ $julia_major != "1.13" ]] && [[ $julia_maj
     exit 1
 fi
 
+# The channels juliaup has installed, one per line (the default is marked with a leading *).
+_installed_channels() {
+    juliaup status 2>/dev/null | awk 'NR > 2 { print ($1 == "*") ? $2 : $1 }'
+}
+
+# A plain version such as 1.14 that is not installed runs from its +opt channel, 1.14+opt, if
+# that one is: the same Julia version, so the same manifests, without installing a second build.
+if [[ "$_desired_julia" == "$julia_major" ]] && command -v juliaup &> /dev/null; then
+    _channels=$(_installed_channels)
+    if ! grep -qxF "$_desired_julia" <<< "$_channels" &&
+       grep -qxF "${_desired_julia}+opt" <<< "$_channels"; then
+        echo "Julia ${_desired_julia} is not installed, but ${_desired_julia}+opt is: using it."
+        _desired_julia="${_desired_julia}+opt"
+    fi
+    unset _channels
+fi
+
 # Installing a channel writes outside the repository, so -y never does it.
 if [[ $_yes_to_all == false ]]; then
     echo "Ensuring Julia ${_desired_julia} channel is installed..."
