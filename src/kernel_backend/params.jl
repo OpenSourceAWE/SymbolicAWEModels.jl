@@ -152,6 +152,8 @@ struct ScaledReader{R}
 end
 
 (reader::ScaledReader)(sam) = reader.reader(sam) * reader.factor
+read_run(reader::ScaledReader, sam, sysstate) =
+    read_run(reader.reader, sam, sysstate) * reader.factor
 path_reader(reader::ScaledReader) = path_reader(reader.reader)
 
 """

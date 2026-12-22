@@ -74,12 +74,21 @@ end
 Base.getproperty(reader::PathReader, name::Symbol) =
     name === :path ? path_of(reader) : getfield(reader, name)
 
-@generated function (reader::PathReader{Fields})(sam) where {Fields}
+(reader::PathReader)(sam) = read_run(reader, sam, getfield(sam, :sysstate))
+
+"""
+    read_run(reader, sam, sysstate)
+
+What `reader` reads from the run `sam`, whose `SysState` is `sysstate`: passed on its own,
+since `sam` does not hold its type. Readers of other kinds are called with `sam`.
+"""
+read_run(reader, sam, sysstate) = reader(sam)
+@generated function read_run(reader::PathReader{Fields}, sam, sysstate) where {Fields}
     walk, taken, start = :sam, 0, 1
     if length(Fields) >= 3 && Fields[1] isa Symbol &&
             hasfield(typeof(QUANTITIES), Fields[1]) && Fields[2] === nothing &&
             Fields[3] isa Symbol
-        walk = :(run_value(sam, Val($(QuoteNode(Fields[1]))),
+        walk = :(run_value(sam, sysstate, Val($(QuoteNode(Fields[1]))),
                            getfield(reader, :indices)[1], Val($(QuoteNode(Fields[3])))))
         taken, start = 1, 4
     end
@@ -314,6 +323,8 @@ struct CopyReader{R, B}
 end
 
 (reader::CopyReader)(sam) = (reader.buffer .= reader.reader(sam))
+read_run(reader::CopyReader, sam, sysstate) =
+    (reader.buffer .= read_run(reader.reader, sam, sysstate))
 
 """
     StiffnessReader(reader)
@@ -325,6 +336,8 @@ struct StiffnessReader{R}
 end
 
 (reader::StiffnessReader)(sam) = to_float64(reader.reader(sam))
+read_run(reader::StiffnessReader, sam, sysstate) =
+    to_float64(read_run(reader.reader, sam, sysstate))
 
 """The [`PathReader`](@ref) `reader` reads through, or `nothing` for a computed one."""
 path_reader(reader) = nothing
@@ -381,12 +394,15 @@ end
     sync_readers!(group::ReaderGroup, destination, sam)
 
 Write every reader of `group` into `destination` at its target index. Called with
-a concretely typed `group`, which is the function barrier the grouping exists for.
+a concretely typed `group`, which is the function barrier the grouping exists for, and
+with the run's `sysstate`, whose type `sam` does not hold.
 """
-function sync_readers!(group::ReaderGroup, destination, sam)
+sync_readers!(group::ReaderGroup, destination, sam) =
+    sync_readers!(group, destination, sam, sam.sysstate)
+function sync_readers!(group::ReaderGroup, destination, sam, sysstate)
     targets, readers = group.targets, group.readers
     @inbounds for k in eachindex(targets)
-        destination[targets[k]] = readers[k](sam)
+        destination[targets[k]] = read_run(readers[k], sam, sysstate)
     end
     return nothing
 end

@@ -187,7 +187,7 @@ settings and aero modes it is flown with, its state and its integrator, built us
 $(TYPEDFIELDS)
 """
 @with_kw mutable struct SymbolicAWEModel{SS<:SystemDefinition, SM<:SerializedModel,
-                                         ST<:SysState, TP<:NamedTuple} <: AbstractKiteModel
+                                         TP<:NamedTuple} <: AbstractKiteModel
     "The structure the run simulates"
     definition::SS
     "The run's settings; `nothing` for a model that only draws or places its structure"
@@ -202,8 +202,11 @@ $(TYPEDFIELDS)
     wind_mode::WindMode
     "The aero mode of each wing, with its VSM engine where it has one"
     aero::Vector{AbstractAeroModel}
-    "The run's state, a KiteUtils `SysState`"
-    sysstate::ST
+    """
+    The run's state, a KiteUtils `SysState`. Its sizes are type parameters, so its type is
+    left out of the run's: code taking the run is compiled once, not once per model size.
+    """
+    sysstate::SysState
     "The lookups of the structure the run reads its items by ([`run_topology`](@ref))"
     topology::TP
     "Container for the compiled and serialized model components"

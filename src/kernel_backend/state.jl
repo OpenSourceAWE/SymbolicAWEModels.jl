@@ -334,60 +334,72 @@ function read_station_aero_moment(getter::KernelStateGetter, prob, integrator, s
     return scratch.observable[getter.twist[readout].aero_moment]
 end
 
-function (getter::KernelStateGetter)(integrator, sam)
+(getter::KernelStateGetter)(integrator, sam) =
+    write_run_state!(getter, integrator, sam, sam.sysstate)
+
+"""Write the state of `integrator` into `sysstate`, the `SysState` of the run `sam`, with
+the readouts of `getter`; compiled for the type of `sysstate`."""
+function write_run_state!(getter::KernelStateGetter, integrator, sam, sysstate)
     scratch = refresh_outputs!(getter.rhs, integrator.u, integrator.p, integrator.t)
     output, observable, u = scratch.output, scratch.observable, integrator.u
     points, bodies = Val(:points), Val(:bodies)
     for readout in getter.points
         i = readout.point
-        copy_to_run!(sam, points, i, Val(:pos_w), output, readout.pos)
-        copy_to_run!(sam, points, i, Val(:vel_w), output, readout.vel)
-        copy_to_run!(sam, points, i, Val(:drag_force), observable, readout.drag)
-        copy_to_run!(sam, points, i, Val(:wind_vec), observable, readout.wind)
-        copy_to_run!(sam, points, i, Val(:force), observable, readout.force)
-        copy_to_run!(sam, points, i, Val(:aero_force), output, readout.aero)
+        copy_to_run!(sam, sysstate, points, i, Val(:pos_w), output, readout.pos)
+        copy_to_run!(sam, sysstate, points, i, Val(:vel_w), output, readout.vel)
+        copy_to_run!(sam, sysstate, points, i, Val(:drag_force), observable, readout.drag)
+        copy_to_run!(sam, sysstate, points, i, Val(:wind_vec), observable, readout.wind)
+        copy_to_run!(sam, sysstate, points, i, Val(:force), observable, readout.force)
+        copy_to_run!(sam, sysstate, points, i, Val(:aero_force), output, readout.aero)
     end
     for readout in getter.segments
-        copy_to_run!(sam, Val(:segments), readout.segment, Val(:force), observable,
+        copy_to_run!(sam, sysstate, Val(:segments), readout.segment, Val(:force),
+                     observable,
                      readout.spring_force)
     end
     for readout in getter.pulleys
-        copy_to_run!(sam, Val(:pulleys), readout.pulley, Val(:len), u, readout.len)
-        copy_to_run!(sam, Val(:pulleys), readout.pulley, Val(:vel), u, readout.vel)
+        copy_to_run!(sam, sysstate, Val(:pulleys), readout.pulley, Val(:len), u,
+                     readout.len)
+        copy_to_run!(sam, sysstate, Val(:pulleys), readout.pulley, Val(:vel), u,
+                     readout.vel)
     end
     for readout in getter.winches
         winch = readout.winch
-        copy_to_run!(sam, Val(:winches), winch, Val(:vel), u, readout.vel)
-        copy_to_run!(sam, Val(:winches), winch, Val(:acc), observable, readout.acc)
-        copy_to_run!(sam, Val(:winches), winch, Val(:friction), observable,
+        copy_to_run!(sam, sysstate, Val(:winches), winch, Val(:vel), u, readout.vel)
+        copy_to_run!(sam, sysstate, Val(:winches), winch, Val(:acc), observable,
+                     readout.acc)
+        copy_to_run!(sam, sysstate, Val(:winches), winch, Val(:friction), observable,
                      readout.friction)
-        copy_to_run!(sam, Val(:winches), winch, Val(:set_value), integrator.p,
+        copy_to_run!(sam, sysstate, Val(:winches), winch, Val(:set_value), integrator.p,
                      readout.set_value)
         for (tether, slot) in readout.tether_lengths
-            copy_to_run!(sam, Val(:tethers), tether, Val(:len), u, slot)
+            copy_to_run!(sam, sysstate, Val(:tethers), tether, Val(:len), u, slot)
         end
     end
     for readout in getter.bodies
         body = readout.body
-        copy_to_run!(sam, bodies, body, Val(:pos_w), output, readout.pos)
-        copy_to_run!(sam, bodies, body, Val(:vel_w), output, readout.vel)
-        copy_to_run!(sam, bodies, body, Val(:acc_w), observable, readout.acc)
-        copy_to_run!(sam, bodies, body, Val(:Q_b_to_w), observable, readout.orientation)
-        copy_to_run!(sam, bodies, body, Val(:ω_b), observable, readout.omega_b)
+        copy_to_run!(sam, sysstate, bodies, body, Val(:pos_w), output, readout.pos)
+        copy_to_run!(sam, sysstate, bodies, body, Val(:vel_w), output, readout.vel)
+        copy_to_run!(sam, sysstate, bodies, body, Val(:acc_w), observable, readout.acc)
+        copy_to_run!(sam, sysstate, bodies, body, Val(:Q_b_to_w), observable,
+                     readout.orientation)
+        copy_to_run!(sam, sysstate, bodies, body, Val(:ω_b), observable, readout.omega_b)
     end
     for readout in getter.twist
         surface = readout.surface
-        copy_to_run!(sam, Val(:spanwise_stations), surface, Val(:twist), output,
+        copy_to_run!(sam, sysstate, Val(:spanwise_stations), surface, Val(:twist), output,
                      readout.angle)
-        copy_to_run!(sam, Val(:spanwise_stations), surface, Val(:twist_ω), output,
+        copy_to_run!(sam, sysstate, Val(:spanwise_stations), surface, Val(:twist_ω), output,
                      readout.rate)
     end
     for readout in getter.aero
         wing = readout.wing
-        copy_to_run!(sam, Val(:wings), wing, Val(:aero_force_b), observable, readout.force)
-        copy_to_run!(sam, Val(:wings), wing, Val(:aero_moment_b), observable,
+        copy_to_run!(sam, sysstate, Val(:wings), wing, Val(:aero_force_b), observable,
+                     readout.force)
+        copy_to_run!(sam, sysstate, Val(:wings), wing, Val(:aero_moment_b), observable,
                      readout.moment)
-        copy_to_run!(sam, bodies, readout.body, Val(:wind_vec), observable, readout.wind)
+        copy_to_run!(sam, sysstate, bodies, readout.body, Val(:wind_vec), observable,
+                     readout.wind)
     end
     for readout in getter.kinematic
         wing_kinematics_from_points!(sam, readout.wing, readout.frame,

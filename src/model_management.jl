@@ -110,10 +110,14 @@ collection `C` of the run `sam`, at the `SysState` columns its table gives.
 """
 struct QuantityWriter{C, Q} end
 
-@inline function (::QuantityWriter{C, Q})(sam, values) where {C, Q}
+(writer::QuantityWriter)(sam, values) =
+    write_quantity!(writer, sam, sam.sysstate, values)
+
+"""The loop of a [`QuantityWriter`](@ref), compiled for the type of the run's `sysstate`."""
+function write_quantity!(::QuantityWriter{C, Q}, sam, sysstate, values) where {C, Q}
     n_components = prod(Base.front(size(values)))
     for i in axes(values, ndims(values))
-        copy_to_run!(sam, Val(C), i, Val(Q), values,
+        copy_to_run!(sam, sysstate, Val(C), i, Val(Q), values,
                      ((i - 1) * n_components + 1):(i * n_components))
     end
     return nothing

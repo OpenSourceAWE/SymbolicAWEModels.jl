@@ -71,6 +71,8 @@ struct ElementReader{R}
     index::Int
 end
 (reader::ElementReader)(sam) = reader.base(sam)[reader.index]
+read_run(reader::ElementReader, sam, sysstate) =
+    read_run(reader.base, sam, sysstate)[reader.index]
 path_reader(reader::ElementReader) = path_reader(reader.base)
 
 """
