@@ -96,8 +96,17 @@ end
     sys = system_definition("segment_nl_test", set;
         points=[ground, hang], segments=[spring])
 
+    @testset "Nonlinear damper acts per unit rest length" begin
+        len, spring_vel = 1.04rest_length, 0.7
+        force(spring_vel) = SymbolicAWEModels.segment_nonlinear_force(
+            len, rest_length, spring_vel, force_law, damping)
+        damping_coeff = (force(0.0) - force(spring_vel)) / spring_vel
+
+        @test force(0.0) ≈ 0.04c1
+        @test damping_coeff ≈ damping / rest_length
+    end
+
     @testset "Model setup" begin
-        @info "Wiring: one segment with a callable (nonlinear) unit_stiffness."
         @test length(sys.segments) == 1
         unit_stiffness = run_value(SymbolicAWEModel(set, sys), :segments, :spring,
                                    :unit_stiffness)
@@ -114,8 +123,6 @@ end
         strain = weight / c1
         expected_z = -rest_length * (1 + strain)
         node_pos = run_value(sam, :points, :hang, :pos_w)
-        @info("F(ε)=c1·ε balances mg ⇒ len=l0(1+mg/c1).", measured=node_pos[3],
-              expected=expected_z)
         @test node_pos[3] ≈ expected_z rtol=1e-4
         @test abs(node_pos[1]) < 1e-6 && abs(node_pos[2]) < 1e-6
     end
@@ -136,7 +143,6 @@ end
         sys_t = system_definition("tether_nl_test", set;
             points=points_t, segments=segments_t0, tethers=[line])
 
-        @info "Route 2 tether: callable unit_stiffness fanned out to every segment."
         @test length(sys_t.segments) == 3
         sam_t = SymbolicAWEModel(set, sys_t)
         stiffnesses = [run_value(sam_t, :segments, k, :unit_stiffness)
@@ -151,8 +157,6 @@ end
         strain = end_mass * set.g_earth / c1
         expected_z = -tether_len * (1 + strain)
         node_z = run_value(sam_t, :points, :mass, :pos_w)[3]
-        @info("Hanging tether: total length = l0(1+mg/c1).", measured=node_z,
-              expected=expected_z)
         @test node_z ≈ expected_z rtol=5e-3
     end
 

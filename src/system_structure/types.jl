@@ -328,9 +328,9 @@ axis_column(values::AbstractVector) = Vector(SVector{3, Float64}(values))
 """
     segment_unit_damping(row, material, set)
 
-The damping per unit length [N·s] of segment `row` of `material` in a run with settings
-`set`: its `unit_damping`, else its `damping_per_stiffness` times its stiffness, else
-`set.rel_damping` times its stiffness.
+The damping force per unit strain rate [N·s] of segment `row` of `material` in a run
+with settings `set`: its `unit_damping`, else its `damping_per_stiffness` times its
+stiffness, else `set.rel_damping` times its stiffness.
 """
 function segment_unit_damping(row::KiteGeometry.Segment{SegmentSpring}, material, set)
     (; name, unit_damping, damping_per_stiffness) = row
@@ -358,7 +358,7 @@ end
 """
     material_unit_stiffness(material, diameter, read_held=identity)
 
-The stiffness per unit length of `material` at `diameter` [m]: KiteGeometry's
+The force per unit strain of `material` at `diameter` [m]: KiteGeometry's
 `unit_stiffness` for a `linear` material [N], else the number or force law `F(ε)` it holds,
 read through `read_held`.
 """

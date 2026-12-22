@@ -4,7 +4,7 @@ environment_id = "9c9a347c-5289-41db-a9b9-25ccc76c3360"
 environment_name = "SymbolicAWEModels"
 julia_version = "1.14.0-rc1"
 manifest_format = "2.2"
-project_hash = "8c8caef03b726df805e4f66d8008001ebf83ed23"
+project_hash = "c7d7e38007ed711ae763138455f53d9ccaacb0cc"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -2240,10 +2240,10 @@ version = "0.6.12"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "27493d72778e3b0939299cea96c4e735b31174ad"
+git-tree-sha1 = "413020c06f6726d41e6c6fd002eb69ebc613490e"
 registries = "General"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
-version = "0.8.1"
+version = "0.8.3"
 
     [deps.KiteGeometry.julia]
     edition = "1.13"
