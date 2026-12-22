@@ -19,8 +19,8 @@ print_usage() {
     echo "./install --update"
     echo "./install --skip-subprojects"
     echo "./install --no-precompile"
-    echo "./install +1.12 | +1.13"
-    echo "./install --version 1.12 | --version 1.13"
+    echo "./install +1.12 | +1.13 | +1.14"
+    echo "./install --version 1.12 | --version 1.13 | --version 1.14"
     echo "./install -h"
     echo "./install --help"
     echo "Options:"
@@ -32,7 +32,7 @@ print_usage() {
     echo "  --skip-subprojects    Skip setup/update of examples, test, and docs sub-projects."
     echo "  --no-precompile       Skip all Pkg.precompile() steps; just resolve manifests."
     echo "  +X.Y, --version X.Y   Use Julia channel X.Y for this run (juliaup default unchanged)."
-    echo "                        Without this, a menu will ask you to choose 1.12 or 1.13"
+    echo "                        Without this, a menu will ask you to choose 1.12, 1.13 or 1.14"
     echo "                        (with the currently active Julia version as default)."
     echo "  -h, --help            Show this help message and exit."
 }
@@ -123,32 +123,33 @@ if [[ -z "$_desired_julia" ]]; then
     echo "Which Julia version would you like to use?"
     echo ""
     
-    if [[ "$_current_major" == "1.12" ]]; then
-        echo -e "  ${_green}[1]${_reset} Julia 1.12 (current, default)"
-        echo -e "  ${_reset}[2]${_reset} Julia 1.13"
-        _default_choice=1
-    else
-        echo -e "  ${_reset}[1]${_reset} Julia 1.12"
-        echo -e "  ${_green}[2]${_reset} Julia 1.13 (current, default)"
-        _default_choice=2
-    fi
-    
+    _versions=(1.12 1.13 1.14)
+    _default_choice=2
+    for _i in "${!_versions[@]}"; do
+        # a channel such as 1.14+opt or 1.14~x64 counts as its version, 1.14
+        if [[ "${_versions[$_i]}" == "${_current_major%%[+~]*}" ]]; then
+            _default_choice=$((_i + 1))
+        fi
+    done
+    for _i in "${!_versions[@]}"; do
+        if [[ $((_i + 1)) -eq $_default_choice ]]; then
+            echo -e "  ${_green}[$((_i + 1))]${_reset} Julia ${_versions[$_i]} (current, default)"
+        else
+            echo -e "  ${_reset}[$((_i + 1))]${_reset} Julia ${_versions[$_i]}"
+        fi
+    done
+
     echo ""
     read -p "Choose an option (press Enter for default [$_default_choice]): " _choice
     _choice=${_choice:-$_default_choice}
-    
-    case "$_choice" in
-        1)
-            _desired_julia="1.12"
-            ;;
-        2)
-            _desired_julia="1.13"
-            ;;
-        *)
-            echo "Invalid choice. Using default: $_default_choice"
-            _desired_julia=$([ "$_default_choice" -eq 1 ] && echo "1.12" || echo "1.13")
-            ;;
-    esac
+
+    if [[ "$_choice" =~ ^[1-3]$ ]]; then
+        _desired_julia="${_versions[$((_choice - 1))]}"
+    else
+        echo "Invalid choice. Using default: $_default_choice"
+        _desired_julia="${_versions[$((_default_choice - 1))]}"
+    fi
+    unset _versions _i _choice _default_choice
 fi
 
 # Installing a channel writes outside the repository, so -y never does it.
@@ -175,10 +176,10 @@ if compgen -G "bin/kps-image-${julia_major}-*.so" > /dev/null; then
     rm -f bin/kps-image-"${julia_major}"-*.so
 fi
 
-# Only accept Julia 1.12 and 1.13
-if [[ $julia_major != "1.12" ]] && [[ $julia_major != "1.13" ]]; then
-    echo "Error: Julia $julia_major is not supported. Only Julia 1.12 and 1.13 are supported."
-    echo "Re-run with +1.12 or +1.13, e.g. ./bin/install +1.12"
+# Only accept Julia 1.12, 1.13 and 1.14
+if [[ $julia_major != "1.12" ]] && [[ $julia_major != "1.13" ]] && [[ $julia_major != "1.14" ]]; then
+    echo "Error: Julia $julia_major is not supported. Only Julia 1.12, 1.13 and 1.14 are supported."
+    echo "Re-run with +1.12, +1.13 or +1.14, e.g. ./bin/install +1.12"
     exit 1
 fi
 

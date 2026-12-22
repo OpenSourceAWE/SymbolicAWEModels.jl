@@ -68,6 +68,13 @@ jobs:
             arch: x64
             prefix: xvfb-run -a
             coverage: true
+          # 1.14 has no release yet: `prerelease` lets setup-julia take its
+          # release candidate.
+          - os: ubuntu-latest
+            version: '1.14'
+            arch: x64
+            prefix: xvfb-run -a
+            prerelease: true
           - os: windows-latest
             version: '1.13'
             arch: x64
@@ -89,6 +96,7 @@ jobs:
         with:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
+          include-all-prereleases: ${{ matrix.prerelease == true }}
 
       - name: Install display dependencies for GLMakie
         if: runner.os == 'Linux'

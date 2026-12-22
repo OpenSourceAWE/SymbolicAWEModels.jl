@@ -4,3 +4,4 @@
 
 ./bin/install --update --no-precompile --version 1.12
 ./bin/install --update --no-precompile --version 1.13
+./bin/install --update --no-precompile --version 1.14
