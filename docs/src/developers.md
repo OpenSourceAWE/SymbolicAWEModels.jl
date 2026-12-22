@@ -372,7 +372,7 @@ SYMAWE_TEST_BACKEND=kernel jl -e 'using Pkg; Pkg.test()'
 
 `SYMAWE_TEST_BACKEND` selects the [`ModelBackend`](@ref) the suite builds its
 models with: `monolith` (the default) or `kernel`. CI runs both, the kernel one as
-its own job on Ubuntu with Julia 1.12.
+its own job on Ubuntu with Julia 1.13.
 
 ### Test files
 
