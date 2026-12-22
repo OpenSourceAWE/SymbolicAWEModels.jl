@@ -6,7 +6,7 @@
 - Keep changes minimal and focused on the requested task.
 
 ## Language and Style
-- Use Julia 1.12-compatible syntax unless the surrounding file clearly targets another version.
+- Use Julia 1.13-compatible syntax unless the surrounding file clearly targets another version.
 - Follow existing code style in the touched file (naming, spacing, imports, and structure).
 - Do not rename public APIs unless explicitly requested.
 - Add short comments only when logic is non-obvious.

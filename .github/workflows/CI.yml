@@ -45,13 +45,13 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - '1.12'
+          - '1.13'
         os:
           - ubuntu-latest
         arch:
           - x64
         # A distinct `backend` keeps the kernel-backend entry below from being
-        # merged into the ubuntu/1.12 combination; it becomes its own job.
+        # merged into the ubuntu/1.13 combination; it becomes its own job.
         backend:
           - monolith
         # `coverage` marks the one job per backend that reports to Codecov.
@@ -63,11 +63,14 @@ jobs:
             version: '1.13'
             arch: x64
             prefix: xvfb-run -a
+            coverage: true
+          # 1.14 has no release yet: `prerelease` lets setup-julia take its
+          # release candidate.
           - os: ubuntu-latest
-            version: '1.12'
+            version: '1.14'
             arch: x64
             prefix: xvfb-run -a
-            coverage: true
+            prerelease: true
           - os: windows-latest
             version: '1.13'
             arch: x64
@@ -75,12 +78,11 @@ jobs:
             version: '1.13'
             arch: aarch64
           - os: ubuntu-latest
-            version: '1.12'
+            version: '1.13'
             arch: x64
             prefix: xvfb-run -a
             backend: kernel
             coverage: true
-
     steps:
       - uses: actions/checkout@v7
 
@@ -89,6 +91,7 @@ jobs:
         with:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
+          include-all-prereleases: ${{ matrix.prerelease == true }}
 
       - name: Install display dependencies for GLMakie
         if: runner.os == 'Linux'
