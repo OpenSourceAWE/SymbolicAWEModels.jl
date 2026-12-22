@@ -27,7 +27,7 @@ project_file
 ## Parameters
 The blocks below are the `KiteUtils.Settings` schema. This package reads a
 subset of it — notably `solver`, `tether`, `winch` and `environment`, plus
-`kite.mass`, `kite.physical_model` and `kite.crease_frac`. The remaining fields
+`kite.mass` and `kite.crease_frac`. The remaining fields
 are consumed by other packages in the ecosystem (viewers, controllers, kite
 model packages) and are listed here so a shared `settings.yaml` validates.
 ```yaml
@@ -51,7 +51,7 @@ solver:
 kite:
     model: ""                               # 3D model of the kite
     foil_file: ""                           # filename for the foil shape
-    physical_model: "2plate"                # system_name; feeds the model cache key
+    physical_model: "2plate"                # name of the kite model
     crease_frac: 0.82                       # distance along normalized foil chord for the trailing edge deformation crease
     mass: 0.9                               # kite mass [kg]
 
@@ -70,8 +70,8 @@ tether:
                            # SK75: 109 to 132 GPa according to datasheet
 
 winch:
-    winch_model: "TorqueControlledMachine" # cache key only; select the motor model
-                                           # with `Winch(...; model=TorqueWinch())`
+    winch_model: "TorqueControlledMachine" # not read by the model; select the motor model
+                                           # with `WinchModel(; dynamics=TorqueWinch())`
     max_force: 4000        # maximal (nominal) tether force; short overload allowed [N]
     v_ro_max:  8.0         # maximal reel-out speed                          [m/s]
     v_ro_min: -8.0         # minimal reel-out speed (=max reel-in speed)     [m/s]

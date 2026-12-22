@@ -7,7 +7,7 @@ CurrentModule = SymbolicAWEModels
 The internals of the [`KernelBackend`](@ref): the vendored ModelingToolkit codegen
 that turns one component into a compiled kernel, the runtime that schedules those
 kernels over gather/scatter buffers, and the assembler that builds a
-[`SystemStructure`](@ref) into them. Not part of the public API.
+`SystemDefinition` into them. Not part of the public API.
 
 ## Kernel backend — vendored codegen
 
@@ -42,12 +42,12 @@ SymbolicAWEModels.KernelCodegen._insert_sorted!
 SymbolicAWEModels.KernelCodegen.get_alias
 SymbolicAWEModels.KernelCodegen.dependency_indices
 SymbolicAWEModels.KernelCodegen._resolved_reads
-SymbolicAWEModels.KernelCodegen._all_dependencies
 ```
 
 ## Kernel backend — runtime
 
 ```@docs
+SymbolicAWEModels.KernelParameter
 SymbolicAWEModels.SlotMap
 SymbolicAWEModels.group_name
 SymbolicAWEModels.slots
@@ -78,13 +78,14 @@ SymbolicAWEModels.output_reach
 SymbolicAWEModels.expand_reach!
 SymbolicAWEModels.collect_reach!
 SymbolicAWEModels.global_mass_matrix
-SymbolicAWEModels.KernelParams
 SymbolicAWEModels.CallableSlot
 SymbolicAWEModels.write_callable!
 SymbolicAWEModels.CallableGroup
 SymbolicAWEModels.group_callables
 SymbolicAWEModels.sync_callables!
 SymbolicAWEModels.KernelParamSync
+SymbolicAWEModels.reader_class
+SymbolicAWEModels.path_element
 SymbolicAWEModels.KernelInitialSync
 SymbolicAWEModels.KernelBuffers
 SymbolicAWEModels.KernelRHS
@@ -122,6 +123,7 @@ SymbolicAWEModels.record_build_index!
 SymbolicAWEModels.KernelJacobian
 SymbolicAWEModels.build_jacobian
 SymbolicAWEModels.check_jacobian_finite
+SymbolicAWEModels.wrap_jacobian
 SymbolicAWEModels.KernelDuals
 SymbolicAWEModels.packed_slice
 SymbolicAWEModels.fill_blocks!
@@ -147,6 +149,7 @@ SymbolicAWEModels.point_variables
 SymbolicAWEModels.point_wind_eqs
 SymbolicAWEModels.Particle
 SymbolicAWEModels.Anchor
+SymbolicAWEModels.rope_mass
 SymbolicAWEModels.pulley_rope_mass
 SymbolicAWEModels.PulleyParticle
 SymbolicAWEModels.WinchAnchor
@@ -165,21 +168,28 @@ SymbolicAWEModels.wing_frame_variables
 SymbolicAWEModels.KinematicBody
 SymbolicAWEModels.body_frame_damp_accel
 SymbolicAWEModels.small_earth_frame
+SymbolicAWEModels.wing_axes
+SymbolicAWEModels.flight_frame
 SymbolicAWEModels.frame_velocity
 SymbolicAWEModels.damping_base_position
 SymbolicAWEModels.WingNodePoint
+SymbolicAWEModels.wing_frame_damping
 SymbolicAWEModels.ParticleWingAero
 SymbolicAWEModels.WagnerLag
+SymbolicAWEModels.wagner_variables
 SymbolicAWEModels.AeroInflowPoint
+SymbolicAWEModels.inflow_point_variables
 SymbolicAWEModels.AeroInflow
+SymbolicAWEModels.inflow_variables
 SymbolicAWEModels.AeroPanel
 SymbolicAWEModels.AeroPointForce
 SymbolicAWEModels.WingAeroSum
 SymbolicAWEModels.WingAero
 SymbolicAWEModels.StationDOF
-SymbolicAWEModels.station_diagnostics
+SymbolicAWEModels.twist_variables
 SymbolicAWEModels.PrescribedTwist
 SymbolicAWEModels.TwistNodePoint
+SymbolicAWEModels.station_twist
 SymbolicAWEModels.TwistNodeWrench
 SymbolicAWEModels.twist_deformed_offset
 SymbolicAWEModels.twist_bridle_couple
@@ -187,13 +197,13 @@ SymbolicAWEModels.rigid_body_point_velocity
 SymbolicAWEModels.scalar_output
 SymbolicAWEModels.FlapDelta
 SymbolicAWEModels.PointFlapDelta
+SymbolicAWEModels.flap_variables
 SymbolicAWEModels.FLAP_INPUTS
 SymbolicAWEModels.POINT_FLAP_INPUTS
 SymbolicAWEModels.flap_delta_expression
 SymbolicAWEModels.point_flap_delta_expression
 SymbolicAWEModels.hinge_angle
 SymbolicAWEModels.flap_delta_eqs
-SymbolicAWEModels.flap_delta_inputs
 SymbolicAWEModels.wing_flap_surfaces
 SymbolicAWEModels.station_aero_driven
 SymbolicAWEModels.particle_wing_aero_wiring
@@ -201,8 +211,7 @@ SymbolicAWEModels.rigid_wing_aero_wiring
 SymbolicAWEModels.indexed_vector_variables
 SymbolicAWEModels.indexed_scalar_variables
 SymbolicAWEModels.scalar_input
-SymbolicAWEModels.vector_input
-SymbolicAWEModels.body_pose_variables
+SymbolicAWEModels.ride_variables
 SymbolicAWEModels.RidePoint
 SymbolicAWEModels.RideWrench
 SymbolicAWEModels.HermiteRidePoint
@@ -210,8 +219,6 @@ SymbolicAWEModels.HermiteRideWrench
 SymbolicAWEModels.ride_wrench_variables
 SymbolicAWEModels.ride_load
 SymbolicAWEModels.ride_wrench_eqs
-SymbolicAWEModels.joint_variables
-SymbolicAWEModels.joint_pose_variables
 SymbolicAWEModels.joint_wrench_variables
 SymbolicAWEModels.joint_poses
 SymbolicAWEModels.joint_wrench_eqs
@@ -233,8 +240,11 @@ SymbolicAWEModels.add_segment!
 SymbolicAWEModels.add_body!
 SymbolicAWEModels.add_kinematic_body!
 SymbolicAWEModels.wire_kinematic_body!
-SymbolicAWEModels.wire_wing_frame!
-SymbolicAWEModels.wire_damping_base!
+SymbolicAWEModels.SOURCE_OUTPUTS
+SymbolicAWEModels.link!
+SymbolicAWEModels.wire_links!
+SymbolicAWEModels.damping_sources
+SymbolicAWEModels.point_damping_sources
 SymbolicAWEModels.add_ride_point!
 SymbolicAWEModels.add_hermite_ride_point!
 SymbolicAWEModels.add_wing_aero!
@@ -242,8 +252,8 @@ SymbolicAWEModels.add_panel_wing_aero!
 SymbolicAWEModels.add_aero_inflow_points!
 SymbolicAWEModels.add_aero_inflows!
 SymbolicAWEModels.add_aero_panels!
+SymbolicAWEModels.panel_sources
 SymbolicAWEModels.add_wagner_lag!
-SymbolicAWEModels.wire_panel_flaps!
 SymbolicAWEModels.add_aero_point_forces!
 SymbolicAWEModels.aero_force_slots
 SymbolicAWEModels.add_wing_aero_sum!
@@ -254,6 +264,8 @@ SymbolicAWEModels.rigid_wing_node
 SymbolicAWEModels.station_of
 SymbolicAWEModels.add_flap_deltas!
 SymbolicAWEModels.add_tube!
+SymbolicAWEModels.tube_sources
+SymbolicAWEModels.deliver_joint_wrench!
 SymbolicAWEModels.wire_segment!
 SymbolicAWEModels.find_winch
 SymbolicAWEModels.load_target
@@ -281,13 +293,8 @@ SymbolicAWEModels.StationReadout
 SymbolicAWEModels.wing_aero_readouts
 SymbolicAWEModels.station_readouts
 SymbolicAWEModels.observed_slots
-SymbolicAWEModels.inflow_slots
-SymbolicAWEModels.mass_slot
-SymbolicAWEModels.va_frame_body
 SymbolicAWEModels.drag_source
-SymbolicAWEModels.copy_slots!
 SymbolicAWEModels.KernelControlSetter
-SymbolicAWEModels.write_total_mass!
 SymbolicAWEModels.segment_load_terms
 SymbolicAWEModels.segment_nonlinear_force
 SymbolicAWEModels.workload_fixture

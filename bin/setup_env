@@ -35,6 +35,13 @@ if [[ "$(uname -s)" == "Linux" ]]; then
         local _jpreloads=() _jlibdirs=()
         local _jdepots=()
         IFS=':' read -ra _jdepots <<< "${JULIA_DEPOT_PATH:-$HOME/.julia}"
+        # An empty entry in JULIA_DEPOT_PATH stands for the default depot.
+        local _ji
+        for _ji in "${!_jdepots[@]}"; do
+            if [[ -z "${_jdepots[$_ji]}" ]]; then
+                _jdepots[$_ji]="$HOME/.julia"
+            fi
+        done
 
         # Find the first artifact matching NAME (optionally requiring SYMBOL via nm -D).
         _jfind_artifact() {
@@ -53,6 +60,7 @@ if [[ "$(uname -s)" == "Linux" ]]; then
         _jadd_libdir() {
             local _d; _d=$(dirname "$1")
             [[ ":${_jlibdirs[*]}:" != *":$_d:"* ]] && _jlibdirs+=("$_d")
+            return 0  # a directory already listed is not an error under `set -e`
         }
 
         local _jf
@@ -76,7 +84,8 @@ if [[ "$(uname -s)" == "Linux" ]]; then
 
         # libglib: needs g_string_copy; placed FIRST in LD_PRELOAD to win the SONAME race
         local _jglib _jglib_dir _jfinal_preload="" _jfinal_libpath=""
-        _jglib=$(_jfind_artifact libglib-2.0.so.0 g_string_copy)
+        # `|| true`: no libglib artifact is not an error under `set -e`
+        _jglib=$(_jfind_artifact libglib-2.0.so.0 g_string_copy) || true
         if [[ -n "$_jglib" ]]; then
             _jglib_dir=$(dirname "$_jglib")
             # libintl co-located with libglib takes precedence (needed by libglib itself)

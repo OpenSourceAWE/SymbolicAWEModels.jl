@@ -2,150 +2,82 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
 """
-    carries_point_aero(sys_struct, point) -> Bool
+    point_aero_force_array(sam, sys) -> Matrix{Num} or nothing
 
-Whether `point`'s per-node aerodynamic force has to be read back out of the model:
-it is a node of a `PARTICLE_DYNAMICS` wing whose mode scatters panel loads, so the
-load exists only in the equations. This selects the same nodes the `KernelBackend`
-builds an [`AeroPointForce`](@ref) for.
+The world-frame aerodynamic force of every point of `sam` as one `3 x n_points` array to
+fetch from the compiled system `sys`: a particle wing's node holds its body-frame
+`aero_force_point_b` turned into the world, and any other point a literal zero, a
+constant of the generated function. `nothing` when no wing has per-node forces.
 """
-function carries_point_aero(sys_struct, point)
-    point.is_wing_node || return false
-    body = sys_struct.bodies[point.wing_idx]
-    return is_wing(body) && body.dynamics_type == PARTICLE_DYNAMICS &&
-        supports_panel_decomposition(body.aero)
-end
-
-"""
-    point_aero_force_array(sys_struct, sys) -> Matrix{Num} or nothing
-
-The body-frame aerodynamic force of every point as one `3 x n_points` array to
-fetch, holding `aero_force_point_b` where a node has one and a literal zero
-elsewhere, so it scatters on the point index like the other per-point arrays.
-`nothing` when no wing writes per-node forces. The zeros are constants in the
-generated function, so a point carrying no aero costs nothing to fetch.
-"""
-function point_aero_force_array(sys_struct, sys)
+function point_aero_force_array(sam, sys)
     hasproperty(sys, :aero_force_point_b) || return nothing
-    any(carries_point_aero(sys_struct, point) for point in sys_struct.points) ||
-        return nothing
-    field = getproperty(sys, :aero_force_point_b)
-    return [carries_point_aero(sys_struct, point) ? Num(field[i, point.idx]) : Num(0)
-            for i in 1:3, point in sys_struct.points]
+    function particle_node(i)
+        wing_idx = point_wing(sam, i)
+        return !isnothing(wing_idx) && wing_node(sam.definition, i) &&
+            has_aero(sam.aero[wing_idx]) &&
+            body_dynamics_type(sam, wing_body(sam, wing_idx)) == PARTICLE_DYNAMICS
+    end
+    points = eachindex(sam.definition.points)
+    any(particle_node, points) || return nothing
+    force = [particle_node(i) ?
+                 collect(sys.body_R_b_to_w[:, :, wing_body(sam, point_wing(sam, i))] *
+                         sys.aero_force_point_b[:, i]) :
+                 zeros(Num, 3)
+             for i in points]
+    return reduce(hcat, force)
 end
 
 """
-    generate_prob_getters(sys_struct, sys)
+    generate_prob_getters(sam, sys)
 
-Generate getter and setter functions for the state variables of the full system model.
-
-These functions provide a convenient way to access and modify the state and parameters
-of the compiled `ODESystem` (`sys`).
-
-# Arguments
-- `sys_struct::SystemStructure`: The structure defining the system topology.
-- `sys::ODESystem`: The compiled ModelingToolkit system.
-
-# Returns
-- A `NamedTuple` containing various getter and setter functions for different parts of the system state.
+Generate the functions that read and write the state and parameters of the compiled
+`ODESystem` `sys`, whose topology the run `sam` defines. Returns them as a `NamedTuple`.
 """
-function generate_prob_getters(sys_struct, sys, param_registry=nothing,
+function generate_prob_getters(sam, sys, param_registry=nothing,
                                initial_registry=nothing)
-    (; points, wings, stations, pulleys, winches, tethers, segments, bodies) = sys_struct
-    get_aero_input, set_set_values, get_set_values = nothing, nothing, nothing
+    definition = sam.definition
+    (; points, wings, pulleys, winches, tethers, segments, bodies) = definition
+    stations = definition.spanwise_stations
+    set_set_values, get_set_values = nothing, nothing
 
     specs = NamedTuple[]
     if length(points) > 0
-        pairs = Pair[
-            sys.pos           => (st, v) -> write_columns!(xyz(st.sysstate, :X, :Y, :Z), v),
-            sys.vel           => (st, v) -> write_columns!(
-                xyz(st.sysstate, :VX, :VY, :VZ), v),
-            sys.point_force   => (st, v) -> write_columns!(st.columns.point_force, v),
-            sys.va_point_b    => (st, v) -> write_columns!(st.columns.point_va_b, v),
-            sys.wind_at_point => (st, v) -> write_columns!(st.columns.point_wind, v),
-            sys.point_mass    => (st, v) -> write_column!(st.columns.point_mass, v),
-            sys.total_drag    => (st, v) -> write_columns!(xyz(st.sysstate, :drag_force_x,
-                                               :drag_force_y, :drag_force_z), v)]
-        aero_force = point_aero_force_array(sys_struct, sys)
-        isnothing(aero_force) || push!(pairs,
-            aero_force => (st, v) -> write_columns!(st.columns.point_aero_force_b, v))
-        push!(specs, scatter_spec(pairs...))
+        pairs = Pair[:pos_w => sys.pos, :vel_w => sys.vel, :force => sys.point_force,
+                     :wind_vec => sys.wind_at_point, :drag_force => sys.total_drag]
+        aero_force = point_aero_force_array(sam, sys)
+        isnothing(aero_force) || push!(pairs, :aero_force => aero_force)
+        push!(specs, scatter_spec(:points, pairs...))
     end
     if length(pulleys) > 0
-        push!(specs, scatter_spec(
-            sys.pulley_len => (st, v) -> write_column!(st.sysstate.pulley_len, v),
-            sys.pulley_vel => (st, v) -> write_column!(st.sysstate.pulley_vel, v)))
+        push!(specs, scatter_spec(:pulleys, :len => sys.pulley_len, :vel => sys.pulley_vel))
     end
     if length(segments) > 0
-        push!(specs, scatter_spec(
-            sys.spring_force => (st, v) -> write_column!(st.sysstate.spring_force, v),
-            sys.l0           => (st, v) -> write_column!(st.columns.segment_l0, v)))
+        push!(specs, scatter_spec(:segments, :force => sys.spring_force))
     end
     if length(stations) > 0
-        push!(specs, scatter_spec(
-            sys.twist_angle => (st, v) -> write_column!(st.sysstate.twist_angles, v),
-            sys.twist_ω     => (st, v) -> write_column!(st.sysstate.twist_vel, v),
-            sys.station_tether_force =>
-                (st, v) -> write_column!(st.columns.station_tether_force, v),
-            sys.station_tether_moment =>
-                (st, v) -> write_column!(st.columns.station_tether_moment, v),
-            sys.station_aero_moment =>
-                (st, v) -> write_column!(st.columns.station_aero_moment, v)))
+        push!(specs, scatter_spec(:spanwise_stations, :twist => sys.twist_angle,
+                                  :twist_ω => sys.twist_ω))
     end
     if length(winches) > 0
-        push!(specs, scatter_spec(
-            sys.winch_acc       => (st, v) -> write_column!(st.columns.winch_acc, v),
-            sys.winch_vel       => (st, v) -> write_column!(st.sysstate.v_reelout, v),
-            sys.set_values      => (st, v) -> write_column!(st.sysstate.set_torque, v),
-            sys.winch_force_vec => (st, v) -> write_columns!(st.columns.winch_force, v),
-            sys.winch_friction  => (st, v) -> write_column!(st.columns.winch_friction, v)))
+        push!(specs, scatter_spec(:winches, :acc => sys.winch_acc, :vel => sys.winch_vel,
+                                  :set_value => sys.set_values,
+                                  :friction => sys.winch_friction))
         set_set_values = setp(sys, sys.set_values)
         get_set_values = getp(sys, sys.set_values)
     end
     if length(tethers) > 0
-        push!(specs, scatter_spec(
-            sys.tether_len => (st, v) -> write_column!(st.sysstate.l_tether, v)))
+        push!(specs, scatter_spec(:tethers, :len => sys.tether_len))
     end
     if length(wings) > 0
-        # A wing is the body of the same index; its body pose comes with the bodies.
-        push!(specs, scatter_spec(
-            sys.va_wing_b     => (st, v) -> write_columns!(st.columns.body_va_b, v),
-            sys.wind_vel_wing => (st, v) -> write_columns!(st.columns.body_wind, v),
-            sys.aero_force_b  => (st, v) -> write_columns!(st.columns.body_aero_force_b, v),
-            sys.aero_moment_b =>
-                (st, v) -> write_columns!(st.columns.body_aero_moment_b, v),
-            sys.elevation     => (st, v) -> write_column!(st.columns.body_elevation, v),
-            sys.elevation_vel => (st, v) -> write_column!(st.columns.body_elevation_vel, v),
-            sys.elevation_acc => (st, v) -> write_column!(st.columns.body_elevation_acc, v),
-            sys.azimuth       => (st, v) -> write_column!(st.columns.body_azimuth, v),
-            sys.azimuth_vel   => (st, v) -> write_column!(st.columns.body_azimuth_vel, v),
-            sys.azimuth_acc   => (st, v) -> write_column!(st.columns.body_azimuth_acc, v),
-            sys.heading       => (st, v) -> write_column!(st.columns.body_heading, v),
-            sys.turn_rate     => (st, v) -> write_columns!(st.columns.body_turn_rate, v),
-            sys.turn_acc      => (st, v) -> write_columns!(st.columns.body_turn_acc, v),
-            sys.course        => (st, v) -> write_column!(st.columns.body_course, v),
-            sys.angle_of_attack => (st, v) -> write_column!(st.columns.body_aoa, v)))
-
-        # aero_input exists only for wings whose component exposes the connector.
-        aero_inputs = [
-            getproperty(sys, Symbol("aero_$(wing.idx)")).aero_input
-            for wing in sys_struct.wings
-            if wing.dynamics_type === RIGID_DYNAMICS && hasproperty(
-                getproperty(sys, Symbol("aero_$(wing.idx)")), :aero_input)]
-        get_aero_input = isempty(aero_inputs) ? nothing :
-            getu(sys, collect.(aero_inputs))
+        push!(specs, scatter_spec(:wings, :wind_vec => sys.wind_vel_wing,
+            :aero_force_b => sys.aero_force_b, :aero_moment_b => sys.aero_moment_b,
+            :elevation => sys.elevation, :azimuth => sys.azimuth, :heading => sys.heading,
+            :turn_acc => sys.turn_acc, :course => sys.course, :aoa => sys.angle_of_attack))
     end
     if length(bodies) > 0
-        push!(specs, scatter_spec(
-            sys.body_Q_b_to_w => (st, v) -> write_columns!(
-                xyz(st.sysstate, :Qw, :Qx, :Qy, :Qz), v, st.n_wings),
-            sys.body_ω_b      => (st, v) -> write_columns!(xyz(st.sysstate, :turn_rate_x,
-                                               :turn_rate_y, :turn_rate_z), v, st.n_wings),
-            sys.body_pos_w    => (st, v) -> write_columns!(
-                xyz(st.sysstate, :X, :Y, :Z), v, st.body_slot0),
-            sys.body_vel_w    => (st, v) -> write_columns!(
-                xyz(st.sysstate, :VX, :VY, :VZ), v, st.body_slot0),
-            sys.body_acc_w    => (st, v) -> write_columns!(st.columns.body_acc, v)))
+        push!(specs, scatter_spec(:bodies, :Q_b_to_w => sys.body_Q_b_to_w,
+            :ω_b => sys.body_ω_b, :pos_w => sys.body_pos_w, :vel_w => sys.body_vel_w,
+            :acc_w => sys.body_acc_w))
     end
 
     get_all_state = build_inplace_getter(sys, specs)
@@ -155,47 +87,34 @@ function generate_prob_getters(sys_struct, sys, param_registry=nothing,
     initial_sync = isnothing(initial_registry) ? nothing :
         build_initial_sync(sys, initial_registry)
 
-    return (; get_aero_input, set_set_values, get_set_values, get_all_state,
-            param_sync, initial_sync)
+    return (; set_set_values, get_set_values, get_all_state, param_sync, initial_sync)
 end
 
 """
-    scatter_spec(pairs...)
+    scatter_spec(collection, pairs...)
 
-Describe one component group: each `sys_array => copyfn` pair maps a symbolic output
-array to a `(state, view) -> _` closure that writes that array into the run state's
-columns. This is the single source of truth — both the buffer layout and the scatter
-derive from the same ordered list.
+Describe one component group: each `quantity => sys_array` pair maps a symbolic output
+array, one column per item of `collection`, to the run quantity it holds. Both the
+buffer layout and the scatter derive from the same ordered list.
 """
-function scatter_spec(pairs::Pair...)
-    return (; arrays  = [pair.first for pair in pairs],
-            copyfns = Tuple(pair.second for pair in pairs))
-end
-
-"""The columns `names` of `sysstate`, as a tuple."""
-@inline xyz(sysstate, names::Symbol...) = map(name -> getproperty(sysstate, name), names)
-
-"""
-    write_columns!(columns, v, offset=0)
-
-Write each column `i` of the matrix `v` into entry `offset + i` of `columns`, one
-vector per row of `v`.
-"""
-@inline function write_columns!(columns::Tuple, v, offset=0)
-    @inbounds for i in axes(v, 2), k in eachindex(columns)
-        columns[k][offset + i] = v[k, i]
-    end
-    return nothing
+function scatter_spec(collection::Symbol, pairs::Pair...)
+    return (; arrays  = [pair.second for pair in pairs],
+            copyfns = Tuple(QuantityWriter{collection, pair.first}() for pair in pairs))
 end
 
 """
-    write_column!(column, v, offset=0)
+    QuantityWriter{C, Q}()
 
-Write each entry `i` of the vector `v` into entry `offset + i` of `column`.
+Callable `(sam, values)` writing column `i` of `values` into quantity `Q` of item `i` of
+collection `C` of the run `sam`, at the `SysState` columns its table gives.
 """
-@inline function write_column!(column, v, offset=0)
-    @inbounds for i in eachindex(v)
-        column[offset + i] = v[i]
+struct QuantityWriter{C, Q} end
+
+@inline function (::QuantityWriter{C, Q})(sam, values) where {C, Q}
+    n_components = prod(Base.front(size(values)))
+    for i in axes(values, ndims(values))
+        copy_to_run!(sam, Val(C), i, Val(Q), values,
+                     ((i - 1) * n_components + 1):(i * n_components))
     end
     return nothing
 end
@@ -243,34 +162,34 @@ function build_inplace_getter(sys, specs)
 end
 
 """
-    serialize(s, g::InplaceGetter)
+    serialize(serializer, g::InplaceGetter)
 
 Julia's serializer does not preserve `SubArray.parent === buf` sharing, so
 serialize the generated function plus a cheap layout and rebuild the aliased
 buffer and views on load.
 """
-function Serialization.serialize(s::Serialization.AbstractSerializer,
+function Serialization.serialize(serializer::Serialization.AbstractSerializer,
                                  g::InplaceGetter)
-    Serialization.serialize_type(s, typeof(g))
-    serialize(s, g.fn)
-    serialize(s, length(g.buf))
-    serialize(s, length(g.groups))
+    Serialization.serialize_type(serializer, typeof(g))
+    serialize(serializer, g.fn)
+    serialize(serializer, length(g.buf))
+    serialize(serializer, length(g.groups))
     for group in g.groups
-        serialize(s, group.copyfns)
-        serialize(s, map(size, group.views))
+        serialize(serializer, group.copyfns)
+        serialize(serializer, map(size, group.views))
     end
 end
 
-function Serialization.deserialize(s::Serialization.AbstractSerializer,
+function Serialization.deserialize(serializer::Serialization.AbstractSerializer,
                                    ::Type{<:InplaceGetter})
-    fn = deserialize(s)
-    n = deserialize(s)
-    n_groups = deserialize(s)
+    fn = deserialize(serializer)
+    n = deserialize(serializer)
+    n_groups = deserialize(serializer)
     copyfns = Vector{Any}(undef, n_groups)
     shapes = Vector{Any}(undef, n_groups)
     for i in 1:n_groups
-        copyfns[i] = deserialize(s)
-        shapes[i] = deserialize(s)
+        copyfns[i] = deserialize(serializer)
+        shapes[i] = deserialize(serializer)
     end
     buf = Vector{SimFloat}(undef, n)
     grouped_views = build_grouped_views(buf, Tuple(shapes))
@@ -281,14 +200,8 @@ end
 """
     generate_lin_getters(sys)
 
-Generate setter functions for the parameters of a linearized system.
-
-# Arguments
-- `sys`: The linearized ModelingToolkit system.
-
-# Returns
-- A `NamedTuple` containing the setter function for the winch set-points
-  (`set_set_values`).
+Generate the parameter setters of the linearized system `sys`. Returns a `NamedTuple` with
+`set_set_values`, the setter of the winch set-points.
 """
 function generate_lin_getters(sys)
     set_set_values = nothing
@@ -296,35 +209,6 @@ function generate_lin_getters(sys)
         set_set_values = setp(sys, sys.set_values)
     end
     return (; set_set_values)
-end
-
-"""
-    generate_control_funcs(model, inputs, outputs)
-
-Generate in-place and out-of-place control functions from a ModelingToolkit system,
-wrapping `ModelingToolkit.generate_control_function` and
-`ModelingToolkit.build_explicit_observed_function`.
-
-# Arguments
-- `model`: The full `ODESystem`.
-- `inputs`: A vector of input variables.
-- `outputs`: A vector of output variables.
-
-# Returns
-- A `NamedTuple` containing the generated functions (`f_oop`, `f_ip`, `h_oop`, `h_ip`),
-  system dimensions (`nu`, `nx`, `ny`), and symbolic variables (`dvs`, `psym`, `io_sys`).
-"""
-function generate_control_funcs(model, inputs, outputs)
-    (f_ip, f_oop), dvs, psym, io_sys = @suppress_err ModelingToolkit.generate_control_function(
-        model, inputs; simplify=false
-    )
-    num_inputs, num_states, num_outputs = length(inputs), length(dvs), length(outputs)
-    (h_oop, h_ip) = ModelingToolkit.build_explicit_observed_function(
-        io_sys, outputs; inputs, return_inplace=true
-    )
-    return (f_oop=f_oop, f_ip=f_ip, h_oop=h_oop, h_ip=h_ip,
-            nu=num_inputs, nx=num_states, ny=num_outputs,
-            dvs=dvs, psym=psym, io_sys=io_sys)
 end
 
 """
@@ -339,87 +223,73 @@ function in_memory(serialized_model::SerializedModel)
 end
 
 """
-    load_serialized_model!(sam, model_path; remake=false, reload=false)
+    load_serialized_model!(sam, model_path, key; remake=false, reload=false, prn=true)
+        -> Bool
 
-Load a serialized model from disk if it is valid.
-
-A model is considered valid if its settings and system structure hashes match the
-current ones in the `SymbolicAWEModel` object (`sam`).
-
-# Arguments
-- `sam::SymbolicAWEModel`: The main model object.
-- `model_path::String`: The path to the serialized model file.
-- `remake::Bool`: If true, forces the model to be considered invalid, triggering a rebuild.
-- `reload::Bool`: If true, forces reloading from disk even if the model is already in memory.
-- `prn::Bool`: If true, say what happened — kept in memory, read back from disk, or
-  rejected — since from the outside a cache hit and a rebuild look the same.
-
-# Returns
-- `true` if a valid model was successfully loaded into `sam.serialized_model`, `false` otherwise.
+Give `sam` the model compiled for `key` ([`model_key`](@ref)): the one it holds, else the
+one serialized at `model_path`. Returns `false`, leaving an empty model under `key`, where
+neither was compiled for `key` or for the types of the run's callable parameters
+([`callables_fit`](@ref)). `remake` takes neither, `reload` reads the file over the
+model held, and `prn` reports which model it took.
 """
-function load_serialized_model!(sam, model_path; remake=false, reload=false,
+function load_serialized_model!(sam, model_path, key; remake=false, reload=false,
                                 prn=true)
-    set_hash = get_set_hash(sam.set)
-    sys_struct_hash = get_sys_struct_hash(sam.state)
-    
-    if ispath(model_path) && !remake
-        if set_hash != sam.serialized_model.set_hash || sys_struct_hash != sam.serialized_model.sys_struct_hash
-            prn && @info "The settings or the structure changed since this model " *
-                         "was built; rebuilding."
-            sam.serialized_model = SerializedModel(; set_hash, sys_struct_hash)
-            return false
-        end
-        if in_memory(sam.serialized_model) && !reload
-            prn && @info "Model already in memory; not reading the bin."
-            return true
-        end
+    held = sam.serialized_model
+    if !remake && !reload && in_memory(held) && held.key == key && callables_fit(held, sam)
+        prn && @info "Model already in memory; not reading the bin."
+        return true
+    end
+    if !remake && ispath(model_path)
         try
             read_time = @elapsed serialized_model = deserialize(model_path)
-            if set_hash == serialized_model.set_hash && sys_struct_hash == serialized_model.sys_struct_hash
+            if serialized_model.key == key && callables_fit(serialized_model, sam)
                 size = @sprintf("%.2f s, %.1f MB", read_time,
                                 filesize(model_path) / 2^20)
                 prn && @info "Read the model back ($size) from: \n\t$model_path"
                 sam.serialized_model = serialized_model
                 return true
             end
-            prn && @info "The bin was built for other settings or another " *
-                         "structure; rebuilding."
+            prn && @info "The bin was compiled from other inputs; rebuilding."
         catch exception
             backtrace = catch_backtrace()
             log_path = model_path * ".error.log"
             open(log_path, "w") do io
-                println(io,
-                    "Deserialization failed at ",
-                    time())
+                println(io, "Deserialization failed at ", time())
                 println(io, "Path: $model_path")
                 showerror(io, exception, backtrace)
             end
-            @warn "Failure to deserialize " *
-                "$model_path: $(typeof(exception)). " *
+            @warn "Failure to deserialize $model_path: $(typeof(exception)). " *
                 "Details in $log_path"
         end
     end
-    sam.serialized_model = SerializedModel(; set_hash, sys_struct_hash)
+    sam.serialized_model = SerializedModel(; key)
     return false
 end
+
+"""
+    callables_fit(serialized_model, sam) -> Bool
+
+Whether the run `sam` gives each callable parameter of `serialized_model` a value of the
+type it was compiled for.
+"""
+callables_fit(serialized_model::SerializedModel, sam) =
+    all(typeof(reader(sam)) === type for (reader, type) in serialized_model.callables)
+
+"""
+    callable_types(readers, sam) -> Vector{Pair}
+
+Each of the callable parameter `readers` with the type of the value it reads from `sam`.
+"""
+callable_types(readers, sam) = Pair{Any, Any}[reader => typeof(reader(sam))
+                                              for reader in readers]
 
 """
     maybe_create_prob!(sam; create_prob=true, sparse=false,
                        analytic_jacobian=false, prn=true)
 
-Compile the full system, create the `ODEProblem` and its getter/setter functions, if
-they do not already exist.
-
-# Arguments
-- `sam::SymbolicAWEModel`: The main model object.
-- `create_prob::Bool`: A flag to enable or disable the creation of the problem.
-- `sparse::Bool`: Give the solver a Jacobian sparsity pattern (see [`init!`](@ref)).
-- `analytic_jacobian::Bool`: Give the solver an analytical Jacobian (see
-  [`init!`](@ref)).
-- `prn::Bool`: A flag to enable or disable printing of progress messages.
-
-# Returns
-- `true` if a new problem was created, `false` otherwise.
+Compile the full system and create the `ODEProblem` with its getters and setters, if they
+do not exist yet and `create_prob` is set. `sparse` and `analytic_jacobian` are those of
+[`init!`](@ref), `prn` prints progress. Returns `true` if a new problem was created.
 """
 function maybe_create_prob!(sam; create_prob=true, sparse=false,
                             analytic_jacobian=false, prn=true)
@@ -432,13 +302,10 @@ end
 """
     build_prob!(backend, sam; sparse=false, analytic_jacobian=false, prn=true)
 
-Assemble `sam.prob` for the given [`ModelBackend`](@ref). The
-[`MonolithBackend`](@ref) method `mtkcompile`s the flattened `full_sys` into one
-`ODEProblem`; the [`KernelBackend`](@ref) assembles one kernel per component
-type and schedules them. `sparse` gives the solver a Jacobian sparsity pattern and
-`analytic_jacobian` a Jacobian, both of which each backend derives its own way — the
-monolith's is MTK's symbolic one, which is why it is off by default
-([`default_analytic_jacobian`](@ref)). Returns `true` when a problem was built.
+Assemble `sam.prob`: the [`MonolithBackend`](@ref) `mtkcompile`s the flattened `full_sys`
+into one `ODEProblem`, the [`KernelBackend`](@ref) schedules one kernel per component type.
+`sparse` gives the solver a Jacobian sparsity pattern and `analytic_jacobian` a Jacobian
+(MTK's symbolic one on the monolith). Returns `true` when a problem was built.
 """
 function build_prob!(::MonolithBackend, sam; sparse=false, analytic_jacobian=false,
                      prn=true)
@@ -460,7 +327,7 @@ function build_prob!(::MonolithBackend, sam; sparse=false, analytic_jacobian=fal
         build_initializeprob=false, sparse, jac=analytic_jacobian)
     prn && println("\tCreated the ODEProblem in $time seconds.")
 
-    time = @elapsed getters = generate_prob_getters(sam.state, sys,
+    time = @elapsed getters = generate_prob_getters(sam, sys,
         sam.param_registry, sam.initial_registry)
     prn && println("\tCreated state getters and setters in $time seconds.")
 
@@ -478,8 +345,8 @@ end
 Full `init!` path for a non-[`MonolithBackend`](@ref). The monolith uses the
 `init!` body directly; other backends (currently [`KernelBackend`](@ref))
 implement their own assembly + integrator build here and return the fresh
-`ODEIntegrator`: refresh the `SystemStructure` (positions, rest lengths), assemble
-the problem from it, and store `sam.prob`/`sam.integrator`.
+`ODEIntegrator`: assemble the problem from `sam`'s definition and run, and store
+`sam.prob`/`sam.integrator`.
 """
 function init_backend!(backend::ModelBackend, sam, solver; kwargs...)
     throw(BackendUnsupportedError("init!", backend))
@@ -488,17 +355,9 @@ end
 """
     maybe_create_lin_prob!(sam, outputs; ...)
 
-Create and cache the `LinearizationProblem` if it does not exist or if the outputs have changed.
-
-# Arguments
-- `sam::SymbolicAWEModel`: The main model object.
-- `outputs`: A vector of output variables for the linearization.
-- `create_lin_prob::Bool`: Flag to enable/disable creation.
-- `outputs_changed::Bool`: Flag indicating if the output vector has changed.
-- `prn::Bool`: Flag to enable/disable printing of progress messages.
-
-# Returns
-- `true` if a new problem was created, `false` otherwise.
+Create and cache the `LinearizationProblem` for the variables `outputs`, if it does not
+exist yet and `create_lin_prob` is set. `prn` prints progress. Returns `true` if a new
+problem was created.
 """
 function maybe_create_lin_prob!(sam, outputs; create_lin_prob=true, prn=true)
     if create_lin_prob && isnothing(sam.lin_prob)
@@ -520,59 +379,27 @@ function maybe_create_lin_prob!(sam, outputs; create_lin_prob=true, prn=true)
 end
 
 """
-    maybe_create_control_functions!(sam, outputs; ...)
+    has_custom_component(sam)
 
-Create and cache the control functions if they do not exist or if the outputs have changed.
-
-# Arguments
-- `sam::SymbolicAWEModel`: The main model object.
-- `outputs`: A vector of output variables for the control functions.
-- `create_control_func::Bool`: Flag to enable/disable creation.
-- `outputs_changed::Bool`: Flag indicating if the output vector has changed.
-- `prn::Bool`: Flag to enable/disable printing of progress messages.
-
-# Returns
-- `true` if new functions were created, `false` otherwise.
-"""
-function maybe_create_control_functions!(sam, outputs; create_control_func=false, prn=true)
-    if create_control_func && isnothing(sam.control_functions)
-        isnothing(sam.full_sys) && return false
-        isnothing(outputs) && return false
-        full_sys = something(sam.full_sys)
-        inputs = [sam.inputs...]
-        time = @elapsed result = generate_control_funcs(full_sys, inputs, outputs)
-        sam.control_functions = ControlFuncWithAttributes(; result...)
-        prn && println("\tCreated the control functions in $time seconds.")
-        return true
-    end
-    return false
-end
-
-"""
-    has_custom_component(sys_struct)
-
-Return `true` when the system has a non-default winch model or a wing using a
+Return `true` when the run `sam` has a non-default winch model or a wing using a
 custom aero model, in which case the compiled model cannot be reused from cache
 and must be rebuilt.
 """
-function has_custom_component(sys_struct)
-    any(!is_builtin_winch(winch.model.dynamics)
-        for winch in sys_struct.winches) && return true
-    any(!is_builtin_aero(wing.aero)
-        for wing in sys_struct.wings) && return true
-    return false
-end
+has_custom_component(sam) =
+    any(!is_builtin_winch(winch.model.dynamics) for winch in sam.definition.winches) ||
+    any(!is_builtin_aero(mode) for mode in sam.aero)
 
 """
     place!(sam::SymbolicAWEModel; reset_vel=true, kwargs...)
 
-Place the model's structure by its transforms
-([`place!`](@ref)`(sam.sys_struct, sam.transforms; kwargs...)`) and start its run there
-([`start_run!`](@ref)). `reset_vel=false` keeps the velocities the run holds.
+Place the model's own rows by its transforms with KiteGeometry's
+`place!(sam.definition, sam.transforms; kwargs...)` and start its run there
+([`start_run!`](@ref)). The definition the model was built from, and every other model
+built on it, stay where they were. `reset_vel=false` keeps the velocities the run holds.
 """
 function KiteGeometry.place!(sam::SymbolicAWEModel; reset_vel::Bool=true, kwargs...)
-    place!(sam.sys_struct, sam.transforms; kwargs...)
-    start_run!(sam.state; reset_vel)
+    place!(sam.definition, sam.transforms; kwargs...)
+    start_run!(sam; reset_vel)
     return nothing
 end
 
@@ -580,8 +407,8 @@ end
     init!(sam::SymbolicAWEModel; ...)
 
 Load or build the symbolic model, create the `ODEProblem` (and optionally the
-`LinearizationProblem` / control functions), serialize new builds to disk, and
-return a freshly initialized `ODEIntegrator` from `sam.state` as it stands. To
+`LinearizationProblem`), serialize new builds to disk, and
+return a freshly initialized `ODEIntegrator` from the run `sam` as it stands. To
 start from the design geometry again, [`place!`](@ref) the structure first.
 
 # Keyword Arguments
@@ -591,18 +418,20 @@ start from the design geometry again, [`place!`](@ref) the structure first.
   Defaults to [`default_autodiff`](@ref) of the backend. Ignored when `solver` is
   passed explicitly.
 - `linsolve`: factorization the default solver uses. Defaults to
-  [`default_linsolve`](@ref) of the backend. Ignored when `solver` is passed
+  [`default_linsolve`](@ref) of the backend and `sparse`. Ignored when `solver` is passed
   explicitly.
 - `prn`: print progress messages.
 - `remake`: force a full rebuild, ignoring any cached compiled model. `nothing`
   rebuilds when a custom winch/aero component is present (see
   [`has_custom_component`](@ref)) and reuses the cache otherwise.
 - `reload`: force reloading the serialized model from disk.
-- `outputs`: vector of output variables (used by linearization / control funcs).
-- `create_prob`, `create_lin_prob`, `create_control_func`: which artefacts to build.
-- `lin_vsm`: linearize the VSM aerodynamics after init.
+- `outputs`: vector of output variables of the linearization.
+- `create_prob`, `create_lin_prob`: which artefacts to build.
+- `lin_vsm`: solve the VSM aerodynamics from the run's circulation after init; `false`
+  keeps the forces and linearisation the model's engines last worked out, which for a run
+  resumed by [`update_from_sysstate!`](@ref) is not the logged run's linearisation.
 - `remake_vsm`: rebuild the VSM wing/aero from settings (after editing
-  `aero_geometry.yaml` etc.).
+  `aero_geometry.yaml` etc.), with the number of panels the model was built with.
 - `reset_integrator`: discard the existing integrator and build a fresh one, so no
   stale BDF history taints the next run.
 - `vsm_min_wind=0.5`: minimum |va| [m/s] for the initial VSM solve. Below this the
@@ -611,13 +440,12 @@ start from the design geometry again, [`place!`](@ref) the structure first.
   finite-difference Jacobian is coloured and its factorization sparse. The
   [`MonolithBackend`](@ref) takes MTK's structural pattern, the
   [`KernelBackend`](@ref) derives its own from the wiring
-  ([`state_sparsity`](@ref)). Part of the serialized model's name, so sparse and
-  dense builds are cached separately. `nothing` takes the backend's
+  ([`state_sparsity`](@ref)). Part of the model's key, so sparse and dense
+  builds are cached separately. `nothing` takes the backend's
   [`default_sparse`](@ref).
 - `analytic_jacobian=nothing`: give the solver a Jacobian instead of letting it
   differentiate the right-hand side numerically. `nothing` takes the backend's
-  [`default_analytic_jacobian`](@ref). Part of the serialized model's name, as
-  `sparse` is.
+  [`default_analytic_jacobian`](@ref). Part of the model's key, as `sparse` is.
 """
 function init!(sam::SymbolicAWEModel;
     solver=nothing, autodiff=default_autodiff(sam.backend), adaptive=true, prn=true,
@@ -625,24 +453,21 @@ function init!(sam::SymbolicAWEModel;
     outputs=nothing,
     create_prob::Bool=true,
     create_lin_prob::Bool=false,
-    create_control_func::Bool=false,
     lin_vsm::Bool=true,
-    remake_vsm::Bool=true,
+    remake_vsm::Bool=false,
     reset_integrator::Bool=true,
     vsm_min_wind=0.5,
     sparse::Union{Bool, Nothing}=nothing,
-    linsolve=default_linsolve(sam.backend),
+    linsolve=default_linsolve(sam.backend, something(sparse, default_sparse(sam.backend))),
     analytic_jacobian::Union{Bool, Nothing}=nothing
 )
     sparse = something(sparse, default_sparse(sam.backend))
     analytic_jacobian = something(analytic_jacobian,
                                   default_analytic_jacobian(sam.backend))
-    prn && @info "Initializing $(sam.state.name) model..."
-    sam.sys_struct isa SystemStructure || error(
-        "Equation generation requires SystemStructure, " *
-        "got $(typeof(sam.sys_struct)).")
+    prn && @info "Initializing $(sam.definition.metadata.name) model..."
+    isnothing(sam.set) && error("init!: $(sam.definition.metadata.name) has no settings")
     if isnothing(remake)
-        remake = has_custom_component(sam.state)
+        remake = has_custom_component(sam)
         remake && prn && @info "Custom winch/aero model detected; " *
             "forcing remake (custom component equations are not " *
             "captured by the model hash)."
@@ -654,17 +479,22 @@ function init!(sam::SymbolicAWEModel;
                 solver = QNDF(; autodiff, linsolve)
             else
                 if sam.set.solver != "FBDF"
-                    @warn "Unavailable solver for SymbolicAWEModel: $(sam.set.solver). Falling back to FBDF."
+                    @warn "Unavailable solver for SymbolicAWEModel: " *
+                        "$(sam.set.solver). Falling back to FBDF."
                 end
                 solver = FBDF(; autodiff, linsolve)
             end
         end
 
+        remake_vsm && remake_wing_aero!(sam)
+        sam.topology = run_topology(sam)
+        validate_station_modes(sam)
+        validate_point_carriers(sam)
         if !(sam.backend isa MonolithBackend)
             integrator = init_backend!(sam.backend, sam, solver;
-                adaptive, prn, remake_vsm, reset_integrator, vsm_min_wind,
+                adaptive, prn, reset_integrator, vsm_min_wind,
                 lin_vsm, sparse, analytic_jacobian, remake, reload)
-            prn && @info "$(sam.state.name) model initialized " *
+            prn && @info "$(sam.definition.metadata.name) model initialized " *
                 "($(nameof(typeof(sam.backend))))."
             return integrator
         end
@@ -677,22 +507,22 @@ function init!(sam::SymbolicAWEModel;
                 winch_force(t)[1:3]
             end
             outputs = Num[]
-            if length(sam.state.wings) > 0
+            if length(sam.definition.wings) > 0
                 push!(outputs, heading[1], angle_of_attack[1])
             end
-            if length(sam.state.winches) > 0
+            if length(sam.definition.winches) > 0
                 push!(outputs, tether_len[1], winch_force[1])
             end
         end
 
-        model_name = get_model_name(sam.set, sam.state; sparse,
-                                    analytic_jacobian, backend = sam.backend)
+        key = model_key(sam; sparse, analytic_jacobian)
+        model_name = get_model_name(sam, key)
         model_path = joinpath(KiteUtils.get_data_path(), model_name)
         prn && @info "Model bin name: $model_name"
-        loaded = load_serialized_model!(sam, model_path; remake, reload, prn)
+        loaded = load_serialized_model!(sam, model_path, key; remake, reload, prn)
         changed = false
         if !loaded
-            sam.inputs = create_sys!(sam, sam.state; prn)
+            sam.inputs = create_sys!(sam; prn)
             changed = true
         end
         outputs_changed = isnothing(sam.outputs) ||
@@ -700,19 +530,15 @@ function init!(sam::SymbolicAWEModel;
                             !all(string.(outputs) .== string.(sam.outputs))
         if outputs_changed
             sam.lin_prob = nothing
-            sam.control_functions = nothing
         end
         sam.outputs = outputs
         
         changed |= outputs_changed
         changed |= maybe_create_prob!(sam; create_prob, sparse, analytic_jacobian, prn)
         changed |= maybe_create_lin_prob!(sam, outputs; create_lin_prob, prn)
-        changed |= maybe_create_control_functions!(sam, outputs;
-            create_control_func, prn)
 
-        # Sync deserialized prob's flat parameters to the current sys_struct.
         if !isnothing(sam.prob)
-            sync_params!(sam.prob.param_sync, sam.prob.prob, sam.state)
+            sync_run_params!(sam.prob.param_sync, sam.prob.prob, sam)
         end
 
         if changed
@@ -720,8 +546,8 @@ function init!(sam::SymbolicAWEModel;
             serialize(model_path, sam.serialized_model)
         end
 
-        init_sys_struct!(sam.state, sam.set; remake_vsm, prn)
-        # reinit!(sam, prob) syncs the struct's ICs onto the problem; no rebuild needed.
+        init_wind!(sam)
+        # reinit!(sam, prob) syncs the run's initial state onto the problem; no rebuild.
         if create_prob && !isnothing(sam.prob)
             prob = something(sam.prob)
             reset_integrator |= reload
@@ -729,7 +555,7 @@ function init!(sam::SymbolicAWEModel;
                 adaptive, reset_integrator, lin_vsm, vsm_min_wind, prn)
         end
     end
-    prn && @info "$(sam.state.name) model initialized in $time seconds."
+    prn && @info "$(sam.definition.metadata.name) model initialized in $time seconds."
     return sam.integrator
 end
 
@@ -737,7 +563,7 @@ end
 """
     reinit!(sam, integrator; solver=integrator.alg, kwargs...) -> (ODEIntegrator, Bool)
 
-Reset `integrator`, which is `sam`'s own, from the current `SystemStructure`.
+Reset `integrator`, which is `sam`'s own, to the state of the run `sam` as it stands.
 `solver` defaults to the one `integrator` was built with, so the reset stays on the
 compiled right-hand side instead of forcing a second compilation at another
 Jacobian's element type. `kwargs` are those of
@@ -746,7 +572,7 @@ Jacobian's element type. `kwargs` are those of
 function reinit!(sam::SymbolicAWEModel,
         integrator::OrdinaryDiffEqCore.ODEIntegrator;
         solver = integrator.alg, kwargs...)
-    isnothing(sam.prob) && error("reinit!: $(sam.state.name) has no " *
+    isnothing(sam.prob) && error("reinit!: $(sam.definition.metadata.name) has no " *
         "ODEProblem; call init! first.")
     return reinit!(sam, sam.prob, solver; kwargs...)
 end
@@ -757,7 +583,9 @@ end
 Reset the ODE integrator from new initial conditions without rebuilding the
 symbolic model. See [`init!`](@ref) for `adaptive`, `reset_integrator`,
 `lin_vsm`, and `vsm_min_wind`. `prn` toggles the per-phase timing logs
-(integrator build / first-call JIT, initial aero solve).
+(integrator build / first-call JIT, initial aero solve). A fresh reset takes every
+parameter from `sam.definition`, so a value meant to outlast it is written there, not
+with [`set_run_value!`](@ref).
 """
 function reinit!(
     sam::SymbolicAWEModel,
@@ -773,12 +601,13 @@ function reinit!(
     existing = sam.integrator
     fresh = isnothing(existing) || !successful_retcode(existing.sol) || reset_integrator
     seed_set_values!(target) = isnothing(prob.set_set_values) ? nothing :
-        prob.set_set_values(target,
-            SimFloat[winch.set_value for winch in sam.state.winches])
+        prob.set_set_values(target, copy(sam.sysstate.set_torque))
     if fresh
+        # A fresh run starts from the run's state, not from an earlier integrator.
+        sam.integrator = nothing
         # A trailing reinit! would re-solve the DAE init and discard this synced state.
-        sync_params!(prob.param_sync, prob.prob, sam.state)
-        sync_initial!(prob.initial_sync, prob.prob, sam.state)
+        sync_run_params!(prob.param_sync, prob.prob, sam)
+        sync_initial!(prob.initial_sync, prob.prob, sam)
         seed_set_values!(prob.prob)
         prn && @info "JIT-compiling the RHS and building the integrator (first " *
             "solve; this is the slow step on large beams)…"
@@ -787,151 +616,20 @@ function reinit!(
             save_on=false, save_everystep=false)
         prn && @info "RHS compiled & integrator built in $(round(jit_time; digits=1)) s."
         sam.integrator = integrator
+        lin_vsm || apply_apparent_mass!(sam)
     else
         integrator = existing
-        sam.integrator = integrator
-        sync_params!(prob.param_sync, integrator, sam.state)
+        sync_aero_params!(prob.param_sync, integrator, sam)
         seed_set_values!(integrator)
         OrdinaryDiffEqCore.reinit!(integrator; reinit_dae=true)
     end
-    update_sys_struct!(prob, integrator, sam.state)
-    if lin_vsm && has_vsm_wing(sam.state)
+    update_run_state!(prob, integrator, sam)
+    if lin_vsm && has_vsm_wing(sam)
         prn && @info "Running initial VSM aero solve…"
-        aero_time = @elapsed refresh_aero!(sam; vsm_min_wind, cold_start=true)
+        aero_time = @elapsed refresh_aero!(sam; vsm_min_wind)
         prn && @info "Initial aero solved in $(round(aero_time; digits=1)) s."
-        sync_params!(prob.param_sync, integrator, sam.state)
+        sync_aero_params!(prob.param_sync, integrator, sam)
     end
-    validate_sys_struct(sam.state)  # Check for division-by-zero issues
+    validate_run(sam)
     return integrator, true
-end
-
-"""
-    get_set_hash(set::Settings; fields)
-
-Calculates a SHA1 hash for structural fields in the `Settings` object.
-This is used to check if a cached compiled model is still valid.
-
-# Structural Fields (affect symbolic equations):
-- `:segments`: Number of tether segments (affects state vector size)
-- `:model`: Kite model name (affects geometry)
-- `:foil_file`: Airfoil data file (affects VSM setup)
-- `:physical_model`: Free-form name of the physical model (affects geometry)
-- `:winch_model`: Winch dynamics model (affects winch equations)
-
-Anything read back from a struct at sync time stays out, so one build serves a sweep
-over it. That is every numeric setting the equations use — `:g_earth`, `:wind_vec`,
-`:cd_tether`, `:v_wind`, the profile law, initial conditions — since each enters
-as a flat parameter `sync_params!` refreshes from the run's `set`, not as a literal.
-
-# Runtime Fields (don't affect compilation, excluded from hash):
-- `:profile_law`: Wind profile law (evaluated at runtime via symbolic function)
-- `:elevation`: Initial conditions
-- Other runtime parameters
-"""
-function get_set_hash(set::Settings;
-        fields=[:segments, :model, :foil_file, :physical_model, :winch_model]
-    )
-    hash_acc = zeros(UInt8, 1)
-    for field in fields
-        value = getfield(set, field)
-        hash_acc = sha1(string((value, hash_acc)))
-    end
-    return hash_acc
-end
-
-"""
-    get_sys_struct_hash(state::SystemState)
-
-Calculates a SHA1 hash for the topology and structure of a run's `SystemStructure`.
-This is used to check if a cached compiled model is still valid.
-
-Includes all structural properties that affect the symbolic equations:
-- Point connectivity and types (STATIC, DYNAMIC, BODY_STATIC), including the
-  beam joint a BODY_STATIC point anchors to (selects which bodies enter its equations)
-- Segment connectivity
-- Station structure and types (STATIC, DYNAMIC)
-- Pulley constraints and types
-- Tether topology
-- Winch configuration
-- Wing topology, connectivity, aerodynamic model type (RIGID_DYNAMICS vs PARTICLE_DYNAMICS), and aero mode
-- The transform base point each wing's elevation and azimuth are measured from, and
-  the one each body damps against ([`damping_base`](@ref))
-- The wind mode, which decides whether the wind is a height profile or a per-point
-  parameter. Only [`PrescribedWind`](@ref) enters the hash, as one entry: its modes
-  build identical equations, and structures on the default [`ProfileWind`](@ref) keep
-  the cached models they already have.
-
-Excludes runtime-configurable properties like masses, lengths, stiffnesses.
-"""
-function get_sys_struct_hash(state::SystemState)
-    (; structure, transforms) = state
-    (; points, stations, segments, pulleys, tethers, winches, wings, bodies,
-       tubes) = structure
-    data_parts = []
-    for point in points
-        # nothing-vs-set gates whether drag/damping equations are emitted (structure,
-        # not value), so 0.0↔1.0 reuses the cached bin but adding/removing regenerates.
-        push!(data_parts, ("point", point.idx, point.wing_idx, point.body_idx,
-                           point.tube_idx, Int(point.type)))
-    end
-    for segment in segments
-        # Stiffness type selects the spring law (scalar k·Δ vs callable F(ε)).
-        stiff_type = segment.unit_stiffness isa Real ? "float" :
-                     string(typeof(segment.unit_stiffness))
-        push!(data_parts, ("segment", segment.idx, segment.point_idxs, stiff_type))
-    end
-    for station in stations
-        push!(data_parts, ("station", station.idx, station.point_idxs,
-                           Int(station.type), station.flap_body_idxs,
-                           station.flap_point_idxs))
-    end
-    for pulley in pulleys
-        push!(data_parts, ("pulley", pulley.idx, pulley.segment_idxs, Int(pulley.type)))
-    end
-    for tether in tethers
-        push!(data_parts, ("tether", tether.idx, tether.segment_idxs))
-    end
-    for winch in winches
-        push!(data_parts, ("winch", winch.idx, winch.tether_idxs))
-    end
-    for wing in wings
-        # Polar format sets the panel interpolant dimensionality baked into the bin.
-        polar_format = wing.aero isa AbstractVSMAero &&
-                       !isempty(wing.aero.vsm_aero.panels) ?
-            wing.aero.vsm_aero.panels[1].aero_model : nothing
-        # flow_curvature adds a moment term and the lag adds states, so both are
-        # structure; their constants are parameters, as is the apparent mass.
-        wing_data = ("wing", wing.idx, wing.station_idxs,
-                     Int(wing.dynamics_type),
-                     nameof(typeof(wing.aero)),
-                     aero_hash_id(wing.aero), polar_format,
-                     flow_curvature_enabled(wing), wagner_enabled(wing))
-
-        # Include wing reference points in hash
-        ref_hash(ref) = (ref.ids, ref.weights)
-        rp_hash(ref_points) = isnothing(ref_points) ? nothing :
-            (ref_hash(ref_points[1]), ref_hash(ref_points[2]))
-        origin_hash(origin) = isnothing(origin) ? nothing :
-            ref_hash(origin)
-        wing_data = (wing_data...,
-            rp_hash(wing.z_ref_points),
-            rp_hash(wing.y_ref_points),
-            origin_hash(wing.origin), transform_base_point(transforms, wing.idx))
-        push!(data_parts, wing_data)
-    end
-    per_point_wind(state) && push!(data_parts, ("wind_mode", :per_point))
-    for rigid_body in bodies
-        push!(data_parts, ("rigid_body", rigid_body.idx, Int(rigid_body.type),
-                           rigid_body.wing_idx, damping_base(state, rigid_body.idx)))
-    end
-    for tube in tubes
-        # Rigidity type selects the generated law (scalar vs callable of strain).
-        rigidity_types = [value isa Real ? "float" : string(typeof(value))
-                          for value in getfield.(Ref(tube.model),
-                                                 rigidity_fields(tube.model))]
-        push!(data_parts, ("tube", tube.idx, tube.body_a_idx, tube.body_b_idx,
-                           nameof(typeof(tube.model)), rigidity_types...))
-    end
-    content = string(data_parts)
-    return sha1(content)
 end

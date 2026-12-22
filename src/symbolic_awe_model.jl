@@ -1,16 +1,16 @@
 # Copyright (c) 2025 Bart van de Lint and Uwe Fechner
 # SPDX-License-Identifier: LGPL-3.0-only
 
-const LinType = @NamedTuple{A::Matrix{SimFloat}, B::Matrix{SimFloat}, C::Matrix{SimFloat}, D::Matrix{SimFloat}}
-const GetSetNothing = Union{AbstractIndexer, Nothing}
+const LinType = @NamedTuple{A::Matrix{SimFloat}, B::Matrix{SimFloat},
+                            C::Matrix{SimFloat}, D::Matrix{SimFloat}}
 
 """
     ScatterGroup{Fns, Views}
 
 One component group of an [`InplaceGetter`](@ref). `copyfns` is a tuple of
-`(state, view) -> _` closures, one per output array, each writing that array into the
-run state's columns; `views` is the matching tuple of zero-copy reshaped views into
-the getter's buffer.
+[`QuantityWriter`](@ref)s, one per output array, each writing that array into the run
+state's columns; `views` is the matching tuple of zero-copy reshaped views into the
+getter's buffer.
 """
 struct ScatterGroup{Fns, Views}
     copyfns::Fns
@@ -33,7 +33,7 @@ struct InplaceGetter{F, B, G}
     groups::G
 end
 
-"Apply each `(state, view)` copy closure of one group (tuple recursion)."
+"Apply each writer of one group to its view (tuple recursion)."
 @inline scatter_arrays(::Tuple{}, ::Tuple{}, state) = nothing
 @inline function scatter_arrays(copyfns::Tuple, views::Tuple, state)
     first(copyfns)(state, first(views))
@@ -51,15 +51,15 @@ end
 end
 
 """
-    (g::InplaceGetter)(integ, sys_struct)
+    (g::InplaceGetter)(integ, sam)
 
 Evaluate all component state at the integrator's current point and scatter it
-into `sys_struct` in place. Reads `integ.u`/`integ.p`/`integ.t` as direct fields;
+into the run `sam` in place. Reads `integ.u`/`integ.p`/`integ.t` as direct fields;
 this method is itself the function barrier that keeps the call allocation-free.
 """
-function (g::InplaceGetter)(integ, sys_struct)
+function (g::InplaceGetter)(integ, sam)
     g.fn(g.buf, integ.u, integ.p, integ.t)
-    scatter_groups(g.groups, sys_struct)
+    scatter_groups(g.groups, sam)
     return nothing
 end
 
@@ -70,22 +70,21 @@ A container for the main Ordinary Differential Equation (ODE) problem and its
 associated getter and setter functions for the full, nonlinear physical state.
 """
 @with_kw struct ProbWithAttributes{Prob, SetSetValues,
-                                  GetSetValues, GetAeroInput,
-                                  GetAllState, ParamSync, InitialSync}
+                                  GetSetValues, GetAllState,
+                                  ParamSync, InitialSync}
     "The ODE problem for the full nonlinear model."
     prob::Prob
 
     # Setters for the ODE
-    "Syncs flattened struct-field parameters into the flat buffer once per step."
+    "Syncs the run's parameters into the flat buffer once per step."
     param_sync::ParamSync
-    "Pushes the struct's initial conditions onto the problem's `Initial` params."
+    "Pushes the run's initial conditions onto the problem's `Initial` params."
     initial_sync::InitialSync
     "Setter for the control input values."
     set_set_values::SetSetValues
 
     # Getters for the ODE state
     get_set_values::GetSetValues
-    get_aero_input::GetAeroInput
     "One monolithic zero-alloc getter for all per-step component state."
     get_all_state::GetAllState
 end
@@ -122,37 +121,6 @@ $(TYPEDFIELDS)
 end
 
 """
-    @with_kw struct ControlFuncWithAttributes{FIP, FOOP, HIP, HOOP, DVS, PSYM}
-
-A container for callable control functions and their symbolic representations,
-generated from the full system model.
-
-$(TYPEDFIELDS)
-"""
-@with_kw struct ControlFuncWithAttributes{FIP, FOOP, HIP, HOOP, DVS, PSYM}
-    "In-place dynamics function f(dx, x, u, p, t)."
-    f_ip::FIP
-    "Out-of-place dynamics function dx = f(x, u, p, t)."
-    f_oop::FOOP
-    "In-place observation function h(y, x, u, p, t)."
-    h_ip::HIP
-    "Out-of-place observation function y = h(x, u, p, t)."
-    h_oop::HOOP
-    "Number of inputs (u)."
-    nu::Int
-    "Number of states (x)."
-    nx::Int
-    "Number of outputs (y)."
-    ny::Int
-    "The symbolic state vector."
-    dvs::DVS
-    "The symbolic parameter vector."
-    psym::PSYM
-    "The generated input-output system."
-    io_sys::ModelingToolkit.System
-end
-
-"""
     @with_kw mutable struct SerializedModel{...}
 
 A type-stable container for the compiled and serialized components of a
@@ -162,49 +130,89 @@ into nested attribute structs (`ProbWithAttributes`, etc.).
 $(TYPEDFIELDS)
 """
 @with_kw mutable struct SerializedModel{D<:AbstractVector}
-    set_hash::Vector{UInt8}
-    sys_struct_hash::Vector{UInt8}
+    "Key of what the model was compiled from ([`model_key`](@ref))."
+    key::Vector{UInt8} = UInt8[]
+    "The reader of each callable parameter and the type it was compiled for."
+    callables::Vector{Pair{Any, Any}} = Pair{Any, Any}[]
+    "The flattened parameters and the run values each reads."
+    param_registry::Union{Nothing, ParamRegistry} = nothing
+    "The initial-condition bindings and the run values each reads."
+    initial_registry::Union{Nothing, InitialRegistry} = nothing
     "Unsimplified system of the mtk model"
     full_sys::Union{ModelingToolkit.System, Nothing} = nothing
     defaults::D = Pair{Num, Any}[]
     "Symbolic representation of the control inputs."
     inputs::Union{Symbolics.Arr, Vector{Num}} = Num[]
-    "Outputs of the linearization and control function."
+    "Outputs of the linearization."
     outputs::Union{Symbolics.Arr, Vector{Num}} = Num[]
 
     "Container for the ODE problem and its getters/setters."
     prob::Union{ProbWithAttributes, Nothing} = nothing
     "Container for the linearization problem and its components."
     lin_prob::Union{LinProbWithAttributes, Nothing} = nothing
-    "Container for the control functions."
-    control_functions::Union{ControlFuncWithAttributes, Nothing} = nothing
 end
+
+"""
+    MonolithParameter(parameters)
+
+A parameter of the [`MonolithBackend`](@ref)'s integrator: every compiled parameter
+standing for it, all written alike.
+"""
+struct MonolithParameter
+    parameters::Vector{Any}
+end
+
+"""
+    KernelParameter(slots, elements)
+
+A parameter of the [`KernelBackend`](@ref)'s integrator: the `slots` of its numeric
+buffer standing for it, and the element of the value each holds, `0` for all of it.
+"""
+struct KernelParameter
+    slots::Vector{Int}
+    elements::Vector{Int}
+end
+
+"""Access to a parameter of a run's integrator, `nothing` for one it does not hold."""
+const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter}
 
 """
     mutable struct SymbolicAWEModel <: AbstractKiteModel
 
-The main state container for a kite power system model, built using `ModelingToolkit.jl`.
-
-Holds the physical structure (`SystemStructure`), the compiled model
-(`SerializedModel`), the atmospheric model, and the ODE integrator. Interact with it
-through [`init!`](@ref) and [`next_step!`](@ref) rather than through its fields.
-
-# Type Parameters
-- `S`: Scalar type, typically `SimFloat`.
-- `V`: Vector type, typically `KVec3`.
-- `P`: Number of tether points in the system.
+A run of a kite power system: its structure, a KiteGeometry `SystemDefinition`, the
+settings and aero modes it is flown with, its state and its integrator, built using
+`ModelingToolkit.jl`. Interact with it through [`init!`](@ref), [`next_step!`](@ref),
+[`run_value`](@ref) and [`set_run_value!`](@ref) rather than through its fields.
 
 $(TYPEDFIELDS)
 """
-@with_kw mutable struct SymbolicAWEModel{SS<:SystemStructure, SM<:SerializedModel} <: AbstractKiteModel
-    "Reference to the point mass system with points, segments, pulleys and tethers"
-    sys_struct::SS
-    "What the run holds of each component of `sys_struct`"
-    state::SystemState{SS} = SystemState(sys_struct)
+@with_kw mutable struct SymbolicAWEModel{SS<:SystemDefinition, SM<:SerializedModel,
+                                         ST<:SysState, TP<:NamedTuple} <: AbstractKiteModel
+    "The structure the run simulates"
+    definition::SS
+    "The run's settings; `nothing` for a model that only draws or places its structure"
+    set::Union{Nothing, Settings}
+    "The KiteGeometry transforms placing the run"
+    transforms::Rows{Transform}
+    "The VSM settings the wings' engines are built from"
+    vsm_set::Union{Nothing, VortexStepMethod.VSMSettings}
+    "The atmosphere of `set`"
+    am::Union{Nothing, AtmosphericModel}
+    "Where the wind comes from, a [`WindMode`](@ref)"
+    wind_mode::WindMode
+    "The aero mode of each wing, with its VSM engine where it has one"
+    aero::Vector{AbstractAeroModel}
+    "The run's state, a KiteUtils `SysState`"
+    sysstate::ST
+    "The lookups of the structure the run reads its items by ([`run_topology`](@ref))"
+    topology::TP
     "Container for the compiled and serialized model components"
-    serialized_model::SM # Now strongly typed
+    serialized_model::SM
     "The ODE integrator for the full nonlinear model"
     integrator::Union{OrdinaryDiffEqCore.ODEIntegrator, Nothing} = nothing
+    "Access to the integrator's parameters by the path each is read from"
+    parameter_access::Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess} =
+        Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess}()
     "Relative start time of the current time interval"
     t_0::SimFloat = 0.0
     "Number of next_step! calls"
@@ -213,10 +221,6 @@ $(TYPEDFIELDS)
     t_vsm::SimFloat  = zero(SimFloat)
     "Time spent in the ODE integration step"
     t_step::SimFloat = zero(SimFloat)
-    "Build-time flattened-parameter registry (transient, never serialized)."
-    param_registry::Any = nothing
-    "Build-time initial-condition registry (transient, never serialized)."
-    initial_registry::Any = nothing
     "Assembly/feature backend; defaults to [`MonolithBackend`](@ref)."
     backend::ModelBackend = default_backend()
 end
@@ -224,278 +228,203 @@ end
 """
     SAM_FIELDS
 
-Tuple of field names that are direct fields of `SymbolicAWEModel` (as opposed to fields
-delegated to the nested `serialized_model`). Used by `getproperty` and `setproperty!`
-to dispatch field access correctly.
+The fields of `SymbolicAWEModel`, as opposed to the properties `getproperty` and
+`setproperty!` take from its `serialized_model`.
 """
-const SAM_FIELDS = (:sys_struct, :state, :serialized_model, :integrator, :t_0, :iter, :t_vsm, :t_step, :param_registry, :initial_registry, :backend)
+const SAM_FIELDS = fieldnames(SymbolicAWEModel)
 
 """
     Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
 
-Overloads `getproperty` to allow direct access to fields within the nested `serialized_model`.
-This provides a convenient way to access compiled functions and other model
-components without explicitly referencing `sam.serialized_model`.
+A field of `sam`, else the property `sym` of its `serialized_model`: its compiled
+functions and other model components.
 """
-
 function Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
-    if sym in (:set, :am, :wind_mode, :transforms)
-        getfield(getfield(sam, :state), sym)
-    elseif sym in SAM_FIELDS
-        getfield(sam, sym)
-    else
-        getproperty(getfield(sam, :serialized_model), sym)
-    end
+    sym in SAM_FIELDS && return getfield(sam, sym)
+    return getproperty(getfield(sam, :serialized_model), sym)
 end
 
 """
     Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
 
-Overloads `setproperty!` to allow direct setting of fields within the nested `serialized_model`.
-This allows you to change properties of the compiled model as if they were
-fields of the `SymbolicAWEModel` itself.
+Set a field of `sam`, else the property `sym` of its `serialized_model`. A new
+`integrator` drops the access to the parameters of the previous one, and a new
+`serialized_model` or `prob` drops the integrator built from the previous one. Refuses a
+new `set`: a run's settings are changed in place.
 """
 function Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
-    if sym === :set
-        error("Cannot replace `set`: it is owned by the model's `state` " *
-              "(const field). Mutate fields directly, " *
-              "e.g. `sam.set.abs_tol = ...`.")
-    elseif sym in SAM_FIELDS
-        setfield!(sam, sym, val)
-    else
-        setproperty!(getfield(sam, :serialized_model), sym, val)
-    end
+    sym === :set && error("Cannot replace `set`, which `sam` was built with and compiled " *
+                          "for; mutate its fields instead, e.g. `sam.set.abs_tol = ...`.")
+    sym in (:integrator, :serialized_model, :prob) &&
+        empty!(getfield(sam, :parameter_access))
+    sym in (:serialized_model, :prob) && setfield!(sam, :integrator, nothing)
+    sym in SAM_FIELDS || return setproperty!(getfield(sam, :serialized_model), sym, val)
+    return setfield!(sam, sym, val)
 end
 
 """
-    SymbolicAWEModel(set::Settings, sys_struct::SystemStructure; transforms=Transform[],
-                     wind_mode=ProfileWind(), kwargs...)
+    SymbolicAWEModel(set, definition::SystemDefinition; transforms=Transform[],
+                     vsm_set=nothing, aero=Dict(), wind_mode=ProfileWind(), kwargs...)
 
-Constructs a `SymbolicAWEModel` from an existing `SystemStructure`, the KiteGeometry
-`transforms` that place it and the run's settings, which the model holds: `sam.set`,
-its atmosphere `sam.am`, `sam.wind_mode` and `sam.transforms`.
-
-This is the primary inner constructor. It takes a `SystemStructure` that defines the
-physical layout of the kite system and prepares it for symbolic model generation.
+A run of `definition`, placed by the KiteGeometry `transforms`, with the settings `set`,
+at its start from the pose `definition` is placed in ([`start_run!`](@ref)). The model
+holds rows of its own, a `copy` of `definition` in which each tether's
+`body_frame_damping` reaches its inner points ([`damp_tether_points!`](@ref)), which it
+never writes. Building it compiles nothing; [`init!`](@ref) does.
 
 # Arguments
-- `set::Settings`: Configuration parameters.
-- `sys_struct::SystemStructure`: The physical system definition.
-- `transforms`: The KiteGeometry transforms placing `sys_struct`, as
-  [`load_sys_struct_from_yaml`](@ref) returns them; their rates start the run moving.
+- `set`: The run's settings; `nothing` for a model that only draws or places its
+  structure.
+- `definition::SystemDefinition`: The physical system definition.
+- `transforms`: The KiteGeometry transforms placing `definition`, as KiteGeometry's
+  `load_authoring` returns them; their rates start the run moving.
+- `vsm_set`: The VSM settings the model's engines are built from; the project's
+  `vsm_settings` by default.
+- `aero`: The aero mode of each wing by its name, in place of the one its row names
+  ([`wing_aero_spec`](@ref)): a flat plate's own polars, or a mode's options.
 - `wind_mode::WindMode`: [`PerPointWind`](@ref) makes every point's `wind_vec` a
-  settable parameter instead of a height-profile output.
-- `kwargs...`: Further keyword arguments passed to the `SymbolicAWEModel` constructor.
-
-# Returns
-- `SymbolicAWEModel`: A model ready for symbolic equation generation via [`init!`](@ref).
+  settable parameter instead of a height-profile output, and [`TurbulentWind`](@ref)
+  writes it from the turbulent wind field.
+- `kwargs...`: Further fields of the `SymbolicAWEModel`, such as its `backend`.
 """
-function SymbolicAWEModel(
-    set::Settings,
-    sys_struct::SystemStructure;
-    transforms=Transform[],
-    wind_mode::WindMode=ProfileWind(),
-    kwargs...
-)
-    set.physical_model = sys_struct.name
-    set_hash = get_set_hash(set)
-    state = SystemState(sys_struct; set, transforms, wind_mode)
-    sys_struct_hash = get_sys_struct_hash(state)
-    # Initialize with an empty, but now fully typed, SerializedModel.
-    serialized_model = SerializedModel(; set_hash, sys_struct_hash)
-    return SymbolicAWEModel(; sys_struct, state, serialized_model, kwargs...)
+function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefinition;
+                          transforms=Transform[], vsm_set=nothing,
+                          aero=Dict{Symbol, AbstractAeroModel}(),
+                          wind_mode::WindMode=ProfileWind(), kwargs...)
+    definition = damp_tether_points!(copy(definition))
+    specs = [wing_aero_spec(wing, aero) for wing in definition.wings]
+    vsm_set = model_vsm_set(specs, set, vsm_set)
+    modes = AbstractAeroModel[model_aero(spec, wing,
+                                         length(station_indices(definition, wing_idx)), set,
+                                         vsm_set)
+                              for (wing_idx, (spec, wing)) in enumerate(zip(specs,
+                                                                     definition.wings))]
+    n_corners = n_aero_log_points(modes, definition)
+    P, counts = sysstate_counts(definition, n_corners, sum(n_vsm_panels, modes; init=0))
+    sam = SymbolicAWEModel(; definition, set,
+        transforms = Rows{Transform}(map(copy, transforms)), vsm_set,
+        am = isnothing(set) ? nothing : AtmosphericModel(set), wind_mode, aero = modes,
+        sysstate = SysState(P; counts..., precision=SimFloat),
+        topology = run_topology(definition, n_corners),
+        serialized_model = SerializedModel(), kwargs...)
+    start_lengths!(sam)
+    foreach(wing_idx -> setup_model_aero!(sam, wing_idx), eachindex(modes))
+    start_run!(sam)
+    check_tube_rigidities(sam)
+    return sam
+end
+
+"""`vsm_set`, else the project's `vsm_settings` for a run of `set` with wings flown with
+the aero mode `specs` of which one is VSM's."""
+function model_vsm_set(specs, set, vsm_set)
+    isnothing(vsm_set) || return vsm_set
+    (isnothing(set) || !any(spec -> spec isa AeroSpec, specs)) && return nothing
+    path = optional_project_file("vsm_settings")
+    return isnothing(path) ? nothing : VortexStepMethod.VSMSettings(path; data_prefix=false)
 end
 
 """
-    write_aero_forces!(ss, sys_struct) -> ss
+    sysstate_counts(sys, n_corners, panels) -> (P, counts)
+    sysstate_counts(sam) -> (P, counts)
 
-Fill `ss.aero_force_x/y/z` with the world-frame aerodynamic force each wing node
-carries, from its `point.aero_force_b`. A mode that stores none leaves its nodes at
-zero.
+The position slot count `P` and the keywords `counts` of `KiteUtils.SysState(P; ...)`
+for a run of definition `sys` whose wings log `n_corners` aero points and hold `panels`
+VSM panels, shared by its `sysstate` and the log frames written from it: its
+`gamma_distribution` holds the circulation of every VSM panel of its wings, in order.
 """
-function write_aero_forces!(ss::SysState, sys_struct::SystemState)
-    fill!(ss.aero_force_x, 0.0)
-    fill!(ss.aero_force_y, 0.0)
-    fill!(ss.aero_force_z, 0.0)
-    for wing in sys_struct.wings
-        rot = quaternion_to_rotation_matrix(wing.Q_b_to_w)
-        for point in wing_points(sys_struct, wing)
-            force = rot * point.aero_force_b
-            ss.aero_force_x[point.idx] += force[1]
-            ss.aero_force_y[point.idx] += force[2]
-            ss.aero_force_z[point.idx] += force[3]
-        end
-    end
-    return ss
+function sysstate_counts(sys, n_corners, panels)
+    counts = (wings = length(sys.wings), orients = n_orient_frames(sys),
+              deflections = n_flap_deflections(sys), pulleys = length(sys.pulleys),
+              winches = length(sys.winches), tethers = length(sys.tethers),
+              segments = length(sys.segments), panels)
+    return position_slots(sys, n_corners).total, counts
 end
+sysstate_counts(sam::SymbolicAWEModel) = sysstate_counts(sam.definition,
+    length(sam.topology.slots.panel_corners), sum(n_vsm_panels, sam.aero; init=0))
 
 """
-    update_sys_state!(ss::SysState, s::SymbolicAWEModel, zoom=1.0)
+    update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
 
-Update a `SysState` from the model's integrator: converts units (e.g. radians to
-degrees) and computes derived values like AoA. Roll, pitch and yaw are
-`KiteUtils.euler_KS(ss.orient)`.
+Update a `SysState` from the model's run, in its units, and compute derived values like
+side slip. Roll, pitch and yaw are `KiteUtils.euler_KS(ss.orient)`. Each body's pose, a
+wing's among them, is logged at its body slot and frame.
 
 # Arguments
 - `ss::SysState`: The state struct to be updated.
-- `s::SymbolicAWEModel`: The source model.
+- `sam::SymbolicAWEModel`: The source model.
 - `zoom::SimFloat=1.0`: A scaling factor for the position coordinates.
 """
 function update_sys_state!(ss::SysState, sam::SymbolicAWEModel, zoom=1.0)
-    ss.time = isnothing(sam.integrator) ? 0.0 : sam.integrator.t # Use integrator time
-    (; points, stations, winches, wings, tethers,
-       bodies) = sam.state
-
-    for (ti, tether) in enumerate(tethers)
-        ss.l_tether[ti] = tether.len
+    copy_quantity_columns!(ss, sam.sysstate, 0.0)
+    copyto!(ss.gamma_distribution, sam.sysstate.gamma_distribution)
+    if zoom != 1
+        ss.X .*= zoom
+        ss.Y .*= zoom
+        ss.Z .*= zoom
     end
-    for winch in winches
-        isempty(winch.tether_idxs) && continue
-        ss.v_reelout[winch.idx] = winch.vel
-        ss.winch_force[winch.idx] = norm(winch.force)
-        ss.set_torque[winch.idx] = winch.set_value
+    ss.time = isnothing(sam.integrator) ? 0.0 : sam.integrator.t
+    sys = sam.definition
+    value(collection, i, quantity) = run_value(sam, Val(collection), i, Val(quantity))
+    for i in eachindex(sys.winches)
+        ss.winch_force[i] = norm(value(:winches, i, :force))
     end
-    # Unlike flap_angle, these are the integrated state itself.
-    for station in stations
-        ss.twist_angles[station.idx] = station.twist
-        ss.twist_vel[station.idx] = station.twist_ω
+    if length(sys.wings) > 0
+        body_idx = wing_body(sam, 1)
+        ss.acc = norm(value(:bodies, body_idx, :acc_w))
+        ss.turn_rates .= value(:bodies, body_idx, :ω_b)
+        ss.v_app = norm(wing_apparent_wind(sam, 1))
+        ss.v_wind_kite .= value(:bodies, body_idx, :wind_vec)
+        ss.side_slip = ss.v_app > 1e-6 ? calc_side_slip(sam, 1) : NaN
+        ss.vel_kite .= value(:bodies, body_idx, :vel_w)
     end
-    if length(wings) > 0
-        wing = wings[1]
-        ss.acc = norm(wing.acc_w) # Use the norm of the wing's acceleration vector
-        ss.orient .= wing.Q_b_to_w
-        ss.turn_rates .= wing.turn_rate
-        ss.elevation = wing.elevation
-        ss.azimuth = wing.azimuth
-        ss.heading = wing.heading
-        ss.course = wing.course
-        # Apparent Wind and Aerodynamics
-        ss.v_app = norm(wing.va_b)
-        ss.v_wind_kite .= wing.wind_vec
-        # Calculate AoA and Side Slip from apparent wind in body frame
-        if ss.v_app > 1e-6 # Avoid division by zero
-            ss.AoA = calc_aoa(wing.aero, wing)
-            ss.side_slip = calc_side_slip(wing)
-        else
-            ss.AoA = NaN       # Apparent wind too small to define AoA
-            ss.side_slip = NaN # Side slip not defined for zero apparent wind
-        end
-        ss.aero_force_KA .= wing.aero_force_b
-        ss.aero_moment_KA .= wing.aero_moment_b
-        ss.vel_kite .= wing.vel_w
+    corner_idx = length(sys.points)
+    for (wing_idx, mode) in enumerate(sam.aero)
+        corner_idx = write_aero_log_points!(mode, sam, wing_idx, ss, corner_idx, zoom)
     end
-    for point in points
-        ss.X[point.idx] = point.pos_w[1] * zoom
-        ss.Y[point.idx] = point.pos_w[2] * zoom
-        ss.Z[point.idx] = point.pos_w[3] * zoom
-        ss.VX[point.idx] = point.vel_w[1]
-        ss.VY[point.idx] = point.vel_w[2]
-        ss.VZ[point.idx] = point.vel_w[3]
-        ss.drag_force_x[point.idx] = point.drag_force[1]
-        ss.drag_force_y[point.idx] = point.drag_force[2]
-        ss.drag_force_z[point.idx] = point.drag_force[3]
-    end
-    for segment in sam.state.segments
-        ss.spring_force[segment.idx] = segment.force
-    end
-    write_aero_forces!(ss, sam.state)
-
-    # Store per-mode aero log points (e.g. VSM panel corners) in world frame
-    corner_idx = length(points)
-    for wing in wings
-        corner_idx = write_aero_log_points!(wing.aero, wing, sam.state,
-                                            ss, corner_idx, zoom)
-    end
-    write_flap_deflections!(ss, sam.state)
-
-    # Orientation frames are ordered wings-first, then bodies (slots after corners).
-    slots = position_slots(sam.state)
-    n_wings = length(wings)
-    for wing in wings
-        # frame 1 == legacy `orient`
-        write_body_state!(ss, wing, slots.wings[wing.idx], wing.idx, zoom)
-    end
-    for rigid_body in bodies
-        write_body_state!(ss, rigid_body, slots.bodies[rigid_body.idx],
-                          n_wings + rigid_body.idx, zoom)
-    end
-    for pulley in sam.state.pulleys
-        ss.pulley_len[pulley.idx] = pulley.len
-        ss.pulley_vel[pulley.idx] = pulley.vel
-    end
-
+    write_flap_deflections!(ss, sam)
     ss.v_wind_gnd .= sam.set.wind_vec
     nothing
 end
 
 """
-    write_body_state!(ss, body, slot, frame, zoom)
+    position_slots(sys, n_corners) -> NamedTuple
 
-Store a body's pose and rates: position and velocity in `X/Y/Z` and `VX/VY/VZ`
-at `slot`, orientation and turn rate in `orients` and `turn_rate_x/y/z` at
-`frame`. Wings occupy both a wing slot and a body slot, so both are written.
+Index layout of a `SysState`'s `X/Y/Z` position arrays for a run of definition `sys`
+whose wings log `n_corners` aero points: structural `points`, then the aero log
+`panel_corners`, then `bodies`, a wing's body logging the wing's pose. Each field is the
+`UnitRange` of slots for that group (empty if none); `total` is the position count.
+Body `body_idx` uses orientation frame (`orients`) `body_idx`. A run holds its layout in
+`sam.topology.slots`.
 """
-function write_body_state!(ss, body, slot, frame, zoom)
-    ss.X[slot] = body.pos_w[1] * zoom
-    ss.Y[slot] = body.pos_w[2] * zoom
-    ss.Z[slot] = body.pos_w[3] * zoom
-    ss.VX[slot], ss.VY[slot], ss.VZ[slot] = body.vel_w
-    ss.orients[frame] .= body.Q_b_to_w
-    ss.turn_rate_x[frame] = body.ω_b[1]
-    ss.turn_rate_y[frame] = body.ω_b[2]
-    ss.turn_rate_z[frame] = body.ω_b[3]
-    return nothing
-end
-
-"""
-    position_slots(sys_struct) -> NamedTuple
-
-Index layout of a `SysState`'s `X/Y/Z` position arrays for this model:
-structural `points`, then VSM `panel_corners`, then `wings` origins, then
-standalone rigid `bodies` origins. Each field is the `UnitRange` of slots for
-that group (empty if none); `total` is the position count. Orientation frames
-(`orients`) are laid out wings-first, then bodies — i.e. wing `w` uses frame
-`w`, rigid body `b` uses frame `n_wings + b`.
-
-```julia
-slots = position_slots(sam.state)
-sam.state.bodies[2]  # logged at X/Y/Z slot slots.bodies[2]
-```
-"""
-function position_slots(sys_struct)
-    n_points = length(sys_struct.points)
-    n_corners = count_aero_log_points(sys_struct.wings)
-    n_wings = length(sys_struct.wings)
-    n_bodies = length(sys_struct.bodies)
-    base_wings = n_points + n_corners
-    base_bodies = base_wings + n_wings
+function position_slots(sys, n_corners)
+    n_points = length(sys.points)
+    n_bodies = length(sys.bodies)
+    base_bodies = n_points + n_corners
     return (points        = 1:n_points,
-            panel_corners = (n_points + 1):(n_points + n_corners),
-            wings         = (base_wings + 1):(base_wings + n_wings),
+            panel_corners = (n_points + 1):base_bodies,
             bodies        = (base_bodies + 1):(base_bodies + n_bodies),
             total         = base_bodies + n_bodies)
 end
 
-"""Number of orientation frames (wings + rigid bodies, at least 1)."""
-n_orient_frames(sys_struct) = max(1,
-    length(sys_struct.wings) + length(sys_struct.bodies))
+"""Number of orientation frames, one per body, at least 1."""
+n_orient_frames(sys) = max(1, length(sys.bodies))
 
 """
-    SysState(s::SymbolicAWEModel, zoom=1.0)
+    SysState(sam::SymbolicAWEModel, zoom=1.0)
 
 Construct a `SysState` holding the current state of the model.
 
 # Arguments
-- `s::SymbolicAWEModel`: The source model.
+- `sam::SymbolicAWEModel`: The source model.
 - `zoom::SimFloat=1.0`: A scaling factor for the position coordinates.
 
 # Returns
 - `SysState`: A new state struct representing the current model state.
 """
-function SysState(s::SymbolicAWEModel, zoom=1.0; precision=KiteUtils.MyFloat)
-    P, counts = sysstate_counts(s.state)
+function SysState(sam::SymbolicAWEModel, zoom=1.0; precision=KiteUtils.MyFloat)
+    P, counts = sysstate_counts(sam)
     ss = SysState(P; counts..., precision)
-    update_sys_state!(ss, s, zoom)
+    update_sys_state!(ss, sam, zoom)
     ss
 end
 
@@ -517,39 +446,40 @@ appropriate size.
 
 # Example
 ```julia
-logger = Logger(sam, 1000)  # Instead of Logger(length(sam.state.points), 1000)
+logger = Logger(sam, 1000)
 ```
 """
 function KiteUtils.Logger(sam::SymbolicAWEModel, steps::Int;
                           precision=KiteUtils.MyFloat)
-    P, counts = sysstate_counts(sam.state)
+    P, counts = sysstate_counts(sam)
     return Logger(P, steps; counts..., precision)
 end
 
 """
-    next_step!(s::SymbolicAWEModel, integrator::ODEIntegrator; set_values, dt, vsm_interval)
+    next_step!(sam::SymbolicAWEModel, integrator::ODEIntegrator;
+               set_values, dt, vsm_interval)
 
 Take a simulation step, using the provided integrator.
 """
 function next_step!(
-    s::SymbolicAWEModel,
+    sam::SymbolicAWEModel,
     integrator::OrdinaryDiffEqCore.ODEIntegrator;
-    set_values=nothing, dt=1/s.set.sample_freq,
+    set_values=nothing, dt=1/sam.set.sample_freq,
     vsm_interval=1, vsm_min_wind=0.5, vsm_warn_on_fail=false
 )
-    !(s.integrator === integrator) && error(
+    !(sam.integrator === integrator) && error(
         "The ODEIntegrator doesn't belong to " *
         "the SymbolicAWEModel")
-    next_step!(s; set_values, dt, vsm_interval, vsm_min_wind, vsm_warn_on_fail)
+    next_step!(sam; set_values, dt, vsm_interval, vsm_min_wind, vsm_warn_on_fail)
 end
 
 """
-    next_step!(s::SymbolicAWEModel; set_values, dt,
+    next_step!(sam::SymbolicAWEModel; set_values, dt,
                vsm_interval, vsm_min_wind, vsm_warn_on_fail)
 
 Advance the simulation by one time step, optionally
 updating control inputs and re-linearizing the VSM
-model, then update the `SystemStructure` from the ODE
+model, then update `sam.sysstate` from the ODE
 integrator. Under [`TurbulentWind`](@ref) the winds are
 sampled at the start of the step and held through it.
 Errors on an unstable solver retcode.
@@ -557,7 +487,7 @@ Errors on an unstable solver retcode.
 # Keyword Arguments
 - `set_values=nothing`: Control input values.
     If `nothing`, current values are used.
-- `dt=1/s.set.sample_freq`: Time step size [s].
+- `dt=1/sam.set.sample_freq`: Time step size [s].
 - `vsm_interval=1`: Steps between VSM
     re-linearization. 0 disables re-linearization.
 - `vsm_min_wind=0.5`: Minimum apparent wind [m/s] for
@@ -578,18 +508,16 @@ function next_step!(sam::SymbolicAWEModel;
     if isnothing(integrator)
         error("next_step! called before init!: integrator is not initialized")
     end
-    if (isnothing(set_values))
-        set_values = [winch.set_value
-            for winch in sam.state.winches]
+    if isnothing(set_values)
+        set_values = copy(sam.sysstate.set_torque)
     end
     if prob isa ProbWithAttributes && !isnothing(prob.set_set_values)
         prob.set_set_values(integrator, set_values)
     end
-    if sam.state.wind_mode isa TurbulentWind
-        update_turbulent_wind!(sam.state, integrator.t)
-    end
+    sam.wind_mode isa TurbulentWind && update_turbulent_wind!(sam, integrator.t)
     if prob isa ProbWithAttributes
-        sync_params!(prob.param_sync, integrator, sam.state)
+        sync! = has_vsm_wing(sam) ? sync_params! : sync_aero_params!
+        sync!(prob.param_sync, integrator, sam)
     end
 
     sam.t_0 = integrator.t
@@ -603,12 +531,11 @@ function next_step!(sam::SymbolicAWEModel;
     end
     sam.iter += 1
     if prob isa ProbWithAttributes
-        update_sys_struct!(prob, integrator, sam.state)
-        if vsm_interval != 0 && sam.iter % vsm_interval == 0 &&
-                has_vsm_wing(sam.state)
+        update_run_state!(prob, integrator, sam)
+        if vsm_interval != 0 && sam.iter % vsm_interval == 0 && has_vsm_wing(sam)
             sam.t_vsm = @elapsed begin
                 refresh_aero!(sam; vsm_min_wind, vsm_warn_on_fail)
-                sync_params!(prob.param_sync, integrator, sam.state)
+                sync_aero_params!(prob.param_sync, integrator, sam)
             end
         end
     end
@@ -616,74 +543,26 @@ function next_step!(sam::SymbolicAWEModel;
 end
 
 """
-    update_sys_struct!(s::SymbolicAWEModel, sys_struct::SystemState, integ=s.integrator)
+    update_run_state!(prob::ProbWithAttributes, integ::ODEIntegrator, sam)
 
-Update the high-level `SystemStructure` from the integrator state vector, through the
-generated getter functions.
+Write the state of `integ` into the run `sam`'s `SysState`, through the generated
+getter of `prob`.
 """
-function update_sys_struct!(prob::ProbWithAttributes,
-                            integ::OrdinaryDiffEqCore.ODEIntegrator, sys_struct)
-    prob.get_all_state(integ, sys_struct)
+function update_run_state!(prob::ProbWithAttributes,
+                           integ::OrdinaryDiffEqCore.ODEIntegrator, sam)
+    prob.get_all_state(integ, sam)
     return nothing
 end
 
 """
-    get_model_name(set::Settings, sys_struct::SystemStructure; precompile=false,
-                   sparse=false, analytic_jacobian=false, backend=MonolithBackend())
+    get_model_name(sam::SymbolicAWEModel, key) -> String
 
-Constructs a unique filename for the serialized model based on its configuration.
-The filename includes the SymbolicAWEModels version, Julia version, physical model,
-wing type, dynamics type, and component counts to ensure that the correct cached
-model is loaded. `sparse`, `analytic_jacobian` and `backend` are part of the name
-because the cached `ODEProblem` carries its Jacobian prototype, its Jacobian and its
-backend's assembly, so those builds are different artefacts; naming them apart keeps
-all of them on disk rather than invalidating one with the other.
+The file name of the model serialized for the run `sam` under its [`model_key`](@ref)
+`key`: the SymbolicAWEModels and Julia versions, the system's name and the key.
 """
-function get_model_name(set::Settings, sys_struct::SystemState; precompile=false,
-                        sparse=false, analytic_jacobian=false,
-                        backend=MonolithBackend())
-    suffix = ""
-    pkg_ver = pkgversion(SymbolicAWEModels)
-    ver = "$(VERSION.major).$(VERSION.minor)"
-    if precompile
-        suffix = ".default"
-    end
-
-    # Determine wing type and aero mode
-    dynamics_types = [wing.dynamics_type for wing in sys_struct.wings]
-    dynamics_type_str = if isempty(dynamics_types)
-        "no_wing"
-    elseif all(wt -> wt === RIGID_DYNAMICS, dynamics_types)
-        "rigid"
-    elseif all(wt -> wt === PARTICLE_DYNAMICS, dynamics_types)
-        "particle"
-    else
-        "mixed"
-    end
-
-    aero_tags = unique(aero_mode_tag(wing.aero) for wing in sys_struct.wings)
-    aero_mode_str = if isempty(aero_tags)
-        ""
-    elseif length(aero_tags) == 1
-        only(aero_tags)
-    else
-        "mixed_aero_modes"
-    end
-
-    dynamics_type = "dynamic"
-
-    # Count components
-    n_points = length(sys_struct.points)
-    n_segments = length(sys_struct.segments)
-    n_stations = length(sys_struct.stations)
-    n_wings = length(sys_struct.wings)
-    n_winches = length(sys_struct.winches)
-    n_bodies = length(sys_struct.bodies)
-    body_tag = n_bodies > 0 ? "_$(n_bodies)bdy" : ""
-    sparse_tag = sparse ? "_sparse" : ""
-    jacobian_tag = analytic_jacobian ? "_analytic" : ""
-
-    return "model_v$(pkg_ver)_jl$(ver)_$(set.physical_model)_$(dynamics_type_str)_$(aero_mode_str)_$(dynamics_type)_$(n_points)pnt_$(n_segments)seg_$(n_stations)grp_$(n_wings)wng_$(n_winches)wch$(body_tag)$(sparse_tag)$(jacobian_tag)$(backend_tag(backend)).bin$suffix"
+function get_model_name(sam::SymbolicAWEModel, key)
+    version = "v$(pkgversion(SymbolicAWEModels))_jl$(VERSION.major).$(VERSION.minor)"
+    return "model_$(version)_$(sam.definition.metadata.name)_$(bytes2hex(key)[1:16]).bin"
 end
 
 """
@@ -691,91 +570,71 @@ end
 
 Calculates the torque for each winch that results in zero acceleration (steady state).
 """
-function calc_steady_torque(sam::SymbolicAWEModel)
-    return calc_steady_torque(sam.state)
-end
-function calc_steady_torque(sys_struct::SystemState)
-    torques = [-winch.drum_radius / winch.gear_ratio * norm(winch.force) +
-               winch.friction for winch in sys_struct.winches]
-    return torques
-end
+calc_steady_torque(sam::SymbolicAWEModel) =
+    [-run_value(sam, :winches, i, :drum_radius) / run_value(sam, :winches, i, :gear_ratio) *
+     norm(run_value(sam, :winches, i, :force)) + run_value(sam, :winches, i, :friction)
+     for i in eachindex(sam.definition.winches)]
 
 """
-    calc_winch_force(sys, winch_vel, winch_acc, set_values)
+    calc_heading(sam::SymbolicAWEModel)
 
-Calculate the tensile force on each winch tether from its motion and
-motor torque, using the default-component motor dynamics inverted for
-the force connector.
-
-Reads `friction` from the live winch struct (populated each step from
-the component output), so the formula matches whatever the component
-reported even if the component overrides friction.
+Heading angles [rad] of the wings of `sam`, one per wing, by the tangential sphere frame
+method.
 """
-function calc_winch_force(sys::SystemState,
-        winch_vel, winch_acc, set_values)
-    winches = sys.winches
-    winch_force = zeros(length(winches))
-    for i in eachindex(winches)
-        (; gear_ratio, drum_radius, inertia_total, friction) = winches[i]
-        ratio = drum_radius / gear_ratio
-        α_motor = winch_acc[i] / ratio
-        tau_total = α_motor * inertia_total
-        winch_force[i] = (-set_values[i] + tau_total + friction) / ratio
-    end
-    return winch_force
-end
+calc_heading(sam::SymbolicAWEModel) =
+    [calc_heading(body_rotation(sam, body_idx), run_value(sam, :bodies, body_idx, :pos_w))
+     for body_idx in (wing_body(sam, wing_idx)
+                      for wing_idx in eachindex(sam.definition.wings))]
 
 """
-    calc_aoa(s::SymbolicAWEModel)
+    calc_aoa(sam::SymbolicAWEModel)
 
 Angle of attack [rad] of the first wing, dispatched on its aero mode
-([`calc_aoa(::AbstractAeroModel, wing)`](@ref)). `NaN` if the mode defines no AoA.
+([`calc_aoa(::AbstractAeroModel, sam, wing_idx)`](@ref)). `NaN` if the mode defines no AoA.
 """
-function calc_aoa(sam::SymbolicAWEModel)
-    wing = sam.state.wings[1]
-    return calc_aoa(wing.aero, wing)
-end
+calc_aoa(sam::SymbolicAWEModel) = calc_aoa(sam.aero[1], sam, 1)
 
 """
-    unstretched_length(s::SymbolicAWEModel)
+    unstretched_length(sam::SymbolicAWEModel)
 
 Returns the unstretched tether length [m] for each tether.
 """
-unstretched_length(sam::SymbolicAWEModel) = [tether.len for tether in sam.state.tethers]
+unstretched_length(sam::SymbolicAWEModel) = copy(sam.sysstate.l_tether)
 
 """
-    tether_length(s::SymbolicAWEModel)
+    tether_length(sam::SymbolicAWEModel)
 
 Returns the current stretched tether length [m] for each tether.
 """
-tether_length(sam::SymbolicAWEModel) = [tether.stretched_len for tether in sam.state.tethers]
+tether_length(sam::SymbolicAWEModel) =
+    [tether_stretched_length(sam, i) for i in eachindex(sam.definition.tethers)]
 
 """
-    calc_height(s::SymbolicAWEModel)
+    calc_height(sam::SymbolicAWEModel)
 
 Returns the height (z-position) [m] of the wing.
 """
-calc_height(sam::SymbolicAWEModel) = sam.state.wings[1].pos_w[3]
+calc_height(sam::SymbolicAWEModel) = run_value(sam, :wings, 1, :pos_w)[3]
 
 """
-    winch_force(s::SymbolicAWEModel)
+    winch_force(sam::SymbolicAWEModel)
 
 Returns the winch force [N] for each winch.
 """
-winch_force(sam::SymbolicAWEModel) = [norm(winch.force) for winch in sam.state.winches]
+winch_force(sam::SymbolicAWEModel) =
+    [norm(winch_force_vector(sam, i)) for i in eachindex(sam.definition.winches)]
 
 """
-    spring_forces(s::SymbolicAWEModel)
+    spring_forces(sam::SymbolicAWEModel)
 
 Returns the spring force [N] for each tether segment.
 """
-spring_forces(sam::SymbolicAWEModel) = [segment.force for segment in sam.state.segments]
+spring_forces(sam::SymbolicAWEModel) = copy(sam.sysstate.spring_force)
 
 """
-    pos(s::SymbolicAWEModel)
+    pos(sam::SymbolicAWEModel)
 
 Returns a vector of the position vectors [m] for each point in the system.
 """
-pos(sam::SymbolicAWEModel) = [point.pos_w for point in sam.state.points]
-
-
+pos(sam::SymbolicAWEModel) =
+    [run_value(sam, :points, i, :pos_w) for i in eachindex(sam.definition.points)]
