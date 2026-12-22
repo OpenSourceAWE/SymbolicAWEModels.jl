@@ -738,6 +738,54 @@ function seed_per_point_wind!(sys_struct::SystemStructure)
     return nothing
 end
 
+"""
+    update_turbulent_wind!(sys_struct::SystemStructure, t)
+
+Write the wind of the turbulent field at time `t` [s] into every point's and wing's
+`wind_vec`, each sampled at its own position with the height raised to at least
+$(AtmosphericModels.MIN_TETHER_HEIGHT) m. With `set.use_turbulence == 0` it is the height
+profile's wind at that position. The winds of a [`TurbulentWind`](@ref) run.
+"""
+function update_turbulent_wind!(sys_struct::SystemStructure, t)
+    (; points, wings, set, am) = sys_struct
+    components = Iterators.flatten((points, wings))
+    if set.use_turbulence == 0
+        wind_factor = WindFactor(am, set.profile_law)
+        for component in components
+            component.wind_vec .= wind_factor(component.pos_w[3]) .* set.wind_vec
+        end
+        return nothing
+    end
+    (; positions, winds) = sys_struct.wind_mode::TurbulentWind
+    resize!(positions, length(points) + length(wings))
+    resize!(winds, length(positions))
+    for (i, component) in enumerate(components)
+        x, y, z = component.pos_w
+        positions[i] = SVec3(x, y, max(z, AtmosphericModels.MIN_TETHER_HEIGHT))
+    end
+    upwind_dir = deg2rad(set.upwind_dir)
+    get_wind!(winds, am, positions, t; upwind_dir, interpolate=true)
+    R_wind_to_w = wind_frame_to_enu(upwind_dir, deg2rad(set.upwind_elevation))
+    for (component, wind) in zip(components, winds)
+        component.wind_vec .= R_wind_to_w * wind
+    end
+    return nothing
+end
+
+"""
+    wind_frame_to_enu(upwind_dir, upwind_elevation)
+
+Rotation matrix from the wind-aligned frame of `AtmosphericModels.get_wind!` to the ENU
+world frame. Its columns are the along-wind axis, parallel to
+`wind_vec_from_angles(1, upwind_dir, upwind_elevation)`, the horizontal cross-wind axis
+and the axis completing the right-handed frame. Angles in [rad].
+"""
+function wind_frame_to_enu(upwind_dir, upwind_elevation)
+    along = wind_vec_from_angles(1.0, upwind_dir, upwind_elevation)
+    cross_wind = wind_vec_from_angles(1.0, upwind_dir - π/2, 0.0)
+    return hcat(along, cross_wind, along × cross_wind)
+end
+
 # ==================== PLACEMENT ==================== #
 
 """
@@ -813,13 +861,16 @@ end
 """
     init_wind!(sys_struct::SystemStructure, set::Settings)
 
-Set each wing's wind from the ground wind `set.wind_vec` at the wing's height, or
-seed every point and wing with it under [`PerPointWind`](@ref), and initialise each
-wing's aerodynamic operating point from that wind.
+Set each wing's wind from the ground wind `set.wind_vec` at the wing's height, seed
+every point and wing with it under [`PerPointWind`](@ref), or sample the turbulent
+field at `t = 0` under [`TurbulentWind`](@ref), and initialise each wing's aerodynamic
+operating point from that wind.
 """
 function init_wind!(sys_struct::SystemStructure, set::Settings)
     (; wings) = sys_struct
-    if per_point_wind(sys_struct)
+    if sys_struct.wind_mode isa TurbulentWind
+        update_turbulent_wind!(sys_struct, 0.0)
+    elseif per_point_wind(sys_struct)
         seed_per_point_wind!(sys_struct)
     else
         wind_factor = WindFactor(sys_struct.am, set.profile_law)
