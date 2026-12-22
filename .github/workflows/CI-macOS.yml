@@ -1,0 +1,109 @@
+# Separate from CI.yml, because GitHub fails a workflow run if one of its jobs gets no runner,
+# which happens regularly for macOS. `continue-on-error` does not prevent that.
+name: CI-macOS
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [auto-pr-created]
+  push:
+    branches:
+      - main
+    tags:
+      - '*'
+  pull_request:
+
+concurrency:
+  # Group runs by the workflow name and the branch or tag name
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Clone registries/packages directly from their git sources instead of the
+# Julia package server, which intermittently 404s on stale registry trees.
+env:
+  JULIA_PKG_SERVER: ""
+  # Registries stay out: Pkg refuses to update a restored, dirty clone (Pkg.jl#4557).
+  DEPOT_CACHE_PATHS: |
+    ~/.julia
+    !~/.julia/registries
+    !~/.julia/clones
+
+jobs:
+  test:
+    # The branch rules of main require this check by its name.
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ matrix.backend }} - ${{ github.event_name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      DEPOT_KEY: julia-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.version }}-coverage-false
+      MANIFEST: Manifest-v${{ matrix.version }}.toml.default
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          - '1.13'
+        os:
+          - macOS-latest
+        arch:
+          - aarch64
+        backend:
+          - monolith
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: julia-actions/setup-julia@v2
+        id: julia
+        with:
+          version: ${{ matrix.version }}
+          arch: ${{ matrix.arch }}
+
+      # There is no GL stack on the macOS runners, so GLMakie cannot build.
+      - name: Drop GLMakie
+        run: |
+          grep -v -E '^(GLMakie|MakieControlPlots) = ' test/Project.toml \
+            > test/Project.toml.tmp
+          mv test/Project.toml.tmp test/Project.toml
+
+      - name: Restore the Julia depot
+        id: depot
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.DEPOT_CACHE_PATHS }}
+          key: >-
+            ${{ env.DEPOT_KEY }}-${{ steps.julia.outputs.julia-version }}-${{
+            hashFiles(env.MANIFEST, 'test/Project.toml') }}
+          restore-keys: ${{ env.DEPOT_KEY }}-
+
+      - name: Prepare version-specific manifest
+        run: |
+          JULIA_VERSION=$(julia --version | awk '{print $3}' | cut -d'.' -f1,2)
+          DEFAULT="Manifest-v${JULIA_VERSION}.toml.default"
+          TARGET="Manifest-v${JULIA_VERSION}.toml"
+          if [ -f "$DEFAULT" ] && [ ! -f "$TARGET" ]; then
+            cp "$DEFAULT" "$TARGET"
+            echo "Copied $DEFAULT to $TARGET"
+          fi
+
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: false
+        env:
+          SYMAWE_TEST_BACKEND: ${{ matrix.backend }}
+
+      - name: Upload PNG plots as artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-plots-${{ matrix.os }}-julia${{ matrix.version }}-${{ matrix.arch }}-${{ matrix.backend }}
+          path: data/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Save the Julia depot
+        if: >-
+          ${{ !cancelled() && steps.depot.outputs.cache-hit != 'true' &&
+          (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.DEPOT_CACHE_PATHS }}
+          key: ${{ steps.depot.outputs.cache-primary-key }}
