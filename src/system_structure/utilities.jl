@@ -186,12 +186,20 @@ Give every point and every wing's body of the run `sam` the [`turbulent_wind`](@
 its own position and time `t` [s].
 """
 function update_turbulent_wind!(sam, t)
-    for collection in (:points, :wings)
-        items = eachindex(getproperty(sam.definition, collection))
-        positions = SVec3[run_value(sam, collection, i, :pos_w) for i in items]
-        for (i, wind) in zip(items, turbulent_wind(sam.am, positions, t))
-            set_run_value!(sam, collection, i, :wind_vec, wind)
-        end
+    set_turbulent_wind!(sam, Val(:points), eachindex(sam.definition.points), t)
+    set_turbulent_wind!(sam, Val(:wings), eachindex(sam.definition.wings), t)
+    return nothing
+end
+
+"""
+    set_turbulent_wind!(sam, collection::Val, items, t)
+
+[`update_turbulent_wind!`](@ref) for the `items` of one `collection` of the run `sam`.
+"""
+function set_turbulent_wind!(sam, collection::Val, items, t)
+    positions = SVec3[run_value(sam, collection, i, Val(:pos_w)) for i in items]
+    for (i, wind) in zip(items, turbulent_wind(sam.am, positions, t))
+        set_run_value!(sam, collection, i, Val(:wind_vec), wind)
     end
     return nothing
 end

@@ -63,6 +63,7 @@ SymbolicAWEModels.wing_wind_source
 SymbolicAWEModels.seed_per_point_wind!
 SymbolicAWEModels.PrescribedWind
 SymbolicAWEModels.update_turbulent_wind!
+SymbolicAWEModels.set_turbulent_wind!
 SymbolicAWEModels.turbulent_wind
 SymbolicAWEModels.wind_frame
 SymbolicAWEModels.calc_angle_of_attack
