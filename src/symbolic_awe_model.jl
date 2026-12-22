@@ -27,8 +27,7 @@ preallocated flat buffer reused each call; `groups` is a tuple of
 [`ScatterGroup`](@ref)s that write the freshly-computed buffer straight into the
 run state's columns. One spec drives both the buffer layout and the scatter.
 
-Mutable only to live on the heap: an immutable one would be copied there by the dynamic
-dispatch on the run's `SysState`, on every call.
+Mutable so that the dynamic dispatch on the run's `SysState` does not copy it.
 """
 mutable struct InplaceGetter{F, B, G}
     const fn::F
@@ -44,12 +43,7 @@ end
     return nothing
 end
 
-"""
-    scatter_groups(groups::Tuple, sam, sysstate)
-
-Scatter every group into `sysstate`, the `SysState` of the run `sam` (tuple recursion over
-the groups).
-"""
+"Scatter every group into the `sysstate` of the run `sam` (tuple recursion over the groups)."
 @inline scatter_groups(::Tuple{}, sam, sysstate) = nothing
 @inline function scatter_groups(groups::Tuple, sam, sysstate)
     group = first(groups)
@@ -74,9 +68,7 @@ end
 """
     scatter_state!(getter::InplaceGetter, sam, sysstate)
 
-Write the buffer of `getter` into `sysstate`, the `SysState` of the run `sam`; compiled for
-the type of `sysstate`, which `sam` does not hold, so that one dynamic dispatch covers all
-quantities.
+Write the buffer of `getter` into the `sysstate` of the run `sam`, compiled for its type.
 """
 scatter_state!(getter::InplaceGetter, sam, sysstate) =
     scatter_groups(getter.groups, sam, sysstate)
@@ -221,8 +213,8 @@ $(TYPEDFIELDS)
     "The aero mode of each wing, with its VSM engine where it has one"
     aero::Vector{AbstractAeroModel}
     """
-    The run's state, a KiteUtils `SysState`. Its sizes are type parameters, so its type is
-    left out of the run's: code taking the run is compiled once, not once per model size.
+    The run's state, a KiteUtils `SysState`: not a type parameter, so that code taking the
+    run is not compiled again for each model size.
     """
     sysstate::SysState
     "The lookups of the structure the run reads its items by ([`run_topology`](@ref))"

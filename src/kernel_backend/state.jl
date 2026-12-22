@@ -148,8 +148,7 @@ lengths, body poses, station twist, and every wing's reported scalars. It re-run
 output and observable maps for the integrator's current state first, since the last
 RHS evaluation need not correspond to it.
 
-Mutable only to live on the heap: an immutable one would be copied there by the dynamic
-dispatch on the run's `SysState`, on every call.
+Mutable so that the dynamic dispatch on the run's `SysState` does not copy it.
 """
 mutable struct KernelStateGetter{R}
     const rhs::R
@@ -340,8 +339,8 @@ end
 (getter::KernelStateGetter)(integrator, sam) =
     write_run_state!(getter, integrator, sam, sam.sysstate)
 
-"""Write the state of `integrator` into `sysstate`, the `SysState` of the run `sam`, with
-the readouts of `getter`; compiled for the type of `sysstate`."""
+"""Write the state of `integrator` into the `sysstate` of the run `sam`, compiled for its
+type."""
 function write_run_state!(getter::KernelStateGetter, integrator, sam, sysstate)
     scratch = refresh_outputs!(getter.rhs, integrator.u, integrator.p, integrator.t)
     output, observable, u = scratch.output, scratch.observable, integrator.u

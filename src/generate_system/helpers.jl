@@ -27,7 +27,7 @@ Serializable flat-param reader producing a [`WindFactor`](@ref) from a run's atm
 model.
 """
 struct WindFactorReader end
-(::WindFactorReader)(sam) = WindFactor(sam.am)
+(::WindFactorReader)(sam, _) = WindFactor(sam.am)
 
 """
     calc_angle_of_attack(va_wing_b)

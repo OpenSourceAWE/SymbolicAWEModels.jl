@@ -49,6 +49,9 @@ otherwise every step of the walk is a dynamic call that boxes both its argument
 and its result — while keeping the indices out of the type lets all components of
 one kind share a single compiled reader instead of one per index. A leading
 `(collection, index, quantity)` reads that item's [`run_value`](@ref).
+
+Every reader is called as `reader(sam, sysstate)`, with the run's `SysState` on its own,
+since the type of `sam` does not hold that of its `sysstate`.
 """
 struct PathReader{Fields, I <: Tuple}
     indices::I
@@ -74,16 +77,7 @@ end
 Base.getproperty(reader::PathReader, name::Symbol) =
     name === :path ? path_of(reader) : getfield(reader, name)
 
-(reader::PathReader)(sam) = read_run(reader, sam, getfield(sam, :sysstate))
-
-"""
-    read_run(reader, sam, sysstate)
-
-What `reader` reads from the run `sam`, whose `SysState` is `sysstate`: passed on its own,
-since `sam` does not hold its type. Readers of other kinds are called with `sam`.
-"""
-read_run(reader, sam, sysstate) = reader(sam)
-@generated function read_run(reader::PathReader{Fields}, sam, sysstate) where {Fields}
+@generated function (reader::PathReader{Fields})(sam, sysstate) where {Fields}
     walk, taken, start = :sam, 0, 1
     if length(Fields) >= 3 && Fields[1] isa Symbol &&
             hasfield(typeof(QUANTITIES), Fields[1]) && Fields[2] === nothing &&
@@ -165,12 +159,13 @@ leaf_param!(reg::ParamRegistry, path::Tuple, reader, value) =
     param_computed!(params, name, reader)
 
 Record in the `params` view the parameter `name` of a value that is not a plain field
-read, which `reader(sam)` computes (e.g. a [`WindFactorReader`](@ref) building a callable
+read, which `reader(sam, sysstate)` computes (e.g. a [`WindFactorReader`](@ref) building a callable
 wind-factor from the atmospheric model). `reader` must be a named struct (serialisable),
 not a closure over the run.
 """
 param_computed!(params, name::Symbol, reader) =
-    register_leaf!(params.reg, name, name, reader, reader(params.sam), (name,))
+    register_leaf!(params.reg, name, name, reader,
+                  reader(params.sam, params.sam.sysstate), (name,))
 
 # ==================== BUILD-TIME VIEW ==================== #
 
@@ -322,9 +317,7 @@ struct CopyReader{R, B}
     buffer::B
 end
 
-(reader::CopyReader)(sam) = (reader.buffer .= reader.reader(sam))
-read_run(reader::CopyReader, sam, sysstate) =
-    (reader.buffer .= read_run(reader.reader, sam, sysstate))
+(reader::CopyReader)(sam, sysstate) = (reader.buffer .= reader.reader(sam, sysstate))
 
 """
     StiffnessReader(reader)
@@ -335,9 +328,7 @@ struct StiffnessReader{R}
     reader::R
 end
 
-(reader::StiffnessReader)(sam) = to_float64(reader.reader(sam))
-read_run(reader::StiffnessReader, sam, sysstate) =
-    to_float64(read_run(reader.reader, sam, sysstate))
+(reader::StiffnessReader)(sam, sysstate) = to_float64(reader.reader(sam, sysstate))
 
 """The [`PathReader`](@ref) `reader` reads through, or `nothing` for a computed one."""
 path_reader(reader) = nothing
@@ -362,13 +353,10 @@ Readers are closures of many types, so a `Vector{Any}` of them costs a dynamic
 dispatch and a boxed return per element. Grouping by type lets
 [`sync_readers!`](@ref) take one dispatch per group and then run a fully inferred
 loop: at SK100 scale that is a dozen dispatches instead of 22756, twice a step.
-
-Mutable only to live on the heap: an immutable one would be copied there by the dynamic
-dispatch on the run's `SysState`, on every call.
 """
-mutable struct ReaderGroup{R}
-    const targets::Vector{Int}
-    const readers::Vector{R}
+struct ReaderGroup{R}
+    targets::Vector{Int}
+    readers::Vector{R}
 end
 
 """
@@ -394,18 +382,16 @@ function group_readers(targets, readers)
 end
 
 """
-    sync_readers!(group::ReaderGroup, destination, sam)
+    sync_readers!(group::ReaderGroup, destination, sam, sysstate)
 
 Write every reader of `group` into `destination` at its target index. Called with
-a concretely typed `group`, which is the function barrier the grouping exists for, and
-with the run's `sysstate`, whose type `sam` does not hold.
+a concretely typed `group` and `sysstate`, which is the function barrier the grouping
+exists for.
 """
-sync_readers!(group::ReaderGroup, destination, sam) =
-    sync_readers!(group, destination, sam, sam.sysstate)
 function sync_readers!(group::ReaderGroup, destination, sam, sysstate)
     targets, readers = group.targets, group.readers
     @inbounds for k in eachindex(targets)
-        destination[targets[k]] = read_run(readers[k], sam, sysstate)
+        destination[targets[k]] = readers[k](sam, sysstate)
     end
     return nothing
 end
@@ -574,7 +560,7 @@ sync_group!(::Nothing, target, sam) = nothing
 function sync_group!(group::ParamGroup, target, sam)
     buffer = group.buffer
     for reader_group in group.groups
-        sync_readers!(reader_group, buffer, sam)
+        sync_readers!(reader_group, buffer, sam, sam.sysstate)
     end
     group.setter(target, buffer)
     return nothing

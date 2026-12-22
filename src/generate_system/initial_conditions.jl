@@ -62,17 +62,15 @@ end
 """
     ElementReader(base, index)
 
-Serialisable reader returning the `index`-th element of `base(sam)`. Used
-to map an array-valued run quantity onto per-element `Initial` parameters
+Serialisable reader returning the `index`-th element of `base(sam, sysstate)`.
+Used to map an array-valued run quantity onto per-element `Initial` parameters
 (scalars are indexed at 1, which is a no-op).
 """
 struct ElementReader{R}
     base::R
     index::Int
 end
-(reader::ElementReader)(sam) = reader.base(sam)[reader.index]
-read_run(reader::ElementReader, sam, sysstate) =
-    read_run(reader.base, sam, sysstate)[reader.index]
+(reader::ElementReader)(sam, sysstate) = reader.base(sam, sysstate)[reader.index]
 path_reader(reader::ElementReader) = path_reader(reader.base)
 
 """
@@ -179,13 +177,13 @@ sync_initial!(::Nothing, prob, sam) = nothing
 function sync_initial!(sync::InitialSync, prob, sam)
     if sync.param_setter !== nothing
         @inbounds for k in eachindex(sync.param_readers)
-            sync.param_buffer[k] = sync.param_readers[k](sam)
+            sync.param_buffer[k] = sync.param_readers[k](sam, sam.sysstate)
         end
         sync.param_setter(prob, sync.param_buffer)
     end
     if sync.state_setter !== nothing
         @inbounds for k in eachindex(sync.state_readers)
-            sync.state_buffer[k] = sync.state_readers[k](sam)
+            sync.state_buffer[k] = sync.state_readers[k](sam, sam.sysstate)
         end
         sync.state_setter(prob, sync.state_buffer)
     end

@@ -274,14 +274,15 @@ Whether the run `sam` gives each callable parameter of `serialized_model` a valu
 type it was compiled for.
 """
 callables_fit(serialized_model::SerializedModel, sam) =
-    all(typeof(reader(sam)) === type for (reader, type) in serialized_model.callables)
+    all(typeof(reader(sam, sam.sysstate)) === type
+        for (reader, type) in serialized_model.callables)
 
 """
     callable_types(readers, sam) -> Vector{Pair}
 
 Each of the callable parameter `readers` with the type of the value it reads from `sam`.
 """
-callable_types(readers, sam) = Pair{Any, Any}[reader => typeof(reader(sam))
+callable_types(readers, sam) = Pair{Any, Any}[reader => typeof(reader(sam, sam.sysstate))
                                               for reader in readers]
 
 """

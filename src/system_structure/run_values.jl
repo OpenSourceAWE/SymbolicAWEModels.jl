@@ -307,30 +307,18 @@ siblings define it. A wing's quantity that is not its own is its body's.
 run_value(sam, collection::Symbol, id, quantity::Symbol) =
     run_value(sam, Val(collection), item_index(sam, collection, id), Val(quantity))
 
-@inline function run_value(sam, ::Val{C}, i::Int, ::Val{Q}) where {C, Q}
-    if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
-        return run_value(sam, Val(:bodies), wing_body(sam, i), Val(Q))
-    end
-    hasfield(typeof(getfield(QUANTITIES, C)), Q) ||
-        error("$C have no quantity $Q in a run")
-    return spec_value(getfield(getfield(QUANTITIES, C), Q), sam, Val(C), i, Val(Q))
-end
+@inline run_value(sam, collection::Val, i::Int, quantity::Val) =
+    run_value(sam, getfield(sam, :sysstate), collection, i, quantity)
 
-"""
-    run_value(sam, sysstate, collection::Val, i, quantity::Val)
-
-[`run_value`](@ref) reading the columns of `sysstate`, the `SysState` of the run `sam`,
-without a dynamic dispatch where the caller takes `sysstate` as an argument.
-"""
+# Taking the run's `sysstate` as an argument, since `sam` does not hold its type.
 @inline function run_value(sam, sysstate, ::Val{C}, i::Int, ::Val{Q}) where {C, Q}
     if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
         return run_value(sam, sysstate, Val(:bodies), wing_body(sam, i), Val(Q))
     end
     hasfield(typeof(getfield(QUANTITIES, C)), Q) ||
         error("$C have no quantity $Q in a run")
-    spec = getfield(getfield(QUANTITIES, C), Q)
-    spec isa Columns || return spec_value(spec, sam, Val(C), i, Val(Q))
-    return column_value(sysstate, column_names(spec), spec.slot(sam, i))
+    return spec_value(getfield(getfield(QUANTITIES, C), Q), sam, sysstate, Val(C), i,
+                      Val(Q))
 end
 
 """
@@ -358,10 +346,10 @@ function set_run_value!(sam, ::Val{C}, i::Int, ::Val{Q}, value) where {C, Q}
                            value)
 end
 
-@inline spec_value(spec::Columns{Names}, sam, ::Val, i, ::Val) where {Names} =
-    column_value(getfield(sam, :sysstate), Names, spec.slot(sam, i))
-spec_value(spec::Derived, sam, ::Val, i, ::Val) = spec.value(sam, i)
-spec_value(spec::Parameter, sam, ::Val{C}, i, ::Val{Q}) where {C, Q} =
+@inline spec_value(spec::Columns{Names}, sam, sysstate, ::Val, i, ::Val) where {Names} =
+    column_value(sysstate, Names, spec.slot(sam, i))
+spec_value(spec::Derived, sam, _, ::Val, i, ::Val) = spec.value(sam, i)
+spec_value(spec::Parameter, sam, _, ::Val{C}, i, ::Val{Q}) where {C, Q} =
     parameter_value(sam, (C, i, Q), () -> default_value(spec.default, sam, Val(C), i))
 
 """The value `default` gives item `i` of collection `C` before a run holds its own."""
@@ -370,8 +358,7 @@ default_value(default::Authored, sam, ::Val{C}, i) where {C} =
     something(getproperty(getproperty(getfield(sam, :definition), C)[i], default.column),
               default.fallback)
 
-"""Entry `slot` of the column `name` of the run's `sysstate`, whose type the run does not
-hold: asserted, so that code reading it is still inferred."""
+"""Entry `slot` of the column `name` of `sysstate`, inferred also where its type is not."""
 @inline column_entry_value(sysstate, name::Symbol, slot) =
     getfield(sysstate, name)[slot]::SimFloat
 
@@ -408,8 +395,8 @@ end
 """
     column_entry(sam, sysstate, collection::Val, i, quantity::Val) -> (columns, entry)
 
-The columns of `sysstate`, the `SysState` of the run `sam`, that hold `quantity` of item `i` of
-`collection`, and the entry of item `i` in them, as its table's [`Columns`](@ref) give
+The columns of `sysstate`, the `SysState` of the run `sam`, that hold `quantity` of item
+`i` of `collection`, and the entry of item `i` in them, as its table's [`Columns`](@ref) give
 them. A wing's quantity that is not its own is its body's.
 """
 @inline function column_entry(sam, sysstate, ::Val{C}, i, ::Val{Q}) where {C, Q}
@@ -427,9 +414,7 @@ column_names(::Columns{Names}) where {Names} = Names
     copy_to_run!(sam, sysstate, collection::Val, i, quantity::Val, source, idxs)
 
 Write `source[idxs[k]]` into component `k` of `quantity` of item `i` of `collection` in
-`sysstate`, the `SysState` of the run `sam`; nothing for no `idxs`. Call it from a function
-taking `sysstate` as an argument: `sam` does not hold its type, so passing `sam.sysstate`
-costs a dynamic dispatch per call.
+`sysstate`, the `SysState` of the run `sam`; nothing for no `idxs`.
 """
 @inline function copy_to_run!(sam, sysstate, collection::Val, i, quantity::Val, source,
                               idxs)

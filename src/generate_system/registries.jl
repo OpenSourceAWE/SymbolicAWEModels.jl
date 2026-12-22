@@ -6,7 +6,7 @@
 """
     ParamEntry
 
-One flattened parameter: the symbolic `param`, a `read(sam)` callable that
+One flattened parameter: the symbolic `param`, a `read(sam, sysstate)` callable that
 returns its live value, a `kind` (`:scalar`, `:array`, or `:callable`), and the
 `path` it was read from (a `(name,)` tuple for computed leaves). The `path` lets a
 backend resolve a runtime address per instance (see `ParamView`).
@@ -35,7 +35,7 @@ ParamRegistry() = ParamRegistry(ParamEntry[], Dict{Any, Any}())
     InitialEntry
 
 One initial-condition binding: the scalar state-variable terms `vars` (e.g.
-`[pos[1,i], pos[2,i], pos[3,i]]`) and a `read(sam)` returning their live
+`[pos[1,i], pos[2,i], pos[3,i]]`) and a `read(sam, sysstate)` returning their live
 value (scalar or vector, element-aligned with `vars`).
 """
 struct InitialEntry
