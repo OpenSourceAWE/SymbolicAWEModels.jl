@@ -46,9 +46,9 @@ A run resolves its damping with [`segment_unit_damping`](@ref).
 $(TYPEDFIELDS)
 """
 @kwdef mutable struct SegmentSpring <: KiteGeometry.AbstractModel
-    "Damping per unit length [N·s]."
+    "Damping force per unit strain rate [N·s]."
     unit_damping::Union{Nothing, Float64} = nothing
-    "Damping per unit length over stiffness per unit length [s]."
+    "`unit_damping` over `unit_stiffness` [s]."
     damping_per_stiffness::Union{Nothing, Float64} = nothing
     "Compressive over tensile stiffness (0-1)."
     compression_frac::Union{Nothing, Float64} = nothing

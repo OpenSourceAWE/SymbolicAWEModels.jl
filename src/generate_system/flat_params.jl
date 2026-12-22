@@ -318,7 +318,7 @@ end
 """
     StiffnessReader(reader)
 
-Reads the numeric stiffness per unit length of a segment `reader` reads as a `Float64`.
+Reads the numeric force per unit strain [N] of a segment `reader` reads as a `Float64`.
 """
 struct StiffnessReader{R}
     reader::R

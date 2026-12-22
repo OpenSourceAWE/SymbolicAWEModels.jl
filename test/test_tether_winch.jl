@@ -390,12 +390,6 @@ environment:
         steady = calc_steady_torque(sam)
         @test run_value(sam, :winches, 1, :acc) ≈ 0.0 atol=0.01
         @test steady[1] ≈ tau_motor rtol=0.01
-
-        println(
-            "  calc_steady_torque: " *
-            "applied=$(tau_motor), " *
-            "computed=$(round(steady[1]; digits=4))"
-        )
     end
 
     # ============================================================
@@ -474,7 +468,7 @@ environment:
         set_run_value!(sam2, :winches, :winch, :brake, true)
         for k in eachindex(sys2.segments)
             set_run_value!(sam2, :segments, k, :unit_stiffness, 50000.0)
-            set_run_value!(sam2, :segments, k, :unit_damping, 500.0)
+            set_run_value!(sam2, :segments, k, :unit_damping, 5000.0)
         end
 
         next_step!(sam2; dt=3.0, vsm_interval=0)
@@ -496,11 +490,10 @@ environment:
                     m_mass + m_mid,
                     m_mass + 2 * m_mid,
                     m_mass + 3 * m_mid]
-        total_len = sum(l0 * (1 + m * g / unit_k) for m in cum_mass)
-        expected_z = -total_len
+        extension = sum(cum_mass) * g * l0 / unit_k
 
         mass_z = run_value(sam2, :points, :mass, :pos_w)[3]
-        @test mass_z ≈ expected_z rtol=0.01
+        @test -mass_z - 4l0 ≈ extension rtol=1e-4
 
         @testset "sim_reposition! holds a winch by the torque of its own drum" begin
             set_run_value!(sam2, :winches, :winch, :brake, false)

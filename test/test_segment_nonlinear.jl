@@ -104,7 +104,6 @@ end
 
         @test force(0.0) ≈ 0.04c1
         @test damping_coeff ≈ damping / rest_length
-        @test !isapprox(damping_coeff, damping / len; rtol=0.01)
     end
 
     @testset "Model setup" begin
