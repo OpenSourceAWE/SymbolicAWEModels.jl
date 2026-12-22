@@ -19,8 +19,8 @@ print_usage() {
     echo "./install --update"
     echo "./install --skip-subprojects"
     echo "./install --no-precompile"
-    echo "./install +1.12 | +1.13 | +1.14 | +1.14+opt"
-    echo "./install --version 1.12 | --version 1.13 | --version 1.14"
+    echo "./install +1.13 | +1.14 | +1.14+opt"
+    echo "./install --version 1.13 | --version 1.14"
     echo "./install -h"
     echo "./install --help"
     echo "Options:"
@@ -35,7 +35,7 @@ print_usage() {
     echo "                        A channel with a suffix, such as 1.14+opt, uses the manifest of"
     echo "                        its version, 1.14."
     echo "                        Without this, a menu will ask you to choose 1.13, 1.14 or"
-    echo "                        1.14+opt (1.12 only with +1.12 or --version 1.12)."
+    echo "                        1.14+opt."
     echo "                        (with the currently active Julia version as default)."
     echo "  -h, --help            Show this help message and exit."
 }
@@ -65,7 +65,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --version)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --version requires a value (e.g. --version 1.12)"
+                echo "Error: --version requires a value (e.g. --version 1.13)"
                 exit 1
             fi
             _desired_julia="$2"
@@ -92,7 +92,7 @@ if ! command -v juliaup &> /dev/null; then
     echo "Error: juliaup is not installed. Please install it first."
     case "$(uname -s)" in
         Linux|Darwin)
-            echo "  curl -fsSL https://install.julialang.org | sh -s -- --default-channel 1.12"
+            echo "  curl -fsSL https://install.julialang.org | sh -s -- --default-channel 1.13"
             ;;
         MINGW*|MSYS*|CYGWIN*)
             echo "  winget install --name Julia --id 9NJNWW8PVKMN -e -s msstore"
@@ -169,10 +169,10 @@ fi
 # the system image. Julia itself runs from the channel.
 julia_major="${_desired_julia%%[+~]*}"
 
-# Only accept Julia 1.12, 1.13 and 1.14
-if [[ $julia_major != "1.12" ]] && [[ $julia_major != "1.13" ]] && [[ $julia_major != "1.14" ]]; then
-    echo "Error: Julia $julia_major is not supported. Only Julia 1.12, 1.13 and 1.14 are supported."
-    echo "Re-run with +1.12, +1.13 or +1.14, e.g. ./bin/install +1.12"
+# Only accept Julia 1.13 and 1.14
+if [[ $julia_major != "1.13" ]] && [[ $julia_major != "1.14" ]]; then
+    echo "Error: Julia $julia_major is not supported. Only Julia 1.13 and 1.14 are supported."
+    echo "Re-run with +1.13 or +1.14, e.g. ./bin/install +1.13"
     exit 1
 fi
 
