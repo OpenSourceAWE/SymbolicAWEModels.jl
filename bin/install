@@ -19,7 +19,7 @@ print_usage() {
     echo "./install --update"
     echo "./install --skip-subprojects"
     echo "./install --no-precompile"
-    echo "./install +1.12 | +1.13 | +1.14"
+    echo "./install +1.12 | +1.13 | +1.14 | +1.14+opt"
     echo "./install --version 1.12 | --version 1.13 | --version 1.14"
     echo "./install -h"
     echo "./install --help"
@@ -32,7 +32,10 @@ print_usage() {
     echo "  --skip-subprojects    Skip setup/update of examples, test, and docs sub-projects."
     echo "  --no-precompile       Skip all Pkg.precompile() steps; just resolve manifests."
     echo "  +X.Y, --version X.Y   Use Julia channel X.Y for this run (juliaup default unchanged)."
-    echo "                        Without this, a menu will ask you to choose 1.12, 1.13 or 1.14"
+    echo "                        A channel with a suffix, such as 1.14+opt, uses the manifest of"
+    echo "                        its version, 1.14."
+    echo "                        Without this, a menu will ask you to choose 1.12, 1.13, 1.14"
+    echo "                        or 1.14+opt"
     echo "                        (with the currently active Julia version as default)."
     echo "  -h, --help            Show this help message and exit."
 }
@@ -123,11 +126,18 @@ if [[ -z "$_desired_julia" ]]; then
     echo "Which Julia version would you like to use?"
     echo ""
     
-    _versions=(1.12 1.13 1.14)
+    _versions=(1.12 1.13 1.14 1.14+opt)
+    # The current channel if it is in the menu, else the first entry of its version (a channel
+    # such as 1.14~x64 counts as 1.14), else 1.13.
     _default_choice=2
     for _i in "${!_versions[@]}"; do
-        # a channel such as 1.14+opt or 1.14~x64 counts as its version, 1.14
         if [[ "${_versions[$_i]}" == "${_current_major%%[+~]*}" ]]; then
+            _default_choice=$((_i + 1))
+            break
+        fi
+    done
+    for _i in "${!_versions[@]}"; do
+        if [[ "${_versions[$_i]}" == "$_current_major" ]]; then
             _default_choice=$((_i + 1))
         fi
     done
@@ -143,13 +153,24 @@ if [[ -z "$_desired_julia" ]]; then
     read -p "Choose an option (press Enter for default [$_default_choice]): " _choice
     _choice=${_choice:-$_default_choice}
 
-    if [[ "$_choice" =~ ^[1-3]$ ]]; then
+    if [[ "$_choice" =~ ^[0-9]+$ ]] && (( _choice >= 1 && _choice <= ${#_versions[@]} )); then
         _desired_julia="${_versions[$((_choice - 1))]}"
     else
         echo "Invalid choice. Using default: $_default_choice"
         _desired_julia="${_versions[$((_default_choice - 1))]}"
     fi
     unset _versions _i _choice _default_choice
+fi
+
+# The version of the channel, without a suffix such as +opt or ~x64: it names the manifests and
+# the system image. Julia itself runs from the channel.
+julia_major="${_desired_julia%%[+~]*}"
+
+# Only accept Julia 1.12, 1.13 and 1.14
+if [[ $julia_major != "1.12" ]] && [[ $julia_major != "1.13" ]] && [[ $julia_major != "1.14" ]]; then
+    echo "Error: Julia $julia_major is not supported. Only Julia 1.12, 1.13 and 1.14 are supported."
+    echo "Re-run with +1.12, +1.13 or +1.14, e.g. ./bin/install +1.12"
+    exit 1
 fi
 
 # Installing a channel writes outside the repository, so -y never does it.
@@ -159,7 +180,6 @@ if [[ $_yes_to_all == false ]]; then
     echo
 fi
 
-julia_major="${_desired_julia}"
 JULIA="julia +${_desired_julia}"
 echo "Using ${JULIA} for this run (juliaup default left unchanged)."
 
@@ -174,13 +194,6 @@ fi
 if compgen -G "bin/kps-image-${julia_major}-*.so" > /dev/null; then
     echo "Deleting legacy branch-specific system images for Julia ${julia_major}"
     rm -f bin/kps-image-"${julia_major}"-*.so
-fi
-
-# Only accept Julia 1.12, 1.13 and 1.14
-if [[ $julia_major != "1.12" ]] && [[ $julia_major != "1.13" ]] && [[ $julia_major != "1.14" ]]; then
-    echo "Error: Julia $julia_major is not supported. Only Julia 1.12, 1.13 and 1.14 are supported."
-    echo "Re-run with +1.12, +1.13 or +1.14, e.g. ./bin/install +1.12"
-    exit 1
 fi
 
 # Seed each project's LocalPreferences.toml from its .default, never overwriting
