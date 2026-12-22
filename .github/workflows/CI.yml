@@ -45,13 +45,13 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - '1.12'
+          - '1.13'
         os:
           - ubuntu-latest
         arch:
           - x64
         # A distinct `backend` keeps the kernel-backend entry below from being
-        # merged into the ubuntu/1.12 combination; it becomes its own job.
+        # merged into the ubuntu/1.13 combination; it becomes its own job.
         backend:
           - monolith
         # `coverage` marks the one job per backend that reports to Codecov.
@@ -61,10 +61,6 @@ jobs:
         include:
           - os: ubuntu-latest
             version: '1.13'
-            arch: x64
-            prefix: xvfb-run -a
-          - os: ubuntu-latest
-            version: '1.12'
             arch: x64
             prefix: xvfb-run -a
             coverage: true
@@ -82,12 +78,11 @@ jobs:
             version: '1.13'
             arch: aarch64
           - os: ubuntu-latest
-            version: '1.12'
+            version: '1.13'
             arch: x64
             prefix: xvfb-run -a
             backend: kernel
             coverage: true
-
     steps:
       - uses: actions/checkout@v7
 
