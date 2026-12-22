@@ -147,19 +147,22 @@ velocities, wind, loads and drag, segment tension, pulley splits, winch state, t
 lengths, body poses, station twist, and every wing's reported scalars. It re-runs the
 output and observable maps for the integrator's current state first, since the last
 RHS evaluation need not correspond to it.
+
+Mutable only to live on the heap: an immutable one would be copied there by the dynamic
+dispatch on the run's `SysState`, on every call.
 """
-struct KernelStateGetter{R}
-    rhs::R
-    points::Vector{PointReadout}
-    segments::Vector{SegmentReadout}
-    pulleys::Vector{PulleyReadout}
-    winches::Vector{WinchReadout}
-    bodies::Vector{BodyReadout}
-    kinematic::Vector{KinematicWingReadout}
-    rigid::Vector{RigidWingReadout}
-    aero::Vector{WingAeroReadout}
-    twist::Vector{StationReadout}
-    alpha_b::KVec3
+mutable struct KernelStateGetter{R}
+    const rhs::R
+    const points::Vector{PointReadout}
+    const segments::Vector{SegmentReadout}
+    const pulleys::Vector{PulleyReadout}
+    const winches::Vector{WinchReadout}
+    const bodies::Vector{BodyReadout}
+    const kinematic::Vector{KinematicWingReadout}
+    const rigid::Vector{RigidWingReadout}
+    const aero::Vector{WingAeroReadout}
+    const twist::Vector{StationReadout}
+    const alpha_b::KVec3
 end
 
 function KernelStateGetter(model::KernelModel, rhs, sam)

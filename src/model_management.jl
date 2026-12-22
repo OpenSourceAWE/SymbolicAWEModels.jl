@@ -105,16 +105,13 @@ end
 """
     QuantityWriter{C, Q}()
 
-Callable `(sam, values)` writing column `i` of `values` into quantity `Q` of item `i` of
-collection `C` of the run `sam`, at the `SysState` columns its table gives.
+Callable `(sam, sysstate, values)` writing column `i` of `values` into quantity `Q` of item
+`i` of collection `C` in `sysstate`, the `SysState` of the run `sam`, at the columns its
+table gives.
 """
 struct QuantityWriter{C, Q} end
 
-(writer::QuantityWriter)(sam, values) =
-    write_quantity!(writer, sam, sam.sysstate, values)
-
-"""The loop of a [`QuantityWriter`](@ref), compiled for the type of the run's `sysstate`."""
-function write_quantity!(::QuantityWriter{C, Q}, sam, sysstate, values) where {C, Q}
+@inline function (::QuantityWriter{C, Q})(sam, sysstate, values) where {C, Q}
     n_components = prod(Base.front(size(values)))
     for i in axes(values, ndims(values))
         copy_to_run!(sam, sysstate, Val(C), i, Val(Q), values,

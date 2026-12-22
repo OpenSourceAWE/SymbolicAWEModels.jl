@@ -362,10 +362,13 @@ Readers are closures of many types, so a `Vector{Any}` of them costs a dynamic
 dispatch and a boxed return per element. Grouping by type lets
 [`sync_readers!`](@ref) take one dispatch per group and then run a fully inferred
 loop: at SK100 scale that is a dozen dispatches instead of 22756, twice a step.
+
+Mutable only to live on the heap: an immutable one would be copied there by the dynamic
+dispatch on the run's `SysState`, on every call.
 """
-struct ReaderGroup{R}
-    targets::Vector{Int}
-    readers::Vector{R}
+mutable struct ReaderGroup{R}
+    const targets::Vector{Int}
+    const readers::Vector{R}
 end
 
 """

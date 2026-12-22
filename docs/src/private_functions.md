@@ -175,6 +175,7 @@ SymbolicAWEModels.build_inplace_getter
 SymbolicAWEModels.build_grouped_views
 SymbolicAWEModels.scatter_arrays
 SymbolicAWEModels.scatter_groups
+SymbolicAWEModels.scatter_state!
 SymbolicAWEModels.LinProbWithAttributes
 SymbolicAWEModels.ProbWithAttributes
 ```
