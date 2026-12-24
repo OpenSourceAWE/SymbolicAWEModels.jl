@@ -10,7 +10,8 @@
 # 1. It matches forward mode entry for entry
 # 2. Every entry it writes is inside the declared sparsity pattern
 # 3. It refreshes: a second state gives a different, still correct, matrix
-# 4. `analytic_jacobian=false` leaves the solver to differentiate itself
+# 4. `analytic_jacobian=false` leaves the solver to differentiate itself, in chunks of
+#    the width its right-hand side is wrapped for
 # 5. It stays finite on a `ContinuousAero` wing, whose `aero_panel` kernel is the
 #    widest one the composition differentiates
 # 6. A plan that is not finite errors instead of reaching the solver
@@ -172,6 +173,28 @@ function continuous_wing_model()
     return sam
 end
 
+"""The argument types a solver's function wrapper `f` is compiled for."""
+wrapped_signatures(f) =
+    [wrapper.parameters[2] for wrapper in fieldtype(typeof(f), 1).parameters]
+
+"""The forward-mode choice inside the solver's `autodiff`, sparse or not."""
+solver_forward_mode(autodiff) =
+    hasproperty(autodiff, :dense_ad) ? autodiff.dense_ad : autodiff
+
+"""
+The Jacobian the solver of `integrator` computes for itself at its last state, as
+`calc_J` in OrdinaryDiffEqDifferentiation builds it for the Newton iteration.
+"""
+function solver_jacobian(integrator)
+    differentiation = only(m for m in values(Base.loaded_modules)
+                           if nameof(m) == :OrdinaryDiffEqDifferentiation)
+    return differentiation.calc_J(integrator, integrator.cache.nlsolver.cache)
+end
+
+"""The global forward-mode Jacobian of the right-hand side `rhs` at the state `u`."""
+forward_jacobian(rhs, u, p, t) =
+    ForwardDiff.jacobian((du, x) -> rhs(du, x, p, t), similar(u), copy(u))
+
 """The composed Jacobian `sam`'s problem holds, out of its function wrapper."""
 composed_jacobian(sam) = SciMLBase.unwrapped_f(sam.prob.prob.f.jac)
 
@@ -184,14 +207,14 @@ function jacobian_pair(sam, f = sam.prob.prob.f)
     integrator = sam.integrator
     u, p, t = copy(integrator.u), integrator.p, integrator.t
     composed = dense_jacobian(f, u, p, t)
-    reference = ForwardDiff.jacobian((du, x) -> rhs(du, x, p, t), similar(u), copy(u))
-    return composed, reference, rhs
+    return composed, forward_jacobian(rhs, u, p, t), rhs
 end
 
 @testset "Analytical Jacobian" begin
     data_path_before = get_data_path()
     sam = jacobian_test_model(; analytic_jacobian=true)
     wing = continuous_wing_model()
+    plain = jacobian_test_model(; analytic_jacobian=false)
 
     @testset "Matches global forward mode" begin
         composed, reference, _ = jacobian_pair(sam)
@@ -216,8 +239,7 @@ end
         again = zeros(length(moved), length(moved))
         composed_jacobian(sam)(again, moved, integrator.p, integrator.t)
         @test again != composed
-        reference = ForwardDiff.jacobian(
-            (du, x) -> rhs(du, x, integrator.p, integrator.t), similar(moved), moved)
+        reference = forward_jacobian(rhs, moved, integrator.p, integrator.t)
         @test maximum(abs, again .- reference) < 1e-8 * maximum(abs, reference)
     end
 
@@ -231,9 +253,31 @@ end
     end
 
     @testset "Can be turned off" begin
-        plain = jacobian_test_model(; analytic_jacobian=false)
         @test isnothing(plain.prob.prob.f.jac)
         @test plain.integrator.t > 0.0
+    end
+
+    forward = solver_forward_mode(plain.integrator.alg.autodiff)
+    chunk = typeof(forward).parameters[1]
+    dual = ForwardDiff.Dual{typeof(forward.tag), Float64, chunk}
+    signature = Tuple{Vector{dual}, Vector{dual}, Vector{Float64}, Float64}
+
+    @testset "Left to the solver, is differentiated in chunks its wrapper takes" begin
+        @test chunk == SymbolicAWEModels.KERNEL_JACOBIAN_CHUNK > 1
+        @test signature in wrapped_signatures(plain.integrator.f.f)
+    end
+
+    @testset "Keeps the solver's chunked wrapper through a remake" begin
+        remade = SciMLBase.remake(plain.prob.prob; u0 = copy(plain.prob.prob.u0))
+        @test signature in wrapped_signatures(remade.f.f)
+    end
+
+    @testset "Left to the solver, its coloured Jacobian matches forward mode" begin
+        integrator = plain.integrator
+        rhs = SciMLBase.unwrapped_f(plain.prob.prob.f.f)
+        reference = forward_jacobian(rhs, integrator.uprev, integrator.p, integrator.t)
+        coloured = solver_jacobian(integrator)
+        @test maximum(abs, coloured .- reference) < 1e-8 * maximum(abs, reference)
     end
 
     @testset "Reaches the solver behind a wrapper, with its Jacobian" begin
