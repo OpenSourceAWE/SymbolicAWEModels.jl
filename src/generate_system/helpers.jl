@@ -8,16 +8,19 @@
 
 Callable wind-shear factor, used as a callable flat parameter `w(pos_z)`: the
 ratio of wind speed at height `pos_z` to the ground value, from atmospheric model
-`am` under its settings' `profile_law` (1.0 when `profile_law == 0`).
+`am` under its settings' `profile_law`. It is 1.0 when `profile_law == 0`, and when
+`v_wind == 0`: it then scales a ground wind of zero, so the profile is not evaluated.
+Both settings are read on every call, so a change between steps reaches the next one.
 `ForwardDiff.Dual`-safe in `pos_z`. Read from the run via [`WindFactorReader`](@ref).
 """
 struct WindFactor
     am::AtmosphericModel
 end
 function (w::WindFactor)(pos_z)
-    profile_law = w.am.set.profile_law
-    profile_law == 0 && return 1.0
-    return AtmosphericModels.calc_wind_factor(w.am, max(1.0, pos_z), profile_law)
+    set = w.am.set
+    iszero(set.v_wind) && return one(float(pos_z))  # no wind to scale
+    set.profile_law == 0 && return one(float(pos_z))
+    return AtmosphericModels.calc_wind_factor(w.am, max(1.0, pos_z))
 end
 
 """

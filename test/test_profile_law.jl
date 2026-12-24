@@ -181,6 +181,28 @@ system:
         set.profile_law = 0
     end
 
+    @testset "wind switched on between steps, $(nameof(typeof(backend)))" for
+            backend in (MonolithBackend(), KernelBackend())
+        set.profile_law = 3
+        set.v_wind = 0.0
+        sys, transforms = load_authoring(yaml_path; name="profile_law_live", set)
+        sam = SymbolicAWEModel(set, sys; transforms, backend)
+        test_init!(sam; prn=false)
+        @test SymbolicAWEModels.WindFactor(sam.am)(200.0) === 1.0
+        next_step!(sam; dt=0.001)
+        @test get_wind_speed_at_point(sam, :probe_200m) < 0.001
+        set.v_wind = 10.0
+        next_step!(sam; dt=0.001)
+        factor = SymbolicAWEModels.calc_wind_factor(sam.am, 200.0, 3)
+        @test factor > 1
+        @test get_wind_speed_at_point(sam, :probe_200m) ≈ 10.0 * factor
+        set.v_wind = 0.0
+        next_step!(sam; dt=0.001)
+        @test get_wind_speed_at_point(sam, :probe_200m) < 0.001
+        set.profile_law = 0
+        set.v_wind = 10.0
+    end
+
     # ========================================================================
     # Test 2: Profile law 1 (EXP) - wind increases with height
     # Delegated to AtmosphericModels - verify general behavior
