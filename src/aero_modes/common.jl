@@ -1360,23 +1360,22 @@ generated finds the model's `VSMSettings` in `sam.vsm_set`.
 setup_aero!(::AbstractAeroModel, sam, wing_idx; prn=false) = nothing
 
 """
-    transform_vsm_sections_to_body!(mode, sam, wing_idx; aero_z_offset=nothing)
+    transform_vsm_sections_to_body!(mode, sam, wing_idx; panel_offset=zero(KVec3))
 
 Move the VSM sections/panels of the aero `mode` of wing `wing_idx` of `sam` from the frame
 its aero geometry is authored in into the body frame, given the body origin and orientation
 in that frame (`mesh_origin_b`, `R_b_to_mesh`), record both in `T_cad_body` /
-`R_cad_body`, and reinit the panels. With `aero_z_offset` set, also apply the chordwise
-aero z-offset (RIGID wings); PARTICLE wings pass `nothing`. Not idempotent: an engine is
-transformed once.
+`R_cad_body`, and reinit the panels, shifted by `panel_offset` [m] in the body frame. Not
+idempotent: an engine is transformed once.
 """
-function transform_vsm_sections_to_body!(mode, sam, wing_idx; aero_z_offset=nothing)
+function transform_vsm_sections_to_body!(mode, sam, wing_idx; panel_offset=zero(KVec3))
     (; origin_b, R_b_to_mesh) = wing_mesh_pose(sam, wing_idx)
     vsm_wing = mode.vsm_wing
     vsm_wing.T_cad_body .= origin_b
     adjust_vsm_panels_to_origin!(vsm_wing, origin_b)
     rotate_vsm_sections!(vsm_wing, R_b_to_mesh')
     vsm_wing.R_cad_body .= R_b_to_mesh
-    isnothing(aero_z_offset) || apply_aero_z_offset!(vsm_wing, aero_z_offset)
+    adjust_vsm_panels_to_origin!(vsm_wing, -panel_offset)
     check_span_order(mode, sam, wing_idx)
     VortexStepMethod.reinit!(mode.vsm_aero)
     return nothing
@@ -1385,7 +1384,7 @@ end
 function setup_aero!(mode::AbstractVSMAero, sam, wing_idx; prn=false)
     if body_dynamics_type(sam, wing_body(sam, wing_idx)) == RIGID_DYNAMICS
         transform_vsm_sections_to_body!(mode, sam, wing_idx;
-                                        aero_z_offset=mode.aero_z_offset)
+                                        panel_offset=aero_offset_b(mode))
         station_idxs = wing_station_idxs(sam, wing_idx)
         couples_to_sections(mode) && isempty(station_idxs) &&
             error("Section-coupled aero on RIGID wing $wing_idx requires explicit " *
@@ -1962,7 +1961,8 @@ Run one VSM solve of a wing flown with the VSM aero `mode` at operating-point in
 `y = [α, β, ω₁, ω₂, ω₃, θ_twist…]` and return the wind-axis coefficient vector
 `[CL, CD, CS, CM₁, CM₂, CM₃, cm_twist…]`, normalised by the dynamic pressure of `va_mag`,
 one twist and one `cm` per station, mapped onto the sections and panels of the engine's
-`station_sections` and `station_panels`.
+`station_sections` and `station_panels`. The panels see the wind of a body turning at `ω` as
+they would without the mode's `aero_z_offset`, which so changes `CM` alone.
 `ForwardDiff.Dual`-aware via `vsm_solve_objects`: for a Dual eltype it solves on a
 cached dual shadow of the VSM solver, so the same routine yields the Jacobian
 under AD.
@@ -1995,7 +1995,7 @@ function vsm_aero_coeffs(mode, y::AbstractVector{T}, va_mag, moment_frac,
         VortexStepMethod.unrefined_deform!(wing_c, theta; smooth=false)
         VortexStepMethod.reinit!(body_aero_c; init_aero=false)
     end
-    set_va!(body_aero_c, va_b_local, ω)
+    set_va!(body_aero_c, va_b_local, ω; reference_point=aero_offset_b(mode))
     safe_vsm_solve!(solver_c, body_aero_c, gamma_init; moment_frac)
 
     # VSM's own coefficients are scaled by the panel inflow, which carries ω × r.

@@ -28,6 +28,7 @@
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 - A rigid wing under `AeroDirect` twists its stations by the aerodynamic moment in N·m; it used the moment coefficient itself, so its sections barely twisted.
+- A rigid wing's `aero_z_offset` changes the arm of the aerodynamic force about the centre of mass and nothing else. On a turning body it also changed the wind its panels see, and so the force and each station's twist moment: with 1 m, by up to 4 % and 6 % at 0.5 to 0.7 rad/s on the 2-plate kite. A run without an offset is unchanged.
 - With `vsm_warn_on_fail=true`, a failed VSM solve leaves a rigid wing's operating point, coefficients and Jacobian as the last converged solve left them.
 - `init!(sam; remake_vsm=true)` errors when the settings give another number of VSM panels than the model was built with.
 - A change to the settings' `profile_law` between steps reaches the next step.
