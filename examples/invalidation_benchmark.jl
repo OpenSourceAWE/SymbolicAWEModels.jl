@@ -7,15 +7,16 @@ What loading a package costs the first model built after it.
 Loading a package can discard compiled code of the packages loaded with it, which
 the first build and solve then compiles again. Each case loads its packages in
 a fresh process and runs one workload there. The table gives the CPU time of the
-loading and of the workload, and how many times slower the workload ran than in the
-first case that has it.
+loading and of the workload, each the median of three rounds through all cases, and
+how many times slower the workload ran than in the first case that has it.
 
 - `tether`: a tether of 10 masses in plain ModelingToolkit, built and solved
 - `kite`: the 2-plate kite of this package, built, initialised and stepped once.
   Only a package built with `precompile_workload = true`, its default, has compiled
   code of its own to lose; `bin/install` switches that off here.
 
-`INVALIDATION_WORKLOADS=tether` runs the cases of one workload.
+`INVALIDATION_WORKLOADS=tether,kite` runs both; without it only the tether runs, as the
+kite takes minutes per case.
 """
 
 using Pkg
@@ -23,7 +24,7 @@ if Base.active_project() != joinpath(@__DIR__, "Project.toml")
     Pkg.activate(@__DIR__)
 end
 
-using Printf
+using Printf, Statistics
 
 CASES = [
     "tether" => String[],
@@ -104,14 +105,15 @@ function measure_case(workload, packages)
     return parse.(Float64, split(last(split(output, '\n'))))
 end
 
-"""Measure every case of `workloads` and print the table, a row as each case ends."""
+"""Measure every case of `workloads` in three rounds and print the median of each."""
 function report_all(workloads)
+    cases = filter(case -> first(case) in workloads, CASES)
+    rounds = [[measure_case(case...) for case in cases] for _ in 1:3]
     @printf("%-8s %-38s %9s %8s %7s\n", "workload", "loaded first", "using [s]",
             "run [s]", "slower")
     undisturbed = Dict{String, Float64}()
-    for (workload, packages) in CASES
-        workload in workloads || continue
-        loading, seconds = measure_case(workload, packages)
+    for (i, (workload, packages)) in enumerate(cases)
+        loading, seconds = (median(round[i][k] for round in rounds) for k in 1:2)
         slowdown = seconds / get!(undisturbed, workload, seconds)
         @printf("%-8s %-38s %9.1f %8.1f %6.1fx\n", workload, join(packages, " + "),
                 loading, seconds, slowdown)
@@ -119,7 +121,7 @@ function report_all(workloads)
 end
 
 if isempty(own_case)
-    report_all(split(get(ENV, "INVALIDATION_WORKLOADS", "tether,kite"), ","))
+    report_all(split(get(ENV, "INVALIDATION_WORKLOADS", "tether"), ","))
 else
     report_case(first(split(own_case, ",")))
 end
