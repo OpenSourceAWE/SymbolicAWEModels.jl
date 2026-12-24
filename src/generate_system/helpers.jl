@@ -18,9 +18,9 @@ struct WindFactor
 end
 function (w::WindFactor)(pos_z)
     set = w.am.set
-    profile_law = set.profile_law
-    (profile_law == 0 || iszero(set.v_wind)) && return one(float(pos_z))
-    return AtmosphericModels.calc_wind_factor(w.am, max(1.0, pos_z), profile_law)
+    iszero(set.v_wind) && return one(float(pos_z))  # no wind to scale
+    set.profile_law == 0 && return one(float(pos_z))
+    return AtmosphericModels.calc_wind_factor(w.am, max(1.0, pos_z))
 end
 
 """
