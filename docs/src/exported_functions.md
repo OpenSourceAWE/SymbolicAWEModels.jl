@@ -25,6 +25,7 @@ init!
 next_step!
 find_steady_state!
 find_equilibrium!
+steer!
 linearize!
 position_slots
 check_live_polar
