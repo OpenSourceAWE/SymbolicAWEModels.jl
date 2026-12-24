@@ -306,11 +306,13 @@ SymbolicAWEModels.vsm_solve_objects
 SymbolicAWEModels.safe_vsm_solve!
 SymbolicAWEModels.circulation
 SymbolicAWEModels.circulation_alpha
+SymbolicAWEModels.update_influence!
 SymbolicAWEModels.n_vsm_panels
 SymbolicAWEModels.circulation_start
 SymbolicAWEModels.solve_circulation!
 SymbolicAWEModels.warn_or_rethrow
 SymbolicAWEModels.solve_and_freeze_circulation!
+SymbolicAWEModels.freeze_circulation!
 SymbolicAWEModels.set_particle_panel_va!
 SymbolicAWEModels.set_refined_panel_va!
 SymbolicAWEModels.couple_shape
@@ -371,6 +373,10 @@ SymbolicAWEModels.refresh_live_pressure!
 SymbolicAWEModels.surface_pattern
 SymbolicAWEModels.panel_reynolds
 SymbolicAWEModels.solve_with_live_polars!
+SymbolicAWEModels.solve_about_circulation!
+SymbolicAWEModels.solves_in_range!
+SymbolicAWEModels.search_circulation!
+SymbolicAWEModels.SEARCH_ANGLES
 SymbolicAWEModels.contour_winding
 SymbolicAWEModels.accumulate_point_offset!
 SymbolicAWEModels.point_aero_force_b
