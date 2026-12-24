@@ -12,8 +12,8 @@ how many times slower the workload ran than in the first case that has it.
 
 - `tether`: a tether of 10 masses in plain ModelingToolkit, built and solved
 - `kite`: the 2-plate kite of this package, built, initialised and stepped once.
-  Only a package built with `precompile_workload = true`, its default, has compiled
-  code of its own to lose; `bin/install` switches that off here.
+  It needs this package's own compiled code, which `precompile_workload = false` in
+  `examples/LocalPreferences.toml` leaves out: remove that line first.
 
 `INVALIDATION_WORKLOADS=tether,kite` runs both; without it only the tether runs, as the
 kite takes minutes per case.
@@ -29,6 +29,7 @@ using Printf, Statistics
 CASES = [
     "tether" => String[],
     "tether" => ["Colors"],
+    "tether" => ["GLMakie"],
     "tether" => ["MakieControlPlots"],
     "tether" => ["SymbolicAWEModels"],
     "kite" => ["SymbolicAWEModels"],
@@ -42,9 +43,8 @@ function cpu_seconds()
     return usage[1] + usage[3] + 1e-6 * (usage[2] + usage[4])
 end
 
-own_case = get(ENV, "INVALIDATION_CASE", "")
 loading_start = cpu_seconds()
-for package in split(own_case, ","; keepempty = false)[2:end]
+for package in ARGS[2:end]
     @eval using $(Symbol(package))
 end
 using ModelingToolkit, OrdinaryDiffEqBDF
@@ -99,14 +99,23 @@ end
 
 """Loading and run time [s] of `workload` in a fresh process that loads `packages` first."""
 function measure_case(workload, packages)
-    command = `$(Base.julia_cmd()) --startup-file=no --project=$(@__DIR__) $(@__FILE__)`
-    own_case = join([workload; packages], ",")
-    output = readchomp(addenv(command, "INVALIDATION_CASE" => own_case))
+    julia = `$(Base.julia_cmd()) --startup-file=no --project=$(@__DIR__)`
+    output = readchomp(`$julia $(@__FILE__) $workload $packages`)
     return parse.(Float64, split(last(split(output, '\n'))))
+end
+
+"""Whether this package is built with its precompile workload, and so has code to lose."""
+function has_compiled_workload()
+    package = Base.identify_package("SymbolicAWEModels")
+    return get(Base.get_preferences(package.uuid), "precompile_workload", true)
 end
 
 """Measure every case of `workloads` in three rounds and print the median of each."""
 function report_all(workloads)
+    unknown = setdiff(workloads, first.(CASES))
+    isempty(unknown) || error("unknown workload: ", join(unknown, ", "))
+    "kite" in workloads && !has_compiled_workload() &&
+        error("the kite needs `precompile_workload = true` for SymbolicAWEModels")
     cases = filter(case -> first(case) in workloads, CASES)
     rounds = [[measure_case(case...) for case in cases] for _ in 1:3]
     @printf("%-8s %-38s %9s %8s %7s\n", "workload", "loaded first", "using [s]",
@@ -120,8 +129,8 @@ function report_all(workloads)
     end
 end
 
-if isempty(own_case)
+if isempty(ARGS)
     report_all(split(get(ENV, "INVALIDATION_WORKLOADS", "tether"), ","))
 else
-    report_case(first(split(own_case, ",")))
+    report_case(first(ARGS))
 end
