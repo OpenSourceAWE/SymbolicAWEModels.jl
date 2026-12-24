@@ -43,7 +43,8 @@ function build_prob!(::KernelBackend, sam; sparse = false, analytic_jacobian = t
             jac = wrap_jacobian(jacobian, prototype, arguments)),
         model.u0, (zero(step), step), model.params)
     sync_run_params!(model.param_sync, problem, sam)
-    sam.callables = callable_types((reader for group in model.param_sync.callable_groups
+    callable_groups = (model.param_sync.run_callables, model.param_sync.aero_callables)
+    sam.callables = callable_types((reader for group in Iterators.flatten(callable_groups)
                                     for reader in group.readers), sam)
     isnothing(jacobian) || check_jacobian_finite(jacobian, problem.u0, problem.p)
     sam.prob = ProbWithAttributes(; prob = problem,

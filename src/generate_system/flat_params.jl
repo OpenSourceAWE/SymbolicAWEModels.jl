@@ -412,17 +412,19 @@ struct ParamKinds{S, A, C}
 end
 
 """
-    ParamSync(live, aero, run)
+    ParamSync(live, aero, run, survivors)
 
 The [`ParamKinds`](@ref) of each sync class: the parameters a run's `SysState` gives
 (`live`, written every step), those an aerodynamic refresh changes (`aero`), and the
 rest, which a run writes once when it starts and then only where
-[`set_run_value!`](@ref) writes one (`run`).
+[`set_run_value!`](@ref) writes one (`run`); `survivors` is the compiled system's
+[`survivor_index`](@ref).
 """
 struct ParamSync{L, A, R}
     live::L
     aero::A
     run::R
+    survivors::Dict{String, Vector{Any}}
 end
 
 """Whether `path` reads a point's frozen aerodynamic force, which only an aerodynamic
@@ -507,7 +509,7 @@ function build_param_sync(sys, registry::ParamRegistry)
     kinds(class) = ParamKinds(group(of(class, :scalar), Vector{SimFloat}),
                               group(of(class, :array), Vector{Any}),
                               group(of(class, :callable), Vector{Any}))
-    return ParamSync(kinds(:live), kinds(:aero), kinds(:run))
+    return ParamSync(kinds(:live), kinds(:aero), kinds(:run), index)
 end
 
 """
@@ -571,18 +573,18 @@ The access to the parameter read from `path` in an integrator of `prob`, a
 parameter is read from `path`.
 """
 build_parameter_access(::Nothing, prob, path) = nothing
-function build_parameter_access(::ParamSync, prob, path)
-    survivors = get(survivor_index(prob.sys), string(param_name(path)), nothing)
-    return isnothing(survivors) ? nothing : MonolithParameter(survivors)
+function build_parameter_access(sync::ParamSync, prob, path)
+    survivors = get(sync.survivors, string(param_name(path)), nothing)
+    isnothing(survivors) && return nothing
+    return MonolithParameter(survivors, getp(prob.sys, first(survivors)),
+                             setp(prob.sys, survivors))
 end
 
 """The value of the parameter `access` stands for in `integrator`."""
-read_parameter(access::MonolithParameter, integrator) =
-    getp(integrator, first(access.parameters))(integrator)
+read_parameter(access::MonolithParameter, integrator) = access.getter(integrator)
 
 """Write `value` to every parameter `access` stands for in `integrator`."""
 function write_parameter!(access::MonolithParameter, integrator, value)
-    setp(integrator, access.parameters)(integrator,
-                                        fill(value, length(access.parameters)))
+    access.setter(integrator, fill(value, length(access.parameters)))
     return nothing
 end

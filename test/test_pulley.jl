@@ -559,6 +559,18 @@ system:
         end
         @test pulley(:len) ≈ held atol=1e-9
         @test authored(sys.pulleys[:main_pulley]) == design
+
+        # A reset keeps the access to its problem's parameters, and it reaches the new
+        # integrator: reading the definition's value, then taking a write.
+        init!(sam; prn=false)
+        path = (:pulleys, 1, :damping)
+        set_pulley!(:damping, 3.0)
+        access = SymbolicAWEModels.parameter_access(sam, path)
+        SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
+        @test SymbolicAWEModels.parameter_access(sam, path) === access
+        @test pulley(:damping) == row.damping
+        set_pulley!(:damping, 7.0)
+        @test pulley(:damping) == 7.0
     end
 
     # ========================================================================

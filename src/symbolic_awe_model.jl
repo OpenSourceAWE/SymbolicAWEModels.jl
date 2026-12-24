@@ -153,13 +153,15 @@ $(TYPEDFIELDS)
 end
 
 """
-    MonolithParameter(parameters)
+    MonolithParameter(parameters, getter, setter)
 
 A parameter of the [`MonolithBackend`](@ref)'s integrator: every compiled parameter
-standing for it, all written alike.
+standing for it, all written alike, with the getter of the first and the setter of all.
 """
-struct MonolithParameter
+struct MonolithParameter{G, S}
     parameters::Vector{Any}
+    getter::G
+    setter::S
 end
 
 """
@@ -173,8 +175,18 @@ struct KernelParameter
     elements::Vector{Int}
 end
 
+"""
+    KernelCallable(targets)
+
+A callable parameter of the [`KernelBackend`](@ref)'s integrator: every
+[`CallableSlot`](@ref) standing for it.
+"""
+struct KernelCallable
+    targets::Vector{Any}
+end
+
 """Access to a parameter of a run's integrator, `nothing` for one it does not hold."""
-const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter}
+const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter, KernelCallable}
 
 """
     mutable struct SymbolicAWEModel <: AbstractKiteModel
@@ -210,7 +222,7 @@ $(TYPEDFIELDS)
     serialized_model::SM
     "The ODE integrator for the full nonlinear model"
     integrator::Union{OrdinaryDiffEqCore.ODEIntegrator, Nothing} = nothing
-    "Access to the integrator's parameters by the path each is read from"
+    "Access to the parameters of the integrators of `prob` by the path each is read from"
     parameter_access::Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess} =
         Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess}()
     "Relative start time of the current time interval"
@@ -248,15 +260,13 @@ end
     Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
 
 Set a field of `sam`, else the property `sym` of its `serialized_model`. A new
-`integrator` drops the access to the parameters of the previous one, and a new
-`serialized_model` or `prob` drops the integrator built from the previous one. Refuses a
-new `set`: a run's settings are changed in place.
+`serialized_model` or `prob` drops the integrator built from the previous one and the
+access to its parameters. Refuses a new `set`: a run's settings are changed in place.
 """
 function Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
     sym === :set && error("Cannot replace `set`, which `sam` was built with and compiled " *
                           "for; mutate its fields instead, e.g. `sam.set.abs_tol = ...`.")
-    sym in (:integrator, :serialized_model, :prob) &&
-        empty!(getfield(sam, :parameter_access))
+    sym in (:serialized_model, :prob) && empty!(getfield(sam, :parameter_access))
     sym in (:serialized_model, :prob) && setfield!(sam, :integrator, nothing)
     sym in SAM_FIELDS || return setproperty!(getfield(sam, :serialized_model), sym, val)
     return setfield!(sam, sym, val)
