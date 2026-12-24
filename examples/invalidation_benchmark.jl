@@ -15,8 +15,7 @@ how many times slower the workload ran than in the first case that has it.
   It needs this package's own compiled code, which `precompile_workload = false` in
   `examples/LocalPreferences.toml` leaves out: remove that line first.
 
-`INVALIDATION_WORKLOADS=tether,kite` runs both; without it only the tether runs, as the
-kite takes minutes per case.
+`INVALIDATION_WORKLOADS=tether,kite` runs both; without it only the tether runs.
 """
 
 using Pkg
@@ -33,6 +32,7 @@ CASES = [
     "tether" => ["MakieControlPlots"],
     "tether" => ["SymbolicAWEModels"],
     "kite" => ["SymbolicAWEModels"],
+    "kite" => ["GLMakie", "SymbolicAWEModels"],
     "kite" => ["MakieControlPlots", "SymbolicAWEModels"],
 ]
 
