@@ -71,3 +71,7 @@ docs/src/assets/tether_sys_struct.png
 docs/src/assets/winch_sys_struct.png
 mwes/mwe_01.jl
 bin/count_loc
+docs/src/assets/pulley_sys_struct.png
+docs/src/assets/tether_sys_struct.png
+.gitignore
+docs/src/assets/winch_sys_struct.png

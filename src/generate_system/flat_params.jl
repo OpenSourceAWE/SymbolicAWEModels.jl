@@ -49,6 +49,9 @@ otherwise every step of the walk is a dynamic call that boxes both its argument
 and its result — while keeping the indices out of the type lets all components of
 one kind share a single compiled reader instead of one per index. A leading
 `(collection, index, quantity)` reads that item's [`run_value`](@ref).
+
+Every reader is called as `reader(sam, sysstate)`, with the run's `SysState` on its own,
+since the type of `sam` does not hold that of its `sysstate`.
 """
 struct PathReader{Fields, I <: Tuple}
     indices::I
@@ -74,12 +77,12 @@ end
 Base.getproperty(reader::PathReader, name::Symbol) =
     name === :path ? path_of(reader) : getfield(reader, name)
 
-@generated function (reader::PathReader{Fields})(sam) where {Fields}
+@generated function (reader::PathReader{Fields})(sam, sysstate) where {Fields}
     walk, taken, start = :sam, 0, 1
     if length(Fields) >= 3 && Fields[1] isa Symbol &&
             hasfield(typeof(QUANTITIES), Fields[1]) && Fields[2] === nothing &&
             Fields[3] isa Symbol
-        walk = :(run_value(sam, Val($(QuoteNode(Fields[1]))),
+        walk = :(run_value(sam, sysstate, Val($(QuoteNode(Fields[1]))),
                            getfield(reader, :indices)[1], Val($(QuoteNode(Fields[3])))))
         taken, start = 1, 4
     end
@@ -156,12 +159,13 @@ leaf_param!(reg::ParamRegistry, path::Tuple, reader, value) =
     param_computed!(params, name, reader)
 
 Record in the `params` view the parameter `name` of a value that is not a plain field
-read, which `reader(sam)` computes (e.g. a [`WindFactorReader`](@ref) building a callable
+read, which `reader(sam, sysstate)` computes (e.g. a [`WindFactorReader`](@ref) building a callable
 wind-factor from the atmospheric model). `reader` must be a named struct (serialisable),
 not a closure over the run.
 """
 param_computed!(params, name::Symbol, reader) =
-    register_leaf!(params.reg, name, name, reader, reader(params.sam), (name,))
+    register_leaf!(params.reg, name, name, reader,
+                  reader(params.sam, params.sam.sysstate), (name,))
 
 # ==================== BUILD-TIME VIEW ==================== #
 
@@ -313,7 +317,7 @@ struct CopyReader{R, B}
     buffer::B
 end
 
-(reader::CopyReader)(sam) = (reader.buffer .= reader.reader(sam))
+(reader::CopyReader)(sam, sysstate) = (reader.buffer .= reader.reader(sam, sysstate))
 
 """
     StiffnessReader(reader)
@@ -324,7 +328,7 @@ struct StiffnessReader{R}
     reader::R
 end
 
-(reader::StiffnessReader)(sam) = to_float64(reader.reader(sam))
+(reader::StiffnessReader)(sam, sysstate) = to_float64(reader.reader(sam, sysstate))
 
 """The [`PathReader`](@ref) `reader` reads through, or `nothing` for a computed one."""
 path_reader(reader) = nothing
@@ -378,15 +382,16 @@ function group_readers(targets, readers)
 end
 
 """
-    sync_readers!(group::ReaderGroup, destination, sam)
+    sync_readers!(group::ReaderGroup, destination, sam, sysstate)
 
 Write every reader of `group` into `destination` at its target index. Called with
-a concretely typed `group`, which is the function barrier the grouping exists for.
+a concretely typed `group` and `sysstate`, which is the function barrier the grouping
+exists for.
 """
-function sync_readers!(group::ReaderGroup, destination, sam)
+function sync_readers!(group::ReaderGroup, destination, sam, sysstate)
     targets, readers = group.targets, group.readers
     @inbounds for k in eachindex(targets)
-        destination[targets[k]] = readers[k](sam)
+        destination[targets[k]] = readers[k](sam, sysstate)
     end
     return nothing
 end
@@ -555,7 +560,7 @@ sync_group!(::Nothing, target, sam) = nothing
 function sync_group!(group::ParamGroup, target, sam)
     buffer = group.buffer
     for reader_group in group.groups
-        sync_readers!(reader_group, buffer, sam)
+        sync_readers!(reader_group, buffer, sam, sam.sysstate)
     end
     group.setter(target, buffer)
     return nothing

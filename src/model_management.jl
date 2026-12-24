@@ -105,15 +105,16 @@ end
 """
     QuantityWriter{C, Q}()
 
-Callable `(sam, values)` writing column `i` of `values` into quantity `Q` of item `i` of
-collection `C` of the run `sam`, at the `SysState` columns its table gives.
+Callable `(sam, sysstate, values)` writing column `i` of `values` into quantity `Q` of item
+`i` of collection `C` in `sysstate`, the `SysState` of the run `sam`, at the columns its
+table gives.
 """
 struct QuantityWriter{C, Q} end
 
-@inline function (::QuantityWriter{C, Q})(sam, values) where {C, Q}
+@inline function (::QuantityWriter{C, Q})(sam, sysstate, values) where {C, Q}
     n_components = prod(Base.front(size(values)))
     for i in axes(values, ndims(values))
-        copy_to_run!(sam, Val(C), i, Val(Q), values,
+        copy_to_run!(sam, sysstate, Val(C), i, Val(Q), values,
                      ((i - 1) * n_components + 1):(i * n_components))
     end
     return nothing
@@ -273,14 +274,15 @@ Whether the run `sam` gives each callable parameter of `serialized_model` a valu
 type it was compiled for.
 """
 callables_fit(serialized_model::SerializedModel, sam) =
-    all(typeof(reader(sam)) === type for (reader, type) in serialized_model.callables)
+    all(typeof(reader(sam, sam.sysstate)) === type
+        for (reader, type) in serialized_model.callables)
 
 """
     callable_types(readers, sam) -> Vector{Pair}
 
 Each of the callable parameter `readers` with the type of the value it reads from `sam`.
 """
-callable_types(readers, sam) = Pair{Any, Any}[reader => typeof(reader(sam))
+callable_types(readers, sam) = Pair{Any, Any}[reader => typeof(reader(sam, sam.sysstate))
                                               for reader in readers]
 
 """

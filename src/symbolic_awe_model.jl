@@ -26,27 +26,29 @@ over the concatenation of every component's output arrays; `buf` is a
 preallocated flat buffer reused each call; `groups` is a tuple of
 [`ScatterGroup`](@ref)s that write the freshly-computed buffer straight into the
 run state's columns. One spec drives both the buffer layout and the scatter.
+
+Mutable so that the dynamic dispatch on the run's `SysState` does not copy it.
 """
-struct InplaceGetter{F, B, G}
-    fn::F
-    buf::B
-    groups::G
+mutable struct InplaceGetter{F, B, G}
+    const fn::F
+    const buf::B
+    const groups::G
 end
 
 "Apply each writer of one group to its view (tuple recursion)."
-@inline scatter_arrays(::Tuple{}, ::Tuple{}, state) = nothing
-@inline function scatter_arrays(copyfns::Tuple, views::Tuple, state)
-    first(copyfns)(state, first(views))
-    scatter_arrays(Base.tail(copyfns), Base.tail(views), state)
+@inline scatter_arrays(::Tuple{}, ::Tuple{}, sam, sysstate) = nothing
+@inline function scatter_arrays(copyfns::Tuple, views::Tuple, sam, sysstate)
+    first(copyfns)(sam, sysstate, first(views))
+    scatter_arrays(Base.tail(copyfns), Base.tail(views), sam, sysstate)
     return nothing
 end
 
-"Scatter every group into the run state `state` (tuple recursion over the groups)."
-@inline scatter_groups(::Tuple{}, state) = nothing
-@inline function scatter_groups(groups::Tuple, state)
+"Scatter every group into the `sysstate` of the run `sam` (tuple recursion over the groups)."
+@inline scatter_groups(::Tuple{}, sam, sysstate) = nothing
+@inline function scatter_groups(groups::Tuple, sam, sysstate)
     group = first(groups)
-    scatter_arrays(group.copyfns, group.views, state)
-    scatter_groups(Base.tail(groups), state)
+    scatter_arrays(group.copyfns, group.views, sam, sysstate)
+    scatter_groups(Base.tail(groups), sam, sysstate)
     return nothing
 end
 
@@ -54,14 +56,22 @@ end
     (g::InplaceGetter)(integ, sam)
 
 Evaluate all component state at the integrator's current point and scatter it
-into the run `sam` in place. Reads `integ.u`/`integ.p`/`integ.t` as direct fields;
-this method is itself the function barrier that keeps the call allocation-free.
+into the run `sam` in place. Reads `integ.u`/`integ.p`/`integ.t` as direct fields.
+[`scatter_state!`](@ref) is the function barrier that keeps the call allocation-free.
 """
 function (g::InplaceGetter)(integ, sam)
     g.fn(g.buf, integ.u, integ.p, integ.t)
-    scatter_groups(g.groups, sam)
+    scatter_state!(g, sam, sam.sysstate)
     return nothing
 end
+
+"""
+    scatter_state!(getter::InplaceGetter, sam, sysstate)
+
+Write the buffer of `getter` into the `sysstate` of the run `sam`, compiled for its type.
+"""
+scatter_state!(getter::InplaceGetter, sam, sysstate) =
+    scatter_groups(getter.groups, sam, sysstate)
 
 """
     @with_kw struct ProbWithAttributes{...}
@@ -187,7 +197,7 @@ settings and aero modes it is flown with, its state and its integrator, built us
 $(TYPEDFIELDS)
 """
 @with_kw mutable struct SymbolicAWEModel{SS<:SystemDefinition, SM<:SerializedModel,
-                                         ST<:SysState, TP<:NamedTuple} <: AbstractKiteModel
+                                         TP<:NamedTuple} <: AbstractKiteModel
     "The structure the run simulates"
     definition::SS
     "The run's settings; `nothing` for a model that only draws or places its structure"
@@ -202,8 +212,11 @@ $(TYPEDFIELDS)
     wind_mode::WindMode
     "The aero mode of each wing, with its VSM engine where it has one"
     aero::Vector{AbstractAeroModel}
-    "The run's state, a KiteUtils `SysState`"
-    sysstate::ST
+    """
+    The run's state, a KiteUtils `SysState`: not a type parameter, so that code taking the
+    run is not compiled again for each model size.
+    """
+    sysstate::SysState
     "The lookups of the structure the run reads its items by ([`run_topology`](@ref))"
     topology::TP
     "Container for the compiled and serialized model components"

@@ -307,13 +307,18 @@ siblings define it. A wing's quantity that is not its own is its body's.
 run_value(sam, collection::Symbol, id, quantity::Symbol) =
     run_value(sam, Val(collection), item_index(sam, collection, id), Val(quantity))
 
-@inline function run_value(sam, ::Val{C}, i::Int, ::Val{Q}) where {C, Q}
+@inline run_value(sam, collection::Val, i::Int, quantity::Val) =
+    run_value(sam, getfield(sam, :sysstate), collection, i, quantity)
+
+# Taking the run's `sysstate` as an argument, since `sam` does not hold its type.
+@inline function run_value(sam, sysstate, ::Val{C}, i::Int, ::Val{Q}) where {C, Q}
     if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
-        return run_value(sam, Val(:bodies), wing_body(sam, i), Val(Q))
+        return run_value(sam, sysstate, Val(:bodies), wing_body(sam, i), Val(Q))
     end
     hasfield(typeof(getfield(QUANTITIES, C)), Q) ||
         error("$C have no quantity $Q in a run")
-    return spec_value(getfield(getfield(QUANTITIES, C), Q), sam, Val(C), i, Val(Q))
+    return spec_value(getfield(getfield(QUANTITIES, C), Q), sam, sysstate, Val(C), i,
+                      Val(Q))
 end
 
 """
@@ -341,10 +346,10 @@ function set_run_value!(sam, ::Val{C}, i::Int, ::Val{Q}, value) where {C, Q}
                            value)
 end
 
-@inline spec_value(spec::Columns{Names}, sam, ::Val, i, ::Val) where {Names} =
-    column_value(getfield(sam, :sysstate), Names, spec.slot(sam, i))
-spec_value(spec::Derived, sam, ::Val, i, ::Val) = spec.value(sam, i)
-spec_value(spec::Parameter, sam, ::Val{C}, i, ::Val{Q}) where {C, Q} =
+@inline spec_value(spec::Columns{Names}, sam, sysstate, ::Val, i, ::Val) where {Names} =
+    column_value(sysstate, Names, spec.slot(sam, i))
+spec_value(spec::Derived, sam, _, ::Val, i, ::Val) = spec.value(sam, i)
+spec_value(spec::Parameter, sam, _, ::Val{C}, i, ::Val{Q}) where {C, Q} =
     parameter_value(sam, (C, i, Q), () -> default_value(spec.default, sam, Val(C), i))
 
 """The value `default` gives item `i` of collection `C` before a run holds its own."""
@@ -353,14 +358,21 @@ default_value(default::Authored, sam, ::Val{C}, i) where {C} =
     something(getproperty(getproperty(getfield(sam, :definition), C)[i], default.column),
               default.fallback)
 
+"""Entry `slot` of the column `name` of `sysstate`, inferred also where its type is not."""
+@inline column_entry_value(sysstate, name::Symbol, slot) =
+    getfield(sysstate, name)[slot]::SimFloat
+
 @inline column_value(sysstate, names::NTuple{1, Symbol}, slot) =
-    getfield(sysstate, names[1])[slot]
+    column_entry_value(sysstate, names[1], slot)
 @inline column_value(sysstate, names::NTuple{3, Symbol}, slot) =
-    SVector(getfield(sysstate, names[1])[slot], getfield(sysstate, names[2])[slot],
-            getfield(sysstate, names[3])[slot])
+    SVector(column_entry_value(sysstate, names[1], slot),
+            column_entry_value(sysstate, names[2], slot),
+            column_entry_value(sysstate, names[3], slot))
 @inline column_value(sysstate, names::NTuple{4, Symbol}, slot) =
-    SVector(getfield(sysstate, names[1])[slot], getfield(sysstate, names[2])[slot],
-            getfield(sysstate, names[3])[slot], getfield(sysstate, names[4])[slot])
+    SVector(column_entry_value(sysstate, names[1], slot),
+            column_entry_value(sysstate, names[2], slot),
+            column_entry_value(sysstate, names[3], slot),
+            column_entry_value(sysstate, names[4], slot))
 
 function set_spec_value!(spec::Columns{Names}, sam, ::Val, i, ::Val, value) where {Names}
     sysstate, slot = getfield(sam, :sysstate), spec.slot(sam, i)
@@ -381,31 +393,32 @@ end
     map(name -> getfield(sysstate, name), names)
 
 """
-    column_entry(sam, collection::Val, i, quantity::Val) -> (columns, entry)
+    column_entry(sam, sysstate, collection::Val, i, quantity::Val) -> (columns, entry)
 
-The `SysState` columns of the run `sam` that hold `quantity` of item `i` of
-`collection`, and the entry of item `i` in them, as its table's [`Columns`](@ref) give
+The columns of `sysstate`, the `SysState` of the run `sam`, that hold `quantity` of item
+`i` of `collection`, and the entry of item `i` in them, as its table's [`Columns`](@ref) give
 them. A wing's quantity that is not its own is its body's.
 """
-@inline function column_entry(sam, ::Val{C}, i, ::Val{Q}) where {C, Q}
+@inline function column_entry(sam, sysstate, ::Val{C}, i, ::Val{Q}) where {C, Q}
     if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
-        return column_entry(sam, Val(:bodies), wing_body(sam, i), Val(Q))
+        return column_entry(sam, sysstate, Val(:bodies), wing_body(sam, i), Val(Q))
     end
     spec = getfield(getfield(QUANTITIES, C), Q)::Columns
-    return column_vectors(getfield(sam, :sysstate), column_names(spec)), spec.slot(sam, i)
+    return column_vectors(sysstate, column_names(spec)), spec.slot(sam, i)
 end
 
 """The `SysState` column names of a [`Columns`](@ref) quantity."""
 column_names(::Columns{Names}) where {Names} = Names
 
 """
-    copy_to_run!(sam, collection::Val, i, quantity::Val, source, idxs)
+    copy_to_run!(sam, sysstate, collection::Val, i, quantity::Val, source, idxs)
 
 Write `source[idxs[k]]` into component `k` of `quantity` of item `i` of `collection` in
-the `SysState` of the run `sam`; nothing for no `idxs`.
+`sysstate`, the `SysState` of the run `sam`; nothing for no `idxs`.
 """
-@inline function copy_to_run!(sam, collection::Val, i, quantity::Val, source, idxs)
-    columns, entry = column_entry(sam, collection, i, quantity)
+@inline function copy_to_run!(sam, sysstate, collection::Val, i, quantity::Val, source,
+                              idxs)
+    columns, entry = column_entry(sam, sysstate, collection, i, quantity)
     @inbounds for k in eachindex(idxs)
         columns[k][entry] = source[idxs[k]]
     end

@@ -50,7 +50,7 @@ end
 function sync_callables!(group::CallableGroup, sam)
     targets, readers = group.targets, group.readers
     for k in eachindex(targets)
-        write_callable!(targets[k], readers[k](sam))
+        write_callable!(targets[k], readers[k](sam, sam.sysstate))
     end
     return nothing
 end
@@ -97,14 +97,14 @@ end
 function sync_params!(sync::KernelParamSync, target, sam)
     numeric = target.p
     for group in sync.live_groups
-        sync_readers!(group, numeric, sam)
+        sync_readers!(group, numeric, sam, sam.sysstate)
     end
     return nothing
 end
 
 function sync_aero_params!(sync::KernelParamSync, target, sam)
     for group in sync.aero_groups
-        sync_readers!(group, target.p, sam)
+        sync_readers!(group, target.p, sam, sam.sysstate)
     end
     for group in sync.callable_groups
         sync_callables!(group, sam)
@@ -114,7 +114,7 @@ end
 
 function sync_run_params!(sync::KernelParamSync, target, sam)
     for group in sync.run_groups
-        sync_readers!(group, target.p, sam)
+        sync_readers!(group, target.p, sam, sam.sysstate)
     end
     return sync_aero_params!(sync, target, sam)
 end
@@ -151,7 +151,7 @@ struct ScaledReader{R}
     factor::SimFloat
 end
 
-(reader::ScaledReader)(sam) = reader.reader(sam) * reader.factor
+(reader::ScaledReader)(sam, sysstate) = reader.reader(sam, sysstate) * reader.factor
 path_reader(reader::ScaledReader) = path_reader(reader.reader)
 
 """
@@ -211,7 +211,7 @@ kernel_callable_slots(kernel::ComponentKernel) = name_slots(kernel.callables.nam
     instance_readers(kernel, registry, index_map)
 
 The live readers for one instance of `kernel`. Returns `(numeric, callable)`, each a
-vector of `(slot, reader)` pairs: `reader(sam)` is the current value of the
+vector of `(slot, reader)` pairs: `reader(sam, sysstate)` is the current value of the
 parameter at that slot of the instance's slice. `index_map` gives this instance's
 index in each container the kernel reads (`Dict(:points => 7)`); parameters the
 kernel minted itself (a pulley's damping, say) are not in the registry and keep

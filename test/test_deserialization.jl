@@ -377,7 +377,7 @@ system:
         end
         @testset "a callable parameter of another type refuses the bin" begin
             sam = point_model()
-            wind_factor = typeof(WindFactorReader()(sam))
+            wind_factor = typeof(WindFactorReader()(sam, sam.sysstate))
             @test reuses_bin(sam, point_model();
                              callables=[WindFactorReader() => wind_factor])
             @test !reuses_bin(sam, point_model(); callables=[WindFactorReader() => Float64])
