@@ -179,6 +179,67 @@ function seed_per_point_wind!(sam)
     return nothing
 end
 
+"""
+    update_turbulent_wind!(sam, t)
+
+Give every point and every wing's body of the run `sam` the [`turbulent_wind`](@ref) at
+its own position and time `t` [s].
+"""
+function update_turbulent_wind!(sam, t)
+    set_turbulent_wind!(sam, Val(:points), eachindex(sam.definition.points), t)
+    set_turbulent_wind!(sam, Val(:wings), eachindex(sam.definition.wings), t)
+    return nothing
+end
+
+"""
+    set_turbulent_wind!(sam, collection::Val, items, t)
+
+[`update_turbulent_wind!`](@ref) for the `items` of one `collection` of the run `sam`.
+"""
+function set_turbulent_wind!(sam, collection::Val, items, t)
+    positions = SVec3[run_value(sam, collection, i, Val(:pos_w)) for i in items]
+    for (i, wind) in zip(items, turbulent_wind(sam.am, positions, t))
+        set_run_value!(sam, collection, i, Val(:wind_vec), wind)
+    end
+    return nothing
+end
+
+"""
+    turbulent_wind(am, positions, t) -> Vector{SVec3}
+
+Wind [m/s] in the ENU frame at each of `positions` [m] and time `t` [s], from the wind
+field of the atmospheric model `am`, or from its height profile when
+`am.set.use_turbulence == 0`. The field is sampled no lower than
+$(AtmosphericModels.MIN_TETHER_HEIGHT) m.
+"""
+function turbulent_wind(am, positions, t)
+    set = am.set
+    if set.use_turbulence == 0
+        wind_factor = WindFactor(am)
+        return [wind_factor(pos[3]) * set.wind_vec for pos in positions]
+    end
+    upwind_dir = deg2rad(set.upwind_dir)
+    samples = [SVec3(x, y, max(z, AtmosphericModels.MIN_TETHER_HEIGHT))
+               for (x, y, z) in positions]
+    winds = AtmosphericModels.get_wind!(similar(samples), am, samples, t;
+                                        upwind_dir, interpolate=true)
+    R_wind_to_w = wind_frame(upwind_dir, deg2rad(set.upwind_elevation))
+    return [R_wind_to_w * wind for wind in winds]
+end
+
+"""
+    wind_frame(upwind_dir, upwind_elevation)
+
+Rotation matrix from the wind-aligned frame of `AtmosphericModels.get_wind!` to ENU, its
+columns the directions along the mean wind, horizontally across it, and their cross
+product. Angles in [rad].
+"""
+function wind_frame(upwind_dir, upwind_elevation)
+    along = KiteUtils.wind_vec_from_angles(1.0, upwind_dir, upwind_elevation)
+    across = KiteUtils.wind_vec_from_angles(1.0, upwind_dir - π/2, 0.0)
+    return hcat(along, across, along × across)
+end
+
 # ==================== PLACEMENT ==================== #
 
 """
@@ -231,12 +292,15 @@ end
     init_wind!(sam)
 
 Set each wing's wind of the run `sam` from the ground wind `set.wind_vec` at the wing's
-height, or seed every point and wing with it under [`PerPointWind`](@ref), and
-initialise each wing's aerodynamic operating point from that wind.
+height, seed every point and wing with it under [`PerPointWind`](@ref), or sample the
+turbulent field at `t = 0` under [`TurbulentWind`](@ref), and initialise each wing's
+aerodynamic operating point from that wind.
 """
 function init_wind!(sam)
     set = sam.set
-    if per_point_wind(sam)
+    if sam.wind_mode isa TurbulentWind
+        update_turbulent_wind!(sam, 0.0)
+    elseif per_point_wind(sam)
         seed_per_point_wind!(sam)
     else
         wind_factor = WindFactor(sam.am)

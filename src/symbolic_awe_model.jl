@@ -198,7 +198,7 @@ $(TYPEDFIELDS)
     vsm_set::Union{Nothing, VortexStepMethod.VSMSettings}
     "The atmosphere of `set`"
     am::Union{Nothing, AtmosphericModel}
-    "Where the wind comes from: [`ProfileWind`](@ref) or [`PerPointWind`](@ref)"
+    "Where the wind comes from, a [`WindMode`](@ref)"
     wind_mode::WindMode
     "The aero mode of each wing, with its VSM engine where it has one"
     aero::Vector{AbstractAeroModel}
@@ -283,7 +283,8 @@ never writes. Building it compiles nothing; [`init!`](@ref) does.
 - `aero`: The aero mode of each wing by its name, in place of the one its row names
   ([`wing_aero_spec`](@ref)): a flat plate's own polars, or a mode's options.
 - `wind_mode::WindMode`: [`PerPointWind`](@ref) makes every point's `wind_vec` a
-  settable parameter instead of a height-profile output.
+  settable parameter instead of a height-profile output, and [`TurbulentWind`](@ref)
+  writes it from the turbulent wind field.
 - `kwargs...`: Further fields of the `SymbolicAWEModel`, such as its `backend`.
 """
 function SymbolicAWEModel(set::Union{Nothing, Settings}, definition::SystemDefinition;
@@ -479,7 +480,9 @@ end
 Advance the simulation by one time step, optionally
 updating control inputs and re-linearizing the VSM
 model, then update `sam.sysstate` from the ODE
-integrator. Errors on an unstable solver retcode.
+integrator. Under [`TurbulentWind`](@ref) the winds are
+sampled at the start of the step and held through it.
+Errors on an unstable solver retcode.
 
 # Keyword Arguments
 - `set_values=nothing`: Control input values.
@@ -511,6 +514,7 @@ function next_step!(sam::SymbolicAWEModel;
     if prob isa ProbWithAttributes && !isnothing(prob.set_set_values)
         prob.set_set_values(integrator, set_values)
     end
+    sam.wind_mode isa TurbulentWind && update_turbulent_wind!(sam, integrator.t)
     if prob isa ProbWithAttributes
         sync! = has_vsm_wing(sam) ? sync_params! : sync_aero_params!
         sync!(prob.param_sync, integrator, sam)

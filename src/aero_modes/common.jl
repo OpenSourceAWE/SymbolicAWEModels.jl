@@ -1094,7 +1094,7 @@ weighted blend of its points. Writes its body's orientation
 ([`point_acceleration_w`](@ref), damped against the [`small_earth_frame`](@ref) about
 the [`transform_base`](@ref) `frame_base`), the reported scalars
 ([`write_wing_scalars!`](@ref)) and, from the height profile, the wind of the body and
-of each of `aero_points`; under [`PerPointWind`](@ref) those winds are the caller's. The
+of each of `aero_points`; under [`PrescribedWind`](@ref) those winds are left as set. The
 same quantities the monolith's `get_all_state` copies out of the integrator.
 """
 function wing_kinematics_from_points!(sam, wing_idx, frame, aero_points; base_point=0,

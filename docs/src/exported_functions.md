@@ -102,10 +102,17 @@ the VSM panels through the per-point inflow the panels already interpolate.
 `init!` seeds every point and wing with `set.wind_vec`, so a model that is never
 written to flies in a uniform wind.
 
+[`TurbulentWind`](@ref) writes those winds itself: at the start of every step each point and wing gets the wind of the `AtmosphericModels` turbulent field at its own position and the integrator's time, held through the step. The mean wind points along `set.wind_vec`, upwind elevation included. `set.use_turbulence` scales the turbulence, and at 0 each point flies in the profile wind of its own height. The field is generated once per `environment.grid` and ground wind speed and cached.
+
+```julia
+sam = SymbolicAWEModel(set, sys; transforms, wind_mode=TurbulentWind())
+```
+
 ```@docs
 WindMode
 ProfileWind
 PerPointWind
+TurbulentWind
 per_point_wind
 ```
 
