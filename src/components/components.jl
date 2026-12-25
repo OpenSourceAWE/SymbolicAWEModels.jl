@@ -2604,21 +2604,15 @@ end
 The body-frame offset of a wing's structural node, rotated about its surface's
 leading edge by the section twist `angle` — the placement `point_eqs!` gives a wing
 node whose surface twists. Without a surface (`surface_idx == 0`) it is the node's
-own `pos_undeformed_b`.
-
-A full rotation about the (unit) spanwise axis, so a node offset along the span
-keeps that offset: a station's nodes need not share one chordwise line, and
-dropping the axial term would shrink their spanwise spread by `cos(angle)`.
+own `pos_undeformed_b`. The rotation is `VortexStepMethod.rotate_about_axis`, by which
+the VSM sections twist too.
 """
 function twist_deformed_offset(params, idx, surface_idx, angle)
     surface_idx == 0 && return collect(params.points[idx].pos_undeformed_b)
     surface = params.spanwise_stations[surface_idx]
     leading_edge = collect(surface.le_pos)
-    axis = collect(surface.y_airf)
     offset = collect(params.points[idx].pos_undeformed_b) .- leading_edge
-    return leading_edge .+ cos(angle) .* offset .+
-           sin(angle) .* (axis × offset) .+
-           (1 - cos(angle)) * (axis ⋅ offset) .* axis
+    return leading_edge .+ rotate_about_axis(offset, collect(surface.y_airf), angle)
 end
 
 """
@@ -2672,8 +2666,8 @@ is the hinge moment it delivers. Used by [`TwistNodeWrench`](@ref) and
 function twist_bridle_couple(surface, pos_b, twist, orientation)
     chord = collect(surface.chord)
     axis = collect(smooth_normalize(chord))
-    section_normal = sin(twist) .* axis .+
-                     cos(twist) .* (axis × collect(surface.y_airf))
+    y_airf = collect(surface.y_airf)
+    section_normal = rotate_about_axis(axis, y_airf, twist) × y_airf
     offset = collect(pos_b) .- (collect(surface.le_pos) .+ surface.moment_frac .* chord)
     return (; axis, offset, arm = offset ⋅ axis,
             direction = orientation * (-1 .* section_normal))
