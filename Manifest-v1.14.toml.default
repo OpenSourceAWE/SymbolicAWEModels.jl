@@ -4,7 +4,7 @@ environment_id = "9c9a347c-5289-41db-a9b9-25ccc76c3360"
 environment_name = "SymbolicAWEModels"
 julia_version = "1.14.0-rc1"
 manifest_format = "2.2"
-project_hash = "c7d7e38007ed711ae763138455f53d9ccaacb0cc"
+project_hash = "74363f49bbad33311b6f8597a2acbd2351306531"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -2734,11 +2734,11 @@ version = "0.24.15"
     DynamicQuantities = "06fc5a27-2a28-4c7c-a15d-362465fb6821"
 
 [[deps.MakieControlPlots]]
-deps = ["CairoMakie", "GLMakie", "GridLayoutBase", "JLD2", "LaTeXStrings", "Makie", "Pkg", "PrecompileTools", "Printf", "StaticArraysCore"]
-git-tree-sha1 = "fbf7b3dd02367637a9876bc25313506dfc8e0fba"
+deps = ["CairoMakie", "Dates", "GLMakie", "GridLayoutBase", "InteractiveUtils", "JLD2", "LaTeXStrings", "Makie", "Pkg", "PrecompileTools", "Printf", "StaticArraysCore"]
+git-tree-sha1 = "05acb807ec80c5b9749afcab04ea0d5c47ebe08b"
 registries = "General"
 uuid = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
-version = "0.1.18"
+version = "0.1.31"
 weakdeps = ["ControlSystemsBase"]
 
     [deps.MakieControlPlots.extensions]
@@ -4946,10 +4946,11 @@ version = "1.29.0"
 
 [[deps.VortexStepMethod]]
 deps = ["Arrow", "Colors", "DefaultApplication", "DelimitedFiles", "DifferentiationInterface", "FiniteDiff", "ForwardDiff", "Interpolations", "LaTeXStrings", "LinearAlgebra", "Logging", "Measures", "NPZ", "NonlinearSolve", "Parameters", "Pkg", "PreallocationTools", "PrecompileTools", "Printf", "RecursiveArrayTools", "SciMLBase", "Serialization", "StaticArrays", "Statistics", "StructMapping", "Timers", "Xfoil", "YAML"]
-git-tree-sha1 = "37da5cdca4a7cc2f031195c355fd489206e8e6d3"
-registries = "General"
+git-tree-sha1 = "e4e0dfc9fe6bb2d678268e569240e14a843388d7"
+repo-rev = "0de66a312611a9363d0a7264335c9fd619da2e53"
+repo-url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl"
 uuid = "ed3cd733-9f0f-46a9-93e0-89b8d4998dd9"
-version = "6.1.0"
+version = "6.3.1"
 weakdeps = ["MakieControlPlots"]
 
     [deps.VortexStepMethod.extensions]

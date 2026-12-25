@@ -44,6 +44,9 @@ YAML = "ddb6d928-2868-570f-bddf-ab3f9cf99eb6"
 GeometryBasics = "5c1252a2-5f33-56bf-86c9-59e7332b4326"
 MakieControlPlots = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
 
+[sources]
+VortexStepMethod = {url = "https://github.com/OpenSourceAWE/VortexStepMethod.jl", rev = "0de66a312611a9363d0a7264335c9fd619da2e53"}
+
 [extensions]
 SymbolicAWEModelsMakieExt = ["GeometryBasics", "MakieControlPlots"]
 
@@ -80,6 +83,6 @@ SymbolicIndexingInterface = "0.3, 0.4"
 SymbolicUtils = "4.46.3, 5"
 Symbolics = "7, 8"
 TOML = "1"
-VortexStepMethod = "6.1"
+VortexStepMethod = "6.3.1"
 YAML = "0.4"
 julia = "1.13, 1.14"
