@@ -41,7 +41,6 @@ SymbolicAWEModels.key_walk!
 SymbolicAWEModels.key_write!
 SymbolicAWEModels.TYPE_TEXT
 SymbolicAWEModels.type_text
-SymbolicAWEModels.unnumbered
 SymbolicAWEModels.code_key
 SymbolicAWEModels.EQUATION_PACKAGES
 SymbolicAWEModels.MODEL_BUILDERS
@@ -59,6 +58,7 @@ SymbolicAWEModels.can_run
 SymbolicAWEModels.method_part
 SymbolicAWEModels.code_part
 SymbolicAWEModels.code_name!
+SymbolicAWEModels.unnumbered
 SymbolicAWEModels.code_walk!
 SymbolicAWEModels.module_member
 SymbolicAWEModels.is_log_place

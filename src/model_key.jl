@@ -140,14 +140,10 @@ key_write!(context, x) = SHA.update!(context, codeunits(string(x, ';')))
 key_write!(context, x::Type) = SHA.update!(context, type_text(x))
 
 """The text [`key_write!`](@ref) feeds for type `x`: its name with every module path in
-full, whatever names `Main` has in scope ([`unnumbered`](@ref))."""
+full, whatever names `Main` has in scope."""
 type_text(@nospecialize(x::Type)) = @lock TYPE_TEXT get!(TYPE_TEXT[], x) do
-    codeunits(unnumbered(sprint(print, x, ';'; context=:module => nothing)))
+    codeunits(sprint(print, x, ';'; context=:module => nothing))
 end
-
-"""`text` without the number in the name Julia gives a closure, which counts the
-definitions before it."""
-unnumbered(text) = replace(text, r"#\d+" => "#")
 
 """The [`type_text`](@ref) of each type met so far."""
 const TYPE_TEXT = Base.Lockable(IdDict{Type, Base.CodeUnits{UInt8, String}}())

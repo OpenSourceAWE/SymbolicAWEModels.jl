@@ -19,6 +19,7 @@ using SymbolicAWEModels: KVec3, VortexStepMethod, KiteGeometry, SerializedModel,
 using KiteUtils
 using LinearAlgebra
 using Serialization
+using Serialization: AbstractSerializer
 
 """The keyword arguments `init!` compiles the model of `sam` with by default."""
 default_flags(sam) = (; sparse=default_sparse(sam.backend),
@@ -32,6 +33,11 @@ write_bin(path, sam; callables=Pair{Any, Any}[]) =
     type = KiteGeometry.Point{PointModel}
     @test String(copy(SymbolicAWEModels.type_text(type))) ==
           "KiteGeometry.Point{SymbolicAWEModels.PointModel};"
+end
+
+@testset "two anonymous functions enter the key under names of their own" begin
+    laws = (strain -> strain, strain -> 2strain)
+    @test !=(SymbolicAWEModels.type_text.(typeof.(laws))...)
 end
 
 """Whether `changed` takes the bin of the model compiled for `built`."""
@@ -78,11 +84,22 @@ end
     end
 end
 
-"""Run `check` while the package holds the method `source` defines for `types`."""
-function with_method(check, source, types=(Nothing,))
+@testset "another session gives the same code key" begin
+    key = """
+        using SymbolicAWEModels
+        bytes2hex(SymbolicAWEModels.code_key(SymbolicAWEModels.MODEL_BUILDERS,
+            Any[SymbolicAWEModels.KernelBackend, AeroPlate, TorqueWinch]))
+        """
+    session = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project())`
+    @test readchomp(`$session -e "print(begin $key end)"`) ==
+          include_string(@__MODULE__, key)
+end
+
+"""Run `check` by `call` while the package holds the method `source` defines for `types`."""
+function with_method(check, source, types=(Nothing,); call=invokelatest)
     method = only(methods(include_string(SymbolicAWEModels, source), types))
     try
-        return @invokelatest check()
+        return call(check)
     finally
         Base.delete_method(method)
     end
@@ -394,7 +411,18 @@ system:
                     key = model_key(sam; default_flags(sam)...)
                     return load_serialized_model!(sam, path, key; prn=false)
                 end
-                @test !with_method(takes_bin, "ground_wind_vec(::Nothing) = nothing")
+                equation = "ground_wind_vec(::Nothing) = nothing"
+                @test !with_method(takes_bin, equation)
+                @testset "a call begun before the edit keys the code it runs" begin
+                    @test with_method(equation; call=check -> check()) do
+                        takes_bin() && !invokelatest(takes_bin)
+                    end
+                end
+                @test !with_method(takes_bin, """
+                    Serialization.serialize(::Serialization.AbstractSerializer,
+                                            ::Val{:probe}) = nothing
+                    serialize
+                    """, (AbstractSerializer, Val{:probe}))
                 @test with_method(takes_bin, "next_step!(::Nothing) = nothing")
                 @test with_method(takes_bin,
                     "aero_component(::AeroPlate) = nothing", (AeroPlate,))

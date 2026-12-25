@@ -9,8 +9,10 @@ using Base: IdSet
 const EQUATION_PACKAGES = (SymbolicAWEModels, KiteGeometry, KiteUtils, AtmosphericModels,
                            VortexStepMethod)
 
-"""The functions that compile the model of a run, and the type a bin holds it in."""
-const MODEL_BUILDERS = (create_sys!, build_prob!, maybe_create_lin_prob!, SerializedModel)
+"""The functions that compile the model of a run, the type a bin holds it in, and the
+functions that write and read the bin."""
+const MODEL_BUILDERS = (create_sys!, build_prob!, maybe_create_lin_prob!, SerializedModel,
+                        serialize, deserialize)
 
 """The abstract types a model picks one of: a method for one it did not pick never runs."""
 const MODEL_CHOICES = (ModelBackend, AbstractAeroModel, AbstractWinchModel)
@@ -39,12 +41,13 @@ const CODE_KEYS = Base.Lockable(Dict{Vector{Any}, Tuple{UInt, Vector{UInt8}}}())
 
 SHA1 key of the loaded code that compiles the run `sam`: every method, type and constant
 of the [`EQUATION_PACKAGES`](@ref) that the [`MODEL_BUILDERS`](@ref) reach. Comments,
-docstrings, line numbers and the order of definitions do not count.
+docstrings, line numbers and the order of definitions do not count. A caller that began
+before an edit gets the key of the code it still runs.
 """
 function code_key(sam)
     choices = Any[typeof(sam.backend); map(typeof, sam.aero);
                   [typeof(winch.model.dynamics) for winch in sam.definition.winches]]
-    world = Base.get_world_counter()
+    world = Base.tls_world_age()
     return @lock CODE_KEYS begin
         known_world, key = get(CODE_KEYS[], choices, (typemin(UInt), UInt8[]))
         known_world == world && return key
@@ -106,7 +109,7 @@ function equation_methods()
     methods = Dict{Core.TypeName, Vector{Method}}()
     Base.visit(Core.methodtable) do method
         writes_equations(method.module) || return
-        match = Base._which(method.sig; raise=false)
+        match = Base._which(method.sig; world=Base.tls_world_age(), raise=false)
         (isnothing(match) || match.method !== method) && return
         push!(get!(Vector{Method}, methods, callee_name(method)), method)
     end
@@ -155,9 +158,15 @@ function code_part(@nospecialize(content), @nospecialize(name))
     return CodePart(sha1(take!(text)), references)
 end
 
-"""Write `name`, [`unnumbered`](@ref), to `text`."""
-code_name!(text, @nospecialize(name)) = print(text, unnumbered(string(name)), ';')
-code_name!(text, @nospecialize(name::Type)) = write(text, type_text(name))
+"""Write `name` to `text`, [`unnumbered`](@ref) and with every module path in full."""
+code_name!(text, @nospecialize(name)) =
+    print(text, unnumbered(sprint(print, name, ';'; context=:module => nothing)))
+code_name!(text, @nospecialize(name::Type)) =
+    print(text, unnumbered(String(type_text(name))))
+
+"""`text` without the number in the name Julia gives a closure, which counts the
+definitions before it."""
+unnumbered(text) = replace(text, r"#\d+" => "#")
 
 """
     code_walk!(text, references, x)
