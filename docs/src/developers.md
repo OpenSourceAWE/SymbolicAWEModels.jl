@@ -214,8 +214,6 @@ julia> @which Revise
 Now any changes you make to package source code will be automatically reflected
 in your Julia session!
 
-A cached model's `model_*.bin` is keyed on the package version, not the kernel code, so between releases a kernel change on `main` needs `init!(sam; remake=true)` or a deleted bin.
-
 ### Running examples during development
 
 When developing the package, you'll want to test your changes with the examples.
@@ -458,16 +456,9 @@ readability:
 
 ## Known issues and troubleshooting
 
-### Segmentation fault when loading a cached `.bin` model
+### A cached model after an update of a solver package
 
-Cached `.bin` files contain serialized function pointers that are only valid for the
-Julia and package version used to create them. Loading a stale `.bin` causes a segfault.
-
-**Solution:** Remove the corrupt `.bin` file in the data directory:
-
-```bash
-rm data/2plate_kite/*.bin
-```
+A cached model is found by the Julia version, the package version, the model's inputs and the code of its equations, but not by the versions of ModelingToolkit and the other packages that compile and solve it. After updating one of those, compile the model again with `init!(sam; remake=true)`.
 
 ---
 

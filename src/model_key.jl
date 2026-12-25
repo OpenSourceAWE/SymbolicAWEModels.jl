@@ -9,9 +9,10 @@
 SHA1 key of the model [`init!`](@ref) compiles for the run `sam` with the Jacobian
 options `sparse` and `analytic_jacobian`. It walks everything the model is built from:
 the definition and transforms, the aero modes with their engines, the settings it bakes
-in ([`BAKED_SETTINGS`](@ref)), the wind mode and the backend. Every value counts, except
-the numbers a run hands a built model ([`run_fields`](@ref)): those count by type and
-size. Scratch state ([`scratch_fields`](@ref)) does not count.
+in ([`BAKED_SETTINGS`](@ref)), the wind mode, the backend and the code that compiles it
+([`code_key`](@ref)). Every value counts, except the numbers a run hands a built model
+([`run_fields`](@ref)): those count by type and size. Scratch state
+([`scratch_fields`](@ref)) does not count.
 """
 function model_key(sam; sparse, analytic_jacobian)
     context = SHA1_CTX()
@@ -19,6 +20,7 @@ function model_key(sam; sparse, analytic_jacobian)
     inputs = (sam.definition, sam.transforms, sam.aero, baked, sam.wind_mode, sam.backend,
               sparse, analytic_jacobian)
     key_walk!(context, inputs, true, IdDict{Any, Int}())
+    SHA.update!(context, code_key(sam))
     return SHA.digest!(context)
 end
 
@@ -139,7 +141,7 @@ key_write!(context, x::Type) = SHA.update!(context, type_text(x))
 
 """The text [`key_write!`](@ref) feeds for type `x`: its name with every module path in
 full, whatever names `Main` has in scope."""
-type_text(x::Type) = @lock TYPE_TEXT get!(TYPE_TEXT[], x) do
+type_text(@nospecialize(x::Type)) = @lock TYPE_TEXT get!(TYPE_TEXT[], x) do
     codeunits(sprint(print, x, ';'; context=:module => nothing))
 end
 

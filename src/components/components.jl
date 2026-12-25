@@ -393,7 +393,7 @@ function ground_wind_vec(params)
 end
 
 """Largest twist a surface may reach either way [rad]; beyond it the plate is folded."""
-MAX_TWIST_ANGLE = deg2rad(90)
+const MAX_TWIST_ANGLE = deg2rad(90)
 
 """
     station_dynamics(; free_angle, twist_vel, aero_moment, node_moment, mass,
