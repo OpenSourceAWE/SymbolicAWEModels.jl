@@ -119,10 +119,13 @@ sizes a `SysState` for the system and starts the run at the placed pose
 `model_v<version>_jl<julia>_<name>_<key>.bin` in `KiteUtils.get_data_path()`.
 Its name carries the package and Julia version, the system's name and the model's
 key ([`model_key`](@ref)), and a bin loads only when the key it holds matches the
-run's. The key covers every input the model is compiled from, while the package's own
-code counts only by the version in the name. The inputs are the definition and
+run's. The key covers every input the model is compiled from: the definition and
 transforms, the aero modes with their engines, the air constants of the settings, the
-wind mode, the backend and the Jacobian options. Numbers the run hands a built model,
+wind mode, the backend and the Jacobian options. It also covers the code that writes and
+compiles the equations, here and in the kite packages they call, as loaded in the session
+([`code_key`](@ref)). An edited equation therefore compiles again, while an edit to a
+comment, a docstring, the stepping, or an aero mode or backend the model does not use
+does not. Numbers the run hands a built model,
 its parameters and initial state, count by type and size only, so a model is reused
 across runs that differ in them. A bin is also refused when a callable parameter of
 the run, a polar or the wind profile, has another type than the one compiled in.

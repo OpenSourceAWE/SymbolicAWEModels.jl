@@ -214,8 +214,6 @@ julia> @which Revise
 Now any changes you make to package source code will be automatically reflected
 in your Julia session!
 
-A cached model's `model_*.bin` is keyed on the package version, not the kernel code, so between releases a kernel change on `main` needs `init!(sam; remake=true)` or a deleted bin.
-
 ### Running examples during development
 
 When developing the package, you'll want to test your changes with the examples.

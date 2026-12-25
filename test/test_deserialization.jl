@@ -46,6 +46,48 @@ end
 with_fields(model; changes...) = typeof(model)(;
     (name => getfield(model, name) for name in fieldnames(typeof(model)))..., changes...)
 
+"""The code key of a builder `probe_builder` defined by `source` in the package."""
+function probe_key(source)
+    include_string(SymbolicAWEModels, source)
+    builder = @invokelatest getglobal(SymbolicAWEModels, :probe_builder)
+    return @invokelatest SymbolicAWEModels.code_key((builder,), Any[])
+end
+
+@testset "the code key follows the code a model is built by" begin
+    source = """
+        const PROBE_NAMES = [:drag, :lift]
+        probe_equation(x) = map(y -> 2.0 * y, x)
+        probe_stepping(x) = x
+        function probe_builder(x; scale=1.0)
+            @debug "building"
+            return scale .* probe_equation(x), PROBE_NAMES
+        end
+        """
+    key = probe_key(source)
+    same_code(edit) = probe_key(replace(source, edit)) == key
+    @test probe_key(source) == key
+    @testset "a comment, a moved line or code it never calls keeps the key" begin
+        @test probe_key("# a comment\n\n" * source) == key
+        @test same_code("(x) = x\n" => "(x) = map(y -> y + 1, x)\n")
+    end
+    @testset "an edit to a called function, closure, default or constant changes it" begin
+        @test !same_code("2.0" => "3.0")
+        @test !same_code("scale=1.0" => "scale=2.0")
+        @test !same_code(":lift" => ":moment")
+        @test probe_key(source) == key
+    end
+end
+
+"""Run `check` while the package holds the method `source` defines for `types`."""
+function with_method(check, source, types=(Nothing,))
+    method = only(methods(include_string(SymbolicAWEModels, source), types))
+    try
+        return @invokelatest check()
+    finally
+        Base.delete_method(method)
+    end
+end
+
 const DESER_YAML = """
 points:
   headers: [name, pos_cad, type, wing_idx, transform_idx,
@@ -341,6 +383,23 @@ system:
                 transforms[1].base_point = KiteGeometry.row_index(sys.points, :kcu)
             end
             @test name(from_kcu) != name(plate_model())
+        end
+        @testset "edited code refuses the bin only of a model built by it" begin
+            for backend in (SymbolicAWEModels.MonolithBackend(),
+                            SymbolicAWEModels.KernelBackend())
+                path = tempname()
+                write_bin(path, point_model(; backend))
+                function takes_bin()
+                    sam = point_model(; backend)
+                    key = model_key(sam; default_flags(sam)...)
+                    return load_serialized_model!(sam, path, key; prn=false)
+                end
+                @test !with_method(takes_bin, "ground_wind_vec(::Nothing) = nothing")
+                @test with_method(takes_bin, "next_step!(::Nothing) = nothing")
+                @test with_method(takes_bin,
+                    "aero_component(::AeroPlate) = nothing", (AeroPlate,))
+                @test takes_bin()
+            end
         end
         @testset "a changed structure refuses the bin" begin
             @test !reuses_bin(point_model(), point_model(sys -> sys.points[1].fixed = true))
