@@ -122,7 +122,7 @@ key ([`model_key`](@ref)), and a bin loads only when the key it holds matches th
 run's. The key covers every input the model is compiled from: the definition and
 transforms, the aero modes with their engines, the air constants of the settings, the
 wind mode, the backend and the Jacobian options. It also covers the code that writes and
-compiles the equations, here and in the kite packages they call, as loaded in the session
+compiles the equations and that saves and loads the file, here and in the kite packages they call, as loaded in the session
 ([`code_key`](@ref)). An edited equation therefore compiles again, while an edit to a
 comment, a docstring, the stepping, or an aero mode or backend the model does not use
 does not. Numbers the run hands a built model,
