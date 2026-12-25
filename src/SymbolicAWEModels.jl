@@ -191,6 +191,7 @@ function find_steady_state! end
 
 function __init__()
     register_definition_models()
+    @lock CODE_KEYS empty!(CODE_KEYS[])  # the world ages of the precompiling session
     data_dir = joinpath(pwd(), "data")
     if isdir(data_dir) && isfile(joinpath(data_dir, "2plate_kite", "system.yaml"))
         set_data_path(data_dir)

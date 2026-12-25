@@ -31,6 +31,9 @@ end
 """The [`CodePart`](@ref) of each method met so far."""
 const METHOD_PARTS = Base.Lockable(IdDict{Method, CodePart}())
 
+"""The last [`code_key`](@ref) of each set of choices, with the world age it holds in."""
+const CODE_KEYS = Base.Lockable(Dict{Vector{Any}, Tuple{UInt, Vector{UInt8}}}())
+
 """
     code_key(sam) -> Vector{UInt8}
 
@@ -41,7 +44,14 @@ docstrings, line numbers and the order of definitions do not count.
 function code_key(sam)
     choices = Any[typeof(sam.backend); map(typeof, sam.aero);
                   [typeof(winch.model.dynamics) for winch in sam.definition.winches]]
-    return code_key(MODEL_BUILDERS, choices)
+    world = Base.get_world_counter()
+    return @lock CODE_KEYS begin
+        known_world, key = get(CODE_KEYS[], choices, (typemin(UInt), UInt8[]))
+        known_world == world && return key
+        key = code_key(MODEL_BUILDERS, choices)
+        CODE_KEYS[][choices] = (world, key)
+        return key
+    end
 end
 function code_key(builders, choices)
     methods = equation_methods()

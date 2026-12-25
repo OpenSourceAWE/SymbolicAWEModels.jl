@@ -49,6 +49,7 @@ SymbolicAWEModels.MODEL_CHOICES
 SymbolicAWEModels.CONSTANT_TABLES
 SymbolicAWEModels.CodePart
 SymbolicAWEModels.METHOD_PARTS
+SymbolicAWEModels.CODE_KEYS
 SymbolicAWEModels.writes_equations
 SymbolicAWEModels.code_parts
 SymbolicAWEModels.equation_methods
