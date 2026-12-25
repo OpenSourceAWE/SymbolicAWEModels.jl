@@ -119,5 +119,21 @@ wing_moment(sam) = run_value(sam, :wings, 1, :aero_moment_b)
         next_step!(live; dt=1e-5)
         @test drag() > 1.2 * before
     end
+
+    @testset "a station whose chord is oblique to its span turns it rigidly" begin
+        tip = sys.spanwise_stations[:right_tip]
+        function tip_twisted_force(chord, twist)
+            tip.chord, tip.twist = chord, twist
+            oblique = SymbolicAWEModel(set, sys; transforms)
+            init!(oblique; prn=false)
+            next_step!(oblique; dt=1e-5)
+            return Vector(wing_force(oblique))
+        end
+        # The tip's `y_airf` is -z, so its twist leaves the chord's z-component alone.
+        twist = deg2rad(20.0)
+        twisted = tip_twisted_force([1.0, 0.0, 0.4], twist)
+        @test twisted ≈ tip_twisted_force([cos(twist), -sin(twist), 0.4], 0.0) rtol=1e-6
+        @test !isapprox(twisted, tip_twisted_force([1.0, 0.0, 0.4], 0.0); rtol=0.01)
+    end
 end
 nothing

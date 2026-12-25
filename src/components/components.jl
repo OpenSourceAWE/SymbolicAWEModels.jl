@@ -2656,20 +2656,19 @@ station_twist(inputs, surface_idx) =
 
 The geometry of the couple a structural node at the body-frame offset `pos_b` exerts
 on its twist `surface`'s hinge, at section twist `twist` and body orientation
-`orientation` (`R_b_to_w`). Returns `(; axis, offset, arm, direction)`: `axis` along
-the surface chord, `offset` from the moment reference `le_pos + moment_frac·chord` to
-the node, its chordwise `arm = offset ⋅ axis`, and the world `direction` the twisted
-section normal points against. The node's load projected on `direction`, times `arm`,
-is the hinge moment it delivers. Used by [`TwistNodeWrench`](@ref) and
-[`station_eqs!`](@ref).
+`orientation` (`R_b_to_w`). Returns `(; offset, arm, direction)`: `offset` from the
+moment reference `le_pos + moment_frac·chord` to the node, its component `arm` along the
+chord, and the world `direction` the twisted section normal points against. The node's
+load projected on `direction`, times `arm`, is the hinge moment it delivers. Used by
+[`TwistNodeWrench`](@ref) and [`station_eqs!`](@ref).
 """
 function twist_bridle_couple(surface, pos_b, twist, orientation)
     chord = collect(surface.chord)
-    axis = collect(smooth_normalize(chord))
+    chord_dir = collect(smooth_normalize(chord))
     y_airf = collect(surface.y_airf)
-    section_normal = rotate_about_axis(axis, y_airf, twist) × y_airf
+    section_normal = rotate_about_axis(chord_dir, y_airf, twist) × y_airf
     offset = collect(pos_b) .- (collect(surface.le_pos) .+ surface.moment_frac .* chord)
-    return (; axis, offset, arm = offset ⋅ axis,
+    return (; offset, arm = offset ⋅ chord_dir,
             direction = orientation * (-1 .* section_normal))
 end
 

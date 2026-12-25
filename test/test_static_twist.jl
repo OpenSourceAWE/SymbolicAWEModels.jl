@@ -13,7 +13,8 @@ end
 using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, validate_station_modes, update_run_state!,
-                         twist_deformed_offset, twist_bridle_couple
+                         twist_deformed_offset, twist_bridle_couple,
+                         point_position_b, wing_body
 using KiteUtils: init!, next_step!
 using LinearAlgebra
 
@@ -109,13 +110,11 @@ end
     end
 
     # The leading and trailing edge node of each station lie on the run's own VSM section.
-    R_b_to_w = run_value(sam, :wings, 1, :R_b_to_w)
-    origin = run_value(sam, :wings, 1, :pos_w)
+    body_idx = wing_body(sam, 1)
     sections = sam.aero[1].vsm_wing.refined_sections
     for station in sys.spanwise_stations
         leading_edge, trailing_edge =
-            (R_b_to_w' * (run_value(sam, :points, point, :pos_w) - origin)
-             for point in station.points)
+            (point_position_b(sam, body_idx, point) for point in station.points)
         section = argmin(section -> norm(section.LE_point - leading_edge), sections)
         @test section.LE_point ≈ leading_edge atol=1e-9
         @test section.TE_point ≈ trailing_edge atol=1e-9
@@ -123,7 +122,7 @@ end
     rm(fixed_yaml; force=true)
 end
 
-@testset "the bridle couple is the moment a load does work through as its node twists" begin
+@testset "the bridle couple about the leading edge does the load's work in twist" begin
     leading_edge, chord = [0.2, 1.0, 2.0], [1.0, 0.4, 0.3]
     surface = (; chord, le_pos=leading_edge, y_airf=normalize([0.1, 1.0, -0.5]),
                moment_frac=0.0)
