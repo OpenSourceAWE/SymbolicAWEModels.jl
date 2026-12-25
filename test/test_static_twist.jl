@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
 # Station twist modes: validate_station_modes, a rigid wing built with STATIC-twist
-# stations (twist a prescribed control input), and the inertia a DYNAMIC station
-# twists with.
+# stations (twist a prescribed control input) whose nodes turn with its VSM sections, and
+# the bridle couple and the inertia a DYNAMIC station twists with.
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -12,7 +12,9 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod, validate_station_modes, update_run_state!
+using SymbolicAWEModels: VortexStepMethod, validate_station_modes, update_run_state!,
+                         twist_deformed_offset, twist_bridle_couple,
+                         point_position_b, wing_body
 using KiteUtils: init!, next_step!
 using LinearAlgebra
 
@@ -106,7 +108,32 @@ end
         @test isapprox(run_value(sam, :spanwise_stations, station_idx, :twist),
                        prescribed[g.name]; atol=1e-9)
     end
+
+    # The leading and trailing edge node of each station lie on the run's own VSM section.
+    body_idx = wing_body(sam, 1)
+    sections = sam.aero[1].vsm_wing.refined_sections
+    for station in sys.spanwise_stations
+        leading_edge, trailing_edge =
+            (point_position_b(sam, body_idx, point) for point in station.points)
+        section = argmin(section -> norm(section.LE_point - leading_edge), sections)
+        @test section.LE_point ≈ leading_edge atol=1e-9
+        @test section.TE_point ≈ trailing_edge atol=1e-9
+    end
     rm(fixed_yaml; force=true)
+end
+
+@testset "the bridle couple about the leading edge does the load's work in twist" begin
+    leading_edge, chord = [0.2, 1.0, 2.0], [1.0, 0.4, 0.3]
+    surface = (; chord, le_pos=leading_edge, y_airf=normalize([0.1, 1.0, -0.5]),
+               moment_frac=0.0)
+    node = leading_edge + 0.8chord
+    params = (; points=[(; pos_undeformed_b=node)], spanwise_stations=[surface])
+    load = [30.0, -20.0, 50.0]
+    twist, step = 0.3, 1e-5
+    work = load ⋅ (twist_deformed_offset(params, 1, 1, twist + step) -
+                   twist_deformed_offset(params, 1, 1, twist - step))
+    couple = twist_bridle_couple(surface, node, twist, Matrix(1.0I, 3, 3))
+    @test couple.arm * (load ⋅ couple.direction) ≈ work / 2step rtol=1e-8
 end
 
 """The sum of point mass `quantity` over the points of station `station_idx` of `sam`."""

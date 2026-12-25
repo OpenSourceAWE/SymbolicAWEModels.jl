@@ -117,7 +117,9 @@ Multiple unrefined sections can be combined into a single station for
 twist control. `compute_spatial_station_mapping!` builds the mapping
 automatically: each unrefined section is assigned to the nearest station
 centre (Voronoi partition in the body frame), and the surface's single twist DOF
-then drives every section it owns as a rigid unit. More stations than
+then turns every section it owns by the same angle, each about its own leading edge
+and spanwise axis (`VortexStepMethod.section_twist_axis`). The station's nodes turn by
+that angle about the axis of the section nearest its centre. More stations than
 unrefined sections is rejected — a twist DOF without a section to drive would be
 undefined.
 

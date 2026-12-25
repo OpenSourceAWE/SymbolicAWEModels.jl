@@ -2604,21 +2604,15 @@ end
 The body-frame offset of a wing's structural node, rotated about its surface's
 leading edge by the section twist `angle` — the placement `point_eqs!` gives a wing
 node whose surface twists. Without a surface (`surface_idx == 0`) it is the node's
-own `pos_undeformed_b`.
-
-A full rotation about the (unit) spanwise axis, so a node offset along the span
-keeps that offset: a station's nodes need not share one chordwise line, and
-dropping the axial term would shrink their spanwise spread by `cos(angle)`.
+own `pos_undeformed_b`. The rotation is `VortexStepMethod.rotate_about_axis`, by which
+the VSM sections twist too.
 """
 function twist_deformed_offset(params, idx, surface_idx, angle)
     surface_idx == 0 && return collect(params.points[idx].pos_undeformed_b)
     surface = params.spanwise_stations[surface_idx]
     leading_edge = collect(surface.le_pos)
-    axis = collect(surface.y_airf)
     offset = collect(params.points[idx].pos_undeformed_b) .- leading_edge
-    return leading_edge .+ cos(angle) .* offset .+
-           sin(angle) .* (axis × offset) .+
-           (1 - cos(angle)) * (axis ⋅ offset) .* axis
+    return leading_edge .+ rotate_about_axis(offset, collect(surface.y_airf), angle)
 end
 
 """
@@ -2662,20 +2656,19 @@ station_twist(inputs, surface_idx) =
 
 The geometry of the couple a structural node at the body-frame offset `pos_b` exerts
 on its twist `surface`'s hinge, at section twist `twist` and body orientation
-`orientation` (`R_b_to_w`). Returns `(; axis, offset, arm, direction)`: `axis` along
-the surface chord, `offset` from the moment reference `le_pos + moment_frac·chord` to
-the node, its chordwise `arm = offset ⋅ axis`, and the world `direction` the twisted
-section normal points against. The node's load projected on `direction`, times `arm`,
-is the hinge moment it delivers. Used by [`TwistNodeWrench`](@ref) and
-[`station_eqs!`](@ref).
+`orientation` (`R_b_to_w`). Returns `(; offset, arm, direction)`: `offset` from the
+moment reference `le_pos + moment_frac·chord` to the node, its component `arm` along the
+chord, and the world `direction` the twisted section normal points against. The node's
+load projected on `direction`, times `arm`, is the hinge moment it delivers. Used by
+[`TwistNodeWrench`](@ref) and [`station_eqs!`](@ref).
 """
 function twist_bridle_couple(surface, pos_b, twist, orientation)
     chord = collect(surface.chord)
-    axis = collect(smooth_normalize(chord))
-    section_normal = sin(twist) .* axis .+
-                     cos(twist) .* (axis × collect(surface.y_airf))
+    chord_dir = collect(smooth_normalize(chord))
+    y_airf = collect(surface.y_airf)
+    section_normal = rotate_about_axis(chord_dir, y_airf, twist) × y_airf
     offset = collect(pos_b) .- (collect(surface.le_pos) .+ surface.moment_frac .* chord)
-    return (; axis, offset, arm = offset ⋅ axis,
+    return (; offset, arm = offset ⋅ chord_dir,
             direction = orientation * (-1 .* section_normal))
 end
 
