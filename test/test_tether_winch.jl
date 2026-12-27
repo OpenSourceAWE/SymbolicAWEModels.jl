@@ -316,14 +316,13 @@ environment:
     # ============================================================
     # Test 5: Steady-state tether stretch
     # Brake on (l0 constant), weight sags under gravity.
-    # At equilibrium: (unit_stiffness / len) * (len - l0) = m*g
-    # Exact: extension = m*g*l0 / (unit_stiffness - m*g)
+    # At equilibrium: (unit_stiffness / l0) * extension = m*g
     # ============================================================
     @testset "Steady-state tether stretch" begin
         sam.definition.winches[:main_winch].model.friction_epsilon = 6.0
 
         unit_k = 50000.0  # Low but not too low [N]
-        unit_d = unit_k * 0.01  # Damping for settling
+        unit_d = unit_k * 0.1  # damping ratio 0.5, settled well within the 5 s run
         place!(sam)
         test_init!(sam; prn=false)
         set_winch!(:coulomb_friction, 1.0)
@@ -349,12 +348,9 @@ environment:
             next_step!(sam; dt=dt, vsm_interval=0)
         end
 
-        # Exact equilibrium: k * ext = m*g where k = EA/len
-        extension = m * g * l0 / (unit_k - m * g)
-        expected_z = -(l0 + extension)
-
+        extension = m * g * l0 / unit_k
         weight_z = run_value(sam, :points, :weight, :pos_w)[3]
-        @test weight_z ≈ expected_z rtol=0.01
+        @test -weight_z - l0 ≈ extension rtol=1e-5
     end
 
     # ============================================================
@@ -394,12 +390,6 @@ environment:
         steady = calc_steady_torque(sam)
         @test run_value(sam, :winches, 1, :acc) ≈ 0.0 atol=0.01
         @test steady[1] ≈ tau_motor rtol=0.01
-
-        println(
-            "  calc_steady_torque: " *
-            "applied=$(tau_motor), " *
-            "computed=$(round(steady[1]; digits=4))"
-        )
     end
 
     # ============================================================
@@ -478,14 +468,14 @@ environment:
         set_run_value!(sam2, :winches, :winch, :brake, true)
         for k in eachindex(sys2.segments)
             set_run_value!(sam2, :segments, k, :unit_stiffness, 50000.0)
-            set_run_value!(sam2, :segments, k, :unit_damping, 500.0)
+            set_run_value!(sam2, :segments, k, :unit_damping, 5000.0)
         end
 
         next_step!(sam2; dt=3.0, vsm_interval=0)
 
         # Exact equilibrium: each segment carries weight of
         # all mass below its upper end.
-        # extension_j = T_j * l0 / (unit_k - T_j)
+        # extension_j = T_j * l0 / unit_k
         l0 = 25.0
         g = set.g_earth
         unit_k = 50000.0
@@ -500,13 +490,10 @@ environment:
                     m_mass + m_mid,
                     m_mass + 2 * m_mid,
                     m_mass + 3 * m_mid]
-        total_len = sum(
-            l0 * unit_k / (unit_k - m * g)
-            for m in cum_mass)
-        expected_z = -total_len
+        extension = sum(cum_mass) * g * l0 / unit_k
 
         mass_z = run_value(sam2, :points, :mass, :pos_w)[3]
-        @test mass_z ≈ expected_z rtol=0.01
+        @test -mass_z - 4l0 ≈ extension rtol=1e-4
 
         @testset "sim_reposition! holds a winch by the torque of its own drum" begin
             set_run_value!(sam2, :winches, :winch, :brake, false)

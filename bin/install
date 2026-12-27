@@ -19,8 +19,8 @@ print_usage() {
     echo "./install --update"
     echo "./install --skip-subprojects"
     echo "./install --no-precompile"
-    echo "./install +1.12 | +1.13"
-    echo "./install --version 1.12 | --version 1.13"
+    echo "./install +1.13 | +1.14 | +1.14+opt"
+    echo "./install --version 1.13 | --version 1.14"
     echo "./install -h"
     echo "./install --help"
     echo "Options:"
@@ -32,7 +32,10 @@ print_usage() {
     echo "  --skip-subprojects    Skip setup/update of examples, test, and docs sub-projects."
     echo "  --no-precompile       Skip all Pkg.precompile() steps; just resolve manifests."
     echo "  +X.Y, --version X.Y   Use Julia channel X.Y for this run (juliaup default unchanged)."
-    echo "                        Without this, a menu will ask you to choose 1.12 or 1.13"
+    echo "                        A channel with a suffix, such as 1.14+opt, uses the manifest of"
+    echo "                        its version, 1.14."
+    echo "                        Without this, a menu will ask you to choose 1.13, 1.14 or"
+    echo "                        1.14+opt."
     echo "                        (with the currently active Julia version as default)."
     echo "  -h, --help            Show this help message and exit."
 }
@@ -62,7 +65,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --version)
             if [[ $# -lt 2 ]]; then
-                echo "Error: --version requires a value (e.g. --version 1.12)"
+                echo "Error: --version requires a value (e.g. --version 1.13)"
                 exit 1
             fi
             _desired_julia="$2"
@@ -89,7 +92,7 @@ if ! command -v juliaup &> /dev/null; then
     echo "Error: juliaup is not installed. Please install it first."
     case "$(uname -s)" in
         Linux|Darwin)
-            echo "  curl -fsSL https://install.julialang.org | sh -s -- --default-channel 1.12"
+            echo "  curl -fsSL https://install.julialang.org | sh -s -- --default-channel 1.13"
             ;;
         MINGW*|MSYS*|CYGWIN*)
             echo "  winget install --name Julia --id 9NJNWW8PVKMN -e -s msstore"
@@ -123,32 +126,71 @@ if [[ -z "$_desired_julia" ]]; then
     echo "Which Julia version would you like to use?"
     echo ""
     
-    if [[ "$_current_major" == "1.12" ]]; then
-        echo -e "  ${_green}[1]${_reset} Julia 1.12 (current, default)"
-        echo -e "  ${_reset}[2]${_reset} Julia 1.13"
-        _default_choice=1
-    else
-        echo -e "  ${_reset}[1]${_reset} Julia 1.12"
-        echo -e "  ${_green}[2]${_reset} Julia 1.13 (current, default)"
-        _default_choice=2
-    fi
-    
+    _versions=(1.13 1.14 1.14+opt)
+    # The current channel if it is in the menu, else the first entry of its version (a channel
+    # such as 1.14~x64 counts as 1.14), else 1.13.
+    _default_choice=1
+    _label="(default)"
+    for _i in "${!_versions[@]}"; do
+        if [[ "${_versions[$_i]}" == "${_current_major%%[+~]*}" ]]; then
+            _default_choice=$((_i + 1))
+            _label="(current, default)"
+            break
+        fi
+    done
+    for _i in "${!_versions[@]}"; do
+        if [[ "${_versions[$_i]}" == "$_current_major" ]]; then
+            _default_choice=$((_i + 1))
+            _label="(current, default)"
+        fi
+    done
+    for _i in "${!_versions[@]}"; do
+        if [[ $((_i + 1)) -eq $_default_choice ]]; then
+            echo -e "  ${_green}[$((_i + 1))]${_reset} Julia ${_versions[$_i]} ${_label}"
+        else
+            echo -e "  ${_reset}[$((_i + 1))]${_reset} Julia ${_versions[$_i]}"
+        fi
+    done
+
     echo ""
     read -p "Choose an option (press Enter for default [$_default_choice]): " _choice
     _choice=${_choice:-$_default_choice}
-    
-    case "$_choice" in
-        1)
-            _desired_julia="1.12"
-            ;;
-        2)
-            _desired_julia="1.13"
-            ;;
-        *)
-            echo "Invalid choice. Using default: $_default_choice"
-            _desired_julia=$([ "$_default_choice" -eq 1 ] && echo "1.12" || echo "1.13")
-            ;;
-    esac
+
+    if [[ "$_choice" =~ ^[0-9]+$ ]] && (( _choice >= 1 && _choice <= ${#_versions[@]} )); then
+        _desired_julia="${_versions[$((_choice - 1))]}"
+    else
+        echo "Invalid choice. Using default: $_default_choice"
+        _desired_julia="${_versions[$((_default_choice - 1))]}"
+    fi
+    unset _versions _i _choice _default_choice _label
+fi
+
+# The version of the channel, without a suffix such as +opt or ~x64: it names the manifests and
+# the system image. Julia itself runs from the channel.
+julia_major="${_desired_julia%%[+~]*}"
+
+# Only accept Julia 1.13 and 1.14
+if [[ $julia_major != "1.13" ]] && [[ $julia_major != "1.14" ]]; then
+    echo "Error: Julia $julia_major is not supported. Only Julia 1.13 and 1.14 are supported."
+    echo "Re-run with +1.13 or +1.14, e.g. ./bin/install +1.13"
+    exit 1
+fi
+
+# The channels juliaup has installed, one per line (the default is marked with a leading *).
+_installed_channels() {
+    juliaup status 2>/dev/null | awk 'NR > 2 { print ($1 == "*") ? $2 : $1 }'
+}
+
+# A plain version such as 1.14 that is not installed runs from its +opt channel, 1.14+opt, if
+# that one is: the same Julia version, so the same manifests, without installing a second build.
+if [[ "$_desired_julia" == "$julia_major" ]] && command -v juliaup &> /dev/null; then
+    _channels=$(_installed_channels)
+    if ! grep -qxF "$_desired_julia" <<< "$_channels" &&
+       grep -qxF "${_desired_julia}+opt" <<< "$_channels"; then
+        echo "Julia ${_desired_julia} is not installed, but ${_desired_julia}+opt is: using it."
+        _desired_julia="${_desired_julia}+opt"
+    fi
+    unset _channels
 fi
 
 # Installing a channel writes outside the repository, so -y never does it.
@@ -158,7 +200,6 @@ if [[ $_yes_to_all == false ]]; then
     echo
 fi
 
-julia_major="${_desired_julia}"
 JULIA="julia +${_desired_julia}"
 echo "Using ${JULIA} for this run (juliaup default left unchanged)."
 
@@ -173,13 +214,6 @@ fi
 if compgen -G "bin/kps-image-${julia_major}-*.so" > /dev/null; then
     echo "Deleting legacy branch-specific system images for Julia ${julia_major}"
     rm -f bin/kps-image-"${julia_major}"-*.so
-fi
-
-# Only accept Julia 1.12 and 1.13
-if [[ $julia_major != "1.12" ]] && [[ $julia_major != "1.13" ]]; then
-    echo "Error: Julia $julia_major is not supported. Only Julia 1.12 and 1.13 are supported."
-    echo "Re-run with +1.12 or +1.13, e.g. ./bin/install +1.12"
-    exit 1
 fi
 
 # Seed each project's LocalPreferences.toml from its .default, never overwriting
