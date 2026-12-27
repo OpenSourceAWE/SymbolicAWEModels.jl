@@ -31,7 +31,6 @@ using Test
 using SymbolicAWEModels
 using SymbolicAWEModels: KernelBackend, ForwardDiff, SciMLBase, VortexStepMethod,
     check_jacobian_finite
-using OrdinaryDiffEqNonlinearSolve: calc_J
 using KiteUtils
 using LinearAlgebra
 
@@ -182,8 +181,15 @@ wrapped_signatures(f) =
 solver_forward_mode(autodiff) =
     hasproperty(autodiff, :dense_ad) ? autodiff.dense_ad : autodiff
 
-"""The Jacobian the solver of `integrator` builds for its Newton iteration."""
-solver_jacobian(integrator) = calc_J(integrator, integrator.cache.nlsolver.cache)
+"""
+The Jacobian the solver of `integrator` computes for itself at its last state, as
+`calc_J` in OrdinaryDiffEqDifferentiation builds it for the Newton iteration.
+"""
+function solver_jacobian(integrator)
+    differentiation = only(m for m in values(Base.loaded_modules)
+                           if nameof(m) == :OrdinaryDiffEqDifferentiation)
+    return differentiation.calc_J(integrator, integrator.cache.nlsolver.cache)
+end
 
 """The global forward-mode Jacobian of the right-hand side `rhs` at the state `u`."""
 forward_jacobian(rhs, u, p, t) =

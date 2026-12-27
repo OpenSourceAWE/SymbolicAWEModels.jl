@@ -180,7 +180,7 @@ function build_live_polars!(mode::AeroPressure, sam, wing_idx;
         "AeroPressure wing $name: the station blend has $(length(panel_blend)) " *
         "entries for $n_panels panels; run build_station_point_map! first.")
     centre = [lo + weight for (lo, _, weight) in panel_blend]
-    station_panel = [argmin(abs.(centre .- s)) for s in 1:n_stations]
+    station_panel = [argmin(abs.(centre .- station_idx)) for station_idx in 1:n_stations]
 
     chord_weight = corner_chord_weights(mode)
     control_offset = Vector{Vector{SimFloat}}(undef, n_stations)

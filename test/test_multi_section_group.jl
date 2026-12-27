@@ -13,7 +13,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: VortexStepMethod, RIGID_DYNAMICS,
+using SymbolicAWEModels: VortexStepMethod,
     compute_spatial_station_mapping!,
     match_aero_sections_to_structure!, wing_body, initial_body_position
 using KiteUtils
@@ -152,12 +152,28 @@ end
         "      aero_z_offset: 0.0" => "      aero_z_offset: 0.0\n      extra_mass: 2.0")
     both_yaml = joinpath(data_path, "rigid_both_masses.yaml")
     write(both_yaml, wing_yaml)
-    load_both() = load_authoring(
-        both_yaml; name="rigid_total_mass", set)
-    both, _ = @test_logs min_level=Base.CoreLogging.Warn load_both()
-    both_sam = SymbolicAWEModel(set, both; vsm_set)
+    function build_both()
+        both, _ = load_authoring(both_yaml; name="rigid_total_mass", set)
+        return SymbolicAWEModel(set, both; vsm_set)
+    end
+    both_sam = @test_logs min_level=Base.CoreLogging.Warn build_both()
     @test run_value(both_sam, :wings, 1, :extra_mass) == 2.0
     @test run_value(both_sam, :wings, 1, :total_mass) ≈ 2.0 + riding_mass(both_sam)
+end
+
+@testset "aero_z_offset moves a rigid wing's panels, not its stations' leading edges" begin
+    function offset_model(offset)
+        path = joinpath(data_path, "rigid_offset.yaml")
+        write(path, replace(read(struc_yaml, String),
+            "      aero_z_offset: 0.0" => "      aero_z_offset: $offset"))
+        sys, _ = load_authoring(path; name="rigid_offset", set)
+        return SymbolicAWEModel(set, sys; vsm_set)
+    end
+    plain, shifted = offset_model(0.0), offset_model(1.0)
+    panel_center(sam) = sam.aero[1].vsm_aero.panels[1].aero_center
+    @test panel_center(shifted) - panel_center(plain) ≈ [0.0, 0.0, 1.0]
+    @test all(station_value(shifted, s, :le_pos) ≈ station_value(plain, s, :le_pos)
+              for s in eachindex(plain.definition.spanwise_stations))
 end
 
 @testset "n_stations > n_unrefined errors" begin

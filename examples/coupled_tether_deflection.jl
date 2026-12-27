@@ -46,11 +46,10 @@ end
 push!(points, Point(; name=:bottom, pos_ENU=[0, 0, 0], fixed=true))
 
 rest_length_seg = total_length / n_segments
-materials = KiteGeometry.MaterialTable()
 segments = KiteGeometry.Segment[]
 for i in 1:n_segments
     push!(segments, KiteGeometry.line_segment(
-        Symbol("seg$i"), (points[i].name, points[i + 1].name), set, materials;
+        Symbol("seg$i"), (points[i].name, points[i + 1].name), set;
         rest_length=rest_length_seg, diameter=seg_diameter, unit_stiffness=seg_stiffness,
         model=SegmentSpring(; unit_damping=seg_damping, compression_frac=0.01)))
 end
@@ -61,7 +60,7 @@ transforms = [
               rot_point=[length(points) => 1.0], points=collect(eachindex(points))),
 ]
 
-sys = system_definition("wind_drag", set; points, segments, materials)
+sys = system_definition("wind_drag", set; points, segments)
 place!(sys, transforms)
 sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam; remake=false)

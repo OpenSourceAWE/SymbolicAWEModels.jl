@@ -19,8 +19,9 @@ every `vsm_interval`, freezing the circulation-derived induced velocity `v_ind` 
 per-node surface traction pattern, while the per-panel total force is re-derived
 symbolically every RHS step from `v_ind` and the live apparent wind (shared
 [`build_panel_force_eqs`](@ref)). The frozen traction sets only the distribution
-*shape*: each wing node's force is its frozen traction plus an equal share of
-`(live panel force − frozen pattern net)`, so per panel the point forces sum to the
+*shape*: each wing node's force is its frozen traction plus its
+[`node_residual_shares`](@ref) share of `(live panel force − frozen pattern net)`, so per
+panel the point forces sum to the
 live total exactly.
 
 Its mesh also **deforms with the structure**: the unrefined sections are rebuilt onto
@@ -28,8 +29,8 @@ the structural LE/TE stations and refined (polars and Cp contours spanwise-inter
 onto the refined panels), each refined section's LE/TE a live function of the station
 points' `pos_w`. `frame_tol_frac` is the frame-alignment guard: construction errors if
 any surface node maps to a point farther than `frame_tol_frac ×` the local chord.
-Carries a [`VSMEngine`](@ref); the no-arg form is the engine-less marker filled in
-during wing construction.
+Carries a [`VSMEngine`](@ref); `AeroPressure()` selects the mode for a wing
+([`AeroSpec`](@ref)).
 
 `live_polars` replaces the tabulated `(α, δ)` polars with polars regenerated from the
 deformed shape every solve (see [`solve_with_live_polars!`](@ref)): each panel's
@@ -78,7 +79,7 @@ mutable struct AeroPressure{E} <: AbstractVSMAero
     cl::Any
     cd::Any
     cm::Any
-    "Per-panel flap station index (global), or 0 for no flap. Structural (enters the cache hash)."
+    "Per-panel flap station index (global), or 0 for no flap. Enters the [`model_key`](@ref)."
     panel_station::Vector{Int64}
     "Left unrefined strut of each refined section (n_panels + 1)."
     section_left_strut::Vector{Int64}
@@ -160,7 +161,7 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
     delta = has_flap_coupling ? collect(connectors.delta) : nothing
     wagner_eqs, wagner_vars, deficiency, wagner_defaults =
         wagner_wing_eqs(sam, wing_idx, sec_va, params)
-    eqs, panel_vars, panel_force, panel_couple, curvature_couple, slots =
+    eqs, panel_vars, slots =
         build_panel_force_eqs(sec_le, sec_te, sec_va, sec_rho, vind_p, chord_w,
             cl, cd, cm, spanwise, scale; delta, sec_dva, deficiency)
     append!(eqs, wagner_eqs)
@@ -180,7 +181,7 @@ function aero_component(mode::AeroPressure, ::ParticleDynamics, sam, wing_idx;
 
     point_num = Dict(i => k for (k, i) in enumerate(point_idxs))
     point_force = [zeros(Num, 3) for _ in 1:num_points]
-    residual = [collect(panel_force[:, i]) .- column_of(traction_net_p, i)
+    residual = [collect(slots.panel_force[:, i]) .- column_of(traction_net_p, i)
                 for i in 1:n_panels]
     totals = Dict{Tuple{Int, Int}, Vector{SimFloat}}()
     for (panel, node, k, weight, column) in scatter_node_weights(mode, point_num)
@@ -409,7 +410,7 @@ end
 
 """
     panel_station_candidates(mode, sam, wing_idx, point_idx, point_pos_b)
-        -> Vector{Vector{Tuple{Int64, KVec3}}}
+        -> Vector{Union{Nothing, Tuple}}
 
 The two spanwise stations each panel's load is shared between, and the far one's
 share: the station it sits on, the next one out, and how far between them it lies.
@@ -720,28 +721,6 @@ function freeze_traction_pattern!(mode::AeroPressure, sam, wing_idx)
     end
     accumulate_point_offset!(mode)
     return nothing
-end
-
-"""
-    surface_node_forces(traction, first_column, n_nodes, panel_force, panel_net,
-                        couple, shape)
-
-Force on each contour node of one panel: its frozen traction, its
-[`node_residual_shares`](@ref) share of `panel_force - panel_net`, and
-`shape[node] · couple`. Sums to `panel_force` over the panel — the frozen part
-cancels, `share` sums to one and [`couple_shape`](@ref) sums to zero — while the
-couple adds the pitching moment the shape is normalised to. `traction` is
-column-indexed panel-major as [`freeze_traction_pattern!`](@ref) fills it,
-`first_column` being this panel's first. The component sums this over each point's
-nodes rather than building it, so this stays the per-node statement of the pattern.
-"""
-function surface_node_forces(traction, first_column, n_nodes, panel_force, panel_net,
-                             couple, shape, share)
-    residual = collect(panel_force) .- collect(panel_net)
-    moment = collect(couple)
-    return [[traction[c, first_column + node - 1] for c in 1:3] .+
-            share[node] .* residual .+ shape[node] .* moment
-            for node in 1:n_nodes]
 end
 
 """

@@ -27,8 +27,8 @@ using VortexStepMethod
 # ============================================================================
 # YAML Configuration - Minimal 2-point system with 1 segment
 # Note: unit_stiffness and unit_damping are per-unit-length properties:
-#   effective k = unit_stiffness / length [N/m]
-#   effective c = unit_damping / length [N·s/m]
+#   effective k = unit_stiffness / rest_length [N/m]
+#   effective c = unit_damping / rest_length [N·s/m]
 # ============================================================================
 const SEGMENT_TEST_YAML = """
 ##############################
@@ -274,10 +274,6 @@ system:
         @test segment(:unit_damping) == 10.0
         @test segment(:diameter) == 0.005  # 5mm in meters
         @test segment(:compression_frac) == 0.1
-
-        println("\n  ====== Loaded segment: rest_length=$(segment(:rest_length))m, " *
-                "unit_stiffness=$(segment(:unit_stiffness))N, " *
-                "unit_damping=$(segment(:unit_damping))N·s ======\n")
     end
 
     @testset "Compression softens stiffness, and damping on request" begin
@@ -285,13 +281,15 @@ system:
         force(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping, compression_frac)
         # At spring_vel 0 only the spring acts; the drop to 1 is the damper alone.
-        stiffness_of(len) = force(len, 0.0) * len / (len - l0)
-        damping_of(len) = (force(len, 0.0) - force(len, 1.0)) * len
+        stiffness_of(len) = force(len, 0.0) * l0 / (len - l0)
+        damping_of(len) = (force(len, 0.0) - force(len, 1.0)) * l0
 
         @test stiffness_of(10.5) ≈ unit_stiffness
         @test stiffness_of(9.5) ≈ compression_frac * unit_stiffness
         @test damping_of(10.5) ≈ unit_damping
         @test damping_of(9.5) ≈ unit_damping
+        # Hooke's law on the rest length: tripling the length pulls twice unit_stiffness.
+        @test force(3l0, 0.0) ≈ 2unit_stiffness
 
         # The default leaves damping unsoftened, so the force is continuous at l0.
         step = abs(force(nextfloat(l0), 1.0) - force(prevfloat(l0), 1.0))
@@ -302,25 +300,20 @@ system:
         slack_free(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping, 0.0)
         @test slack_free(9.5, 0.0) == 0.0
-        @test slack_free(9.5, 1.0) ≈ -unit_damping / 9.5
+        @test slack_free(9.5, 1.0) ≈ -unit_damping / l0
 
         # compression_damping_frac softens the damper over the same branch.
         half(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping,
             compression_frac, 0.5)
-        @test (half(10.5, 0.0) - half(10.5, 1.0)) * 10.5 ≈ unit_damping
-        @test (half(9.5, 0.0) - half(9.5, 1.0)) * 9.5 ≈ 0.5unit_damping
+        @test (half(10.5, 0.0) - half(10.5, 1.0)) * l0 ≈ unit_damping
+        @test (half(9.5, 0.0) - half(9.5, 1.0)) * l0 ≈ 0.5unit_damping
 
         # Both fracs 0 → a slack segment carries no force at all.
         dead(len, spring_vel) = SymbolicAWEModels.segment_spring_force(
             len, l0, spring_vel, unit_stiffness, unit_damping, 0.0, 0.0)
         @test dead(9.5, 1.0) == 0.0
-        @test dead(10.5, 1.0) ≈ unit_stiffness * 0.5 / 10.5 - unit_damping / 10.5
-
-        println("\n  ====== stiffness taut $(round(stiffness_of(10.5); sigdigits=4)), " *
-                "slack $(round(stiffness_of(9.5); sigdigits=4)); damping " *
-                "$(round(damping_of(10.5); sigdigits=4)) either side; force step " *
-                "at l0 $(round(step; sigdigits=4)) ======\n")
+        @test dead(10.5, 1.0) ≈ (unit_stiffness * 0.5 - unit_damping) / l0
     end
 
     # ========================================================================
@@ -348,8 +341,6 @@ system:
         # Position should be unchanged
         final_z = run_value(sam, :points, :mass_point, :pos_w)[3]
         @test abs(final_z - initial_z) < 0.001  # Should not move more than 1mm
-
-        println("\n  ====== Position drift: $(round(abs(final_z - initial_z)*1000, digits=3)) mm (limit: 1 mm) ======\n")
     end
 
     # ========================================================================
@@ -388,17 +379,10 @@ system:
         m = run_value(sam, :points, :mass_point, :total_mass)
         @test m ≈ expected_total_mass rtol=0.01
 
-        # Expected equilibrium stretch, accounting for k = unit_stiffness / len
-        # At equilibrium: k * stretch = m * g
-        # (unit_stiffness / (l0 + stretch)) * stretch = m * g
-        # Solving: stretch = m * g * l0 / (unit_stiffness - m * g)
-        stretch_eq = m * set.g_earth * l0 / (unit_stiffness - m * set.g_earth)
-        len_eq = l0 + stretch_eq
-        z_eq_expected = z0 - stretch_eq
-
-        # At equilibrium length, effective k and c are:
-        k = unit_stiffness / len_eq
-        c = unit_damping / len_eq
+        # Hooke's law on the rest length: k = unit_stiffness / l0, and k * stretch = m * g
+        k = unit_stiffness / l0
+        c = unit_damping / l0
+        stretch_eq = m * set.g_earth / k
 
         # Expected natural frequency: omega_n = sqrt(k/m)
         omega_n_expected = sqrt(k / m)
@@ -423,13 +407,8 @@ system:
             push!(t_history, i * dt)
         end
 
-        # Check equilibrium (final position should converge)
-        # Calculate stiffness from measured equilibrium and compare to expected
         z_final = z_history[end]
-        stretch_measured = z0 - z_final
-        len_measured = l0 + stretch_measured
-        k_measured = unit_stiffness / len_measured
-        @test k_measured ≈ k rtol=0.001
+        @test z0 - z_final ≈ stretch_eq rtol=0.001
 
         # Find peaks for frequency and damping estimation
         peaks_t = Float64[]
@@ -460,14 +439,6 @@ system:
         log_decrements = [log(amps[i] / amps[i+1]) for i in physical[1:end-1]]
         log_decrement = mean(log_decrements)
         zeta_measured = log_decrement / sqrt(4π^2 + log_decrement^2)
-
-        println("\n  ====== Frequency: measured=$(round(omega_d_measured, digits=3)), " *
-                "expected=$(round(omega_d_expected, digits=3)) rad/s " *
-                "over $(length(physical)) peaks ======")
-        println("  ====== Damping ratio: measured=$(round(zeta_measured, digits=3)), " *
-                "expected=$(round(zeta_expected, digits=3)) ======")
-        println("  ====== Stiffness: measured=$(round(k_measured, digits=1)) N/m, " *
-                "expected=$(round(k, digits=1)) N/m ======\n")
         @test zeta_measured ≈ zeta_expected rtol=0.2  # Within 20%
     end
 
@@ -527,8 +498,6 @@ system:
 
         @test avg_vz < 0  # Moving downward
         @test abs(avg_vz) ≈ v_terminal_expected rtol=0.001
-
-        println("\n  ====== Terminal velocity: measured=$(round(abs(avg_vz), digits=2)) m/s, expected=$(round(v_terminal_expected, digits=2)) m/s (h=$(round(final_height, digits=0))m) ======\n")
 
         # Verify drag_force field: each point gets half the
         # segment drag. At terminal velocity total drag = m*g.
@@ -596,8 +565,6 @@ system:
         # Wind direction: upwind_dir = -90 deg means wind blows in x direction
         @test avg_vx > 0  # Moving in +x direction (with wind)
         @test abs(avg_vx) ≈ set.v_wind rtol=0.01  # Within 1% of wind speed
-
-        println("\n  ====== Wind-driven velocity: measured=$(round(avg_vx, digits=2)) m/s, expected=$(set.v_wind) m/s ======\n")
     end
 
     # ========================================================================
@@ -664,9 +631,6 @@ system:
 
         @test avg_vz < 0  # Moving downward
         @test abs(avg_vz) ≈ v_terminal_altitude rtol=0.01
-
-        println("\n  ====== High altitude (h=$(round(final_height, digits=0))m): v=$(round(abs(avg_vz), digits=2)) m/s")
-        println("  ====== Sea level would be: v=$(round(v_terminal_sea_level, digits=2)) m/s ($(round((v_terminal_altitude/v_terminal_sea_level - 1)*100, digits=1))% faster at altitude) ======\n")
     end
 
     # ========================================================================
@@ -744,12 +708,11 @@ end
     @test count(==(:free), values(roles)) == 10
     @test count(==(:winched_tether), values(roles)) == 6
 
-    materials = KiteGeometry.MaterialTable()
     points = [Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
               Point(; name=:knot, pos_ENU=[0.0, 0.0, 10.0]),
               Point(; name=:line_end, pos_ENU=[5.0, 0.0, 0.0]),
               Point(; name=:loose_end, pos_ENU=[-1.0, 0.0, 11.0])]
-    line(name, ends) = KiteGeometry.line_segment(name, ends, set, materials;
+    line(name, ends) = KiteGeometry.line_segment(name, ends, set;
         diameter=0.01, unit_stiffness=1e4, model=SegmentSpring(; unit_damping=10.0))
     segments = [line(:main, (:ground, :knot)),
                 line(:line, (:ground, :line_end)),
@@ -757,7 +720,7 @@ end
     tethers = [Tether(; name=:main_tether, segments=[:main], init_stretched_length=10.0),
                Tether(; name=:line_tether, segments=[:line], init_stretched_length=5.0)]
     winches = [Winch(; name=:winch, tethers=[:main_tether], winch_point=:ground)]
-    sys = system_definition("segment_role_tethers", set; points, segments, materials,
+    sys = system_definition("segment_role_tethers", set; points, segments,
                           tethers, winches)
     @test [segment_role(sys, segment) for segment in sys.segments] ==
           [:winched_tether, :unwinched_tether, :free]

@@ -107,13 +107,13 @@ end
         @test collect(sys.tubes[:j1].bodies) == [1, 2]
     end
 
-    @testset "Tubes built from one element keep their own anchors" begin
+    @testset "Each tube's anchor reaches the run" begin
         element = (; stiffness_axial=1.0, stiffness_shear=1.0, stiffness_torsion=1.0,
                    stiffness_bending=1.0)
-        first_tube = Tube(; name=Symbol(1), bodies=(:b1, :b2), diameter=0.1,
+        first_tube = Tube(; name=:first, bodies=(:b1, :b2), diameter=0.1,
                           pressure=3e4, material=:breukels2011,
                           model=ElasticTubeModel(; element..., anchor_a=[0.5, 0.0, 0.0]))
-        second_tube = Tube(; name=Symbol(2), bodies=(:b1, :b2), diameter=0.1,
+        second_tube = Tube(; name=:second, bodies=(:b1, :b2), diameter=0.1,
                            pressure=3e4, material=:breukels2011,
                            model=ElasticTubeModel(; element..., anchor_a=[0.25, 0.0, 0.0]))
         # The anchors are quantities of the run, so read them from a run.
@@ -124,7 +124,6 @@ end
             materials, bodies=pair, tubes=[first_tube, second_tube]))
         @test run_value(pair_sam, :tubes, 1, :anchor_a_b) == [0.5, 0.0, 0.0]
         @test run_value(pair_sam, :tubes, 2, :anchor_a_b) == [0.25, 0.0, 0.0]
-        @test first_tube.name === Symbol("1")
     end
 
     @testset "An elastic tube's unset stiffness names the tube and the column" begin

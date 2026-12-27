@@ -40,6 +40,7 @@ SymbolicAWEModels.scratch_fields
 SymbolicAWEModels.key_walk!
 SymbolicAWEModels.key_write!
 SymbolicAWEModels.TYPE_TEXT
+SymbolicAWEModels.type_text
 SymbolicAWEModels.callables_fit
 SymbolicAWEModels.callable_types
 ```
@@ -162,26 +163,21 @@ SymbolicAWEModels.default_analytic_jacobian
 SymbolicAWEModels.default_sparse
 SymbolicAWEModels.default_linsolve
 SymbolicAWEModels.maybe_create_lin_prob!
-SymbolicAWEModels.maybe_create_control_functions!
 SymbolicAWEModels.maybe_create_prob!
 SymbolicAWEModels.build_prob!
 SymbolicAWEModels.print_kernel_times
 SymbolicAWEModels.init_backend!
 SymbolicAWEModels.has_custom_component
-SymbolicAWEModels.generate_control_funcs
 SymbolicAWEModels.generate_lin_getters
 SymbolicAWEModels.generate_prob_getters
 SymbolicAWEModels.scatter_spec
+SymbolicAWEModels.QuantityWriter
 SymbolicAWEModels.build_inplace_getter
 SymbolicAWEModels.build_grouped_views
 SymbolicAWEModels.scatter_arrays
 SymbolicAWEModels.scatter_groups
-SymbolicAWEModels.xyz
-SymbolicAWEModels.write_columns!
-SymbolicAWEModels.write_column!
 SymbolicAWEModels.LinProbWithAttributes
 SymbolicAWEModels.ProbWithAttributes
-SymbolicAWEModels.ControlFuncWithAttributes
 ```
 
 ## Utility and internal functions
@@ -284,7 +280,6 @@ SymbolicAWEModels.resize_aero_state!
 SymbolicAWEModels.init_aero_state!
 SymbolicAWEModels.n_aero_log_points
 SymbolicAWEModels.write_aero_log_points!
-SymbolicAWEModels.write_body_state!
 SymbolicAWEModels.read_aero_log_points!
 SymbolicAWEModels.restore_aero_twist!
 SymbolicAWEModels.plot_wing_aero!
@@ -303,7 +298,9 @@ SymbolicAWEModels.refresh_particle_aero!
 SymbolicAWEModels.build_point_to_vsm_point_mapping
 SymbolicAWEModels.update_vsm_wing_from_structure!
 SymbolicAWEModels.distribute_panel_forces_to_points!
-SymbolicAWEModels.rigid_aero_baseline!
+SymbolicAWEModels.compute_aerostruc_loads
+SymbolicAWEModels.rigid_aero_baseline
+SymbolicAWEModels.store_baseline!
 SymbolicAWEModels.apply_direct_forces!
 SymbolicAWEModels.vsm_aero_coeffs
 SymbolicAWEModels.vsm_solve_objects
@@ -317,7 +314,6 @@ SymbolicAWEModels.warn_or_rethrow
 SymbolicAWEModels.solve_and_freeze_circulation!
 SymbolicAWEModels.set_particle_panel_va!
 SymbolicAWEModels.set_refined_panel_va!
-SymbolicAWEModels.surface_node_forces
 SymbolicAWEModels.couple_shape
 SymbolicAWEModels.build_mesh_maps!
 SymbolicAWEModels.store_induced_velocity!
@@ -378,7 +374,6 @@ SymbolicAWEModels.panel_reynolds
 SymbolicAWEModels.solve_with_live_polars!
 SymbolicAWEModels.contour_winding
 SymbolicAWEModels.accumulate_point_offset!
-SymbolicAWEModels.restore_point_aero_forces!
 SymbolicAWEModels.point_aero_force_b
 SymbolicAWEModels.sync_aero_params!
 SymbolicAWEModels.sync_run_params!

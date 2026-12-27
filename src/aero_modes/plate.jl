@@ -28,8 +28,11 @@ A flat plate whose polars a model takes from its settings ([`model_aero`](@ref))
 """
 AeroPlate() = AeroPlate(nothing, nothing)
 
-"""A flat plate with the polars of `set` where `mode` gives none, and the wing row's
-`drag_corr`."""
+"""A flat plate of its own with the polars of `mode`, or of `set` where it gives none, and
+the wing row's `drag_corr` where it has one."""
+model_aero(mode::AeroPlate, wing, n_stations, set, vsm_set) =
+    AeroPlate(mode.calc_cl, mode.calc_cd;
+              drag_corr=something(wing.model.drag_corr, mode.drag_corr))
 function model_aero(mode::AeroPlate{Nothing}, wing, n_stations, set, vsm_set)
     isnothing(set) && return mode
     calc_cl, calc_cd = create_plate_interpolations(set.alpha_cl, set.cl_list, set.cd_list;

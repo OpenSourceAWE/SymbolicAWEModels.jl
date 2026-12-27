@@ -363,10 +363,8 @@ whose ground anchor sits `winch_depth` below the tip — the displacement actuat
 """
 function build_beam(name, n_seg, joint_law)
     seg_len = beam_length / n_seg
-    # Every segment and tube names its material in this table
-    materials = KiteGeometry.MaterialTable()
-    push!(materials.rows, Material(; name = :breukels2011, law = "breukels2011",
-        parameters = KiteGeometry.tube_law_parameters(:breukels2011)))
+    joint_material = Material(; name = :breukels2011, law = "breukels2011",
+        parameters = KiteGeometry.tube_law_parameters(:breukels2011))
     bodies = Body[]
     for i in 1:n_seg
         radius = station_radius((i - 0.5) / n_seg)
@@ -387,7 +385,7 @@ function build_beam(name, n_seg, joint_law)
         damping = critical_rayleigh_beta(linear_bending_stiffness(law), inertia_out)
         Tube(; name = Symbol("joint_$i"),
             bodies = (Symbol("seg_$i"), Symbol("seg_$(i + 1)")),
-            diameter = 2 * station_radius(i / n_seg), pressure, material = :breukels2011,
+            diameter = 2 * station_radius(i / n_seg), pressure, material = joint_material,
             model = ElasticTubeModel(; stiffness_axial, stiffness_shear, stiffness_torsion,
                 stiffness_bending = law, damping,
                 anchor_a = [seg_len / 2, 0.0, 0.0], anchor_b = [-seg_len / 2, 0.0, 0.0]))
@@ -399,8 +397,8 @@ function build_beam(name, n_seg, joint_law)
         Point(; name = :tip_anchor, pos_ENU = [beam_length, 0.0, 0.0], body = tip_body,
               model = PointModel(; anchor_b = [seg_len / 2, 0.0, 0.0])),
     ]
-    segments = [KiteGeometry.line_segment(:tether_seg, (:ground, :tip_anchor), set,
-        materials; rest_length = winch_depth, diameter = tether_diameter,
+    segments = [KiteGeometry.line_segment(:tether_seg, (:ground, :tip_anchor), set;
+        rest_length = winch_depth, diameter = tether_diameter,
         unit_stiffness = tether_stiffness,
         model = SegmentSpring(; unit_damping = tether_damping))]
     tethers = [Tether(; name = :tether, segments = [:tether_seg],
@@ -410,7 +408,7 @@ function build_beam(name, n_seg, joint_law)
             inertia_total = 1.0e-4,     # tiny rotor → near-instant tracking
             dynamics = CascadedLengthWinch(v_max = sweep_v_max,
                 position_gain = 20.0, velocity_gain = 20.0)))]
-    sys = system_definition(name, set; points, segments, materials, tethers, winches,
+    sys = system_definition(name, set; points, segments, tethers, winches,
         bodies = bodies, tubes = joints)
     sam = SymbolicAWEModel(set, sys)
     init!(sam; remake = false, prn = true)

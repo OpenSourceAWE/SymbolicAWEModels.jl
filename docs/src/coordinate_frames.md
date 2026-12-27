@@ -16,10 +16,14 @@ and dynamics:
 
 The transformation chain is:
 
-```
-             R_b_to_w, wing.pos_w
-Body frame ─────────────────────▶ World frame
-(wing-attached)                   (simulation)
+```mermaid
+flowchart LR
+    body["Body frame (b, KA)<br/>wing-attached"]
+    principal["Principal frame (p)<br/>diagonal inertia"]
+    world["World frame (w, ENU)<br/>simulation"]
+    body -->|"R_b_to_p, constant"| principal
+    principal -->|"R_p_to_w, from the state Q_p_to_w of a rigid body"| world
+    body -->|"R_b_to_w, pos_w"| world
 ```
 
 `R_b_to_w` evolves during simulation — from the quaternion state
@@ -31,12 +35,12 @@ Every point and body holds an initial pose in the world frame: `pos_ENU`, and fo
 body `Q_KA2ENU`, its body→world orientation. It is where a run starts from, and
 a run never changes it; what moves is `pos_w` and `Q_b_to_w`.
 
-- Everything derived from geometry is derived from the initial pose, by
-  [`init!`](@ref) on every call: each body's mass properties and principal frame,
-  each tube's rest geometry and each flap's rest deflection. A run restarted from a
+- Everything derived from geometry is derived from the initial pose, whenever it is read:
+  each body's mass properties and principal frame, each tube's rest geometry and each
+  flap's rest deflection. A run restarted from a
   logged state therefore keeps the rest shape it started with.
 - A body's `pos_ENU`, a wing's body among them, is the centre of its own mass, which
-  is what placing moves; the origin of its frame is `origin_ENU(body)`.
+  is what placing moves; the origin of its frame is `origin_ENU(sam, body_idx)`.
 - A wing's row in `sys.wings` gives the origin of the wing's KA frame, the frame its
   aerodynamic mesh is drawn in, as its `pos_ENU` and that frame's orientation as its
   `Q_KA2ENU`.
@@ -70,15 +74,15 @@ transforms:
     azimuth: 0.0
     heading: 0.0
     base_pos: [0, 0, 50]
-    base_point: anchor
-    rot_point: tip
+    base_point_idx: anchor
+    rot_point_idx: tip
 ```
 
-The `base_point` is the reference point that gets placed at
-`base_pos`. The `rot_point` (or `wing`) is what gets rotated to the
+The `base_point_idx` is the reference point that gets placed at
+`base_pos`. The `rot_point_idx` (or `wing_idx`) is what gets rotated to the
 specified elevation and azimuth. Transforms can chain: use
-`base_transform` instead of `base_pos` to use the already-rotated
-`rot_point`/`wing` position of another transform as the base.
+`base_transform_idx` instead of `base_pos` to use the already-rotated
+position of another transform as the base.
 
 An authoring YAML is placed by its transforms when it is loaded
 (`load_authoring` returns them beside the structure), and the model
@@ -117,7 +121,7 @@ it carries (see [Mass of a rigid body](@ref)):
    point mass ``m_i`` (its `total_mass`) at its body-frame position
    ``\mathbf{p}_i``.
 3. **COM**: ``\text{com\_offset}_b = \frac{m_e \mathbf{c}_e + \sum m_i \mathbf{p}_i}
-   {m_e + \sum m_i}``, measured from the body origin (`wing.pos_ENU`,
+   {m_e + \sum m_i}``, measured from the body origin (`origin_ENU(sam, body_idx)`,
    the weighted `origin` reference position), with each ``\mathbf{p}_i`` taken
    from the initial pose.
 4. **Inertia** about that COM, by the parallel-axis theorem:
@@ -206,8 +210,8 @@ See [`wing_frame_columns`](@ref) and [`wing_kinematics_from_points!`](@ref).
 ## Aero Geometry to Body Transformation (VSM Panels)
 
 The VSM aero geometry is read in the frame it was authored in, the same one as the
-structure's authored geometry. Both wing types move it into the body frame during
-`SystemDefinition` construction, from the wing's authored origin and
+structure's authored geometry. Both wing types move it into the body frame when
+the `SymbolicAWEModel` is built, from the wing's authored origin and
 orientation, which the VSM wing records as `T_cad_body` and `R_cad_body` so that a
 rebuilt aero geometry lands the same way:
 

@@ -186,6 +186,33 @@ end
         zeros(3), zeros(3), orientation_p; frame, wing_frame = kite_axes)
     flying = frame_velocity(frame, com)
 
+    @testset "the frame is finite along its span and at its base point" begin
+        along_span = small_earth_frame(zeros(3), [0.0, 0.0, 10.0], [1.0, 0.0, 0.0],
+                                       [0.0, 0.0, 1.0], [0.1, 0.2, 0.3])
+        @test along_span.spin ≈ [0.0, 0.1, 0.0]
+        at_base = small_earth_frame(zeros(3), zeros(3), [1.0, 0.0, 0.0],
+                                    [0.0, 1.0, 0.0], zeros(3))
+        @test at_base.spin == zeros(3)
+        @test at_base.stretch == 0
+    end
+
+    @testset "a body whose span is along its tether runs, $(nameof(typeof(backend)))" for
+            backend in (KernelBackend(), MonolithBackend())
+        set_data_path(joinpath(dirname(@__DIR__), "data", "2plate_kite"))
+        set = Settings("system.yaml")
+        anchor = Point(; name = :anchor, pos_ENU = zeros(3), fixed = true)
+        body = Body(; name = :kite, pos_ENU = [0.0, 10.0, 0.0], extra_mass = 1.0,
+                    extra_inertia_KA = Matrix(0.1I, 3, 3),
+                    model = BodyModel(; angular_damping = 1.0))
+        sys = system_definition("span_along_tether", set; points = [anchor], bodies = [body])
+        transform = Transform(; name = :tf, elevation = 0.0, azimuth = π / 2, heading = 0.0,
+                              base_pos = zeros(3), base_point = 1, body = 1, bodies = [1])
+        sam = SymbolicAWEModel(set, sys; transforms = [transform], backend)
+        init!(sam; prn = false, remake = true)
+        next_step!(sam; dt = 0.01)
+        @test all(isfinite, sam.integrator.u)
+    end
+
     @testset "a body moving and spinning with the frame feels no damping" begin
         still = rates(flying, orientation_p' * frame.spin)
         @test norm(still.d_ω_p) < 1e-12
@@ -241,7 +268,6 @@ end
         @test all(damping_wing(kite, i) == point_wing(kite, i)
                   for i in eachindex(sys.points) if !(i in chain))
         set_data_path(data_path_before)
-        materials = KiteGeometry.MaterialTable()
         line(damping) = system_definition("free_line", set;
             points = [KiteGeometry.Point(; name = :a, pos_ENU = KVec3(0.0, 0.0, 0.0),
                                          fixed = true),
@@ -249,13 +275,12 @@ end
                                          model = PointModel(; body_frame_damping =
                                                                 damping)),
                       KiteGeometry.Point(; name = :b, pos_ENU = KVec3(0.0, 0.0, 10.0))],
-            segments = [KiteGeometry.line_segment(:s1, (:a, :m), set, materials;
+            segments = [KiteGeometry.line_segment(:s1, (:a, :m), set;
                                                   diameter = 0.002,
                                                   model = SegmentSpring()),
-                        KiteGeometry.line_segment(:s2, (:m, :b), set, materials;
+                        KiteGeometry.line_segment(:s2, (:m, :b), set;
                                                   diameter = 0.002,
-                                                  model = SegmentSpring())],
-            materials)
+                                                  model = SegmentSpring())])
         @test all(isnothing, SymbolicAWEModel(set, line(0.0)).topology.damping_wings)
         @test_throws ErrorException SymbolicAWEModel(set, line(1.0))
     end

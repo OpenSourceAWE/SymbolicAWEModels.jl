@@ -4,30 +4,30 @@
 # Helper functions for symbolic equation generation
 
 """
-    WindFactor(am, profile_law)
+    WindFactor(am)
 
 Callable wind-shear factor, used as a callable flat parameter `w(pos_z)`: the
 ratio of wind speed at height `pos_z` to the ground value, from atmospheric model
-`am` under `profile_law` (1.0 when `profile_law == 0`). `ForwardDiff.Dual`-safe in
-`pos_z`. Read live from the run via [`WindFactorReader`](@ref).
+`am` under its settings' `profile_law` (1.0 when `profile_law == 0`).
+`ForwardDiff.Dual`-safe in `pos_z`. Read from the run via [`WindFactorReader`](@ref).
 """
 struct WindFactor
     am::AtmosphericModel
-    profile_law::Int
 end
 function (w::WindFactor)(pos_z)
-    w.profile_law == 0 && return 1.0
-    return AtmosphericModels.calc_wind_factor(w.am, max(1.0, pos_z), w.profile_law)
+    profile_law = w.am.set.profile_law
+    profile_law == 0 && return 1.0
+    return AtmosphericModels.calc_wind_factor(w.am, max(1.0, pos_z), profile_law)
 end
 
 """
     WindFactorReader()
 
 Serializable flat-param reader producing a [`WindFactor`](@ref) from a run's atmospheric
-model and wind profile law.
+model.
 """
 struct WindFactorReader end
-(::WindFactorReader)(sam) = WindFactor(sam.am, sam.set.profile_law)
+(::WindFactorReader)(sam) = WindFactor(sam.am)
 
 """
     calc_angle_of_attack(va_wing_b)

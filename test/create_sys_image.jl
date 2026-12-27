@@ -5,13 +5,13 @@ using PackageCompiler
 
 # --- Julia Standard Library & General Utilities ---
 using Pkg, TOML, DocStringExtensions, LinearAlgebra, Parameters, Printf, Serialization, SHA,
-      Statistics, Suppressor, Timers, GLMakie, MakieControlPlots
+      Statistics, Suppressor, GLMakie, MakieControlPlots
 
 # --- Numerical, Modeling & Scientific Computing ---
-using ModelingToolkit, ControlSystemsBase, RecipesBase, StaticArrays, SymbolicIndexingInterface
+using ModelingToolkit, StaticArrays, SymbolicIndexingInterface
 
-# --- Solvers (Nonlinear, Differential Equations) ---
-using NonlinearSolve, OrdinaryDiffEqBDF, OrdinaryDiffEqCore, OrdinaryDiffEqNonlinearSolve, SteadyStateDiffEq
+# --- Solvers (Differential Equations) ---
+using OrdinaryDiffEqBDF, OrdinaryDiffEqCore
 
 # --- Open Source AWE Packages ---
 using AtmosphericModels, KiteUtils, VortexStepMethod
@@ -71,7 +71,7 @@ end
 
 @info "Creating sysimage ..."
 PackageCompiler.create_sysimage(
-    [:Pkg, :TOML, :DocStringExtensions, :LinearAlgebra, :Parameters, :Printf, :Serialization, :SHA, :Statistics, :Suppressor, :Timers, :GLMakie, :MakieControlPlots, :ModelingToolkit, :ControlSystemsBase, :RecipesBase, :StaticArrays, :SymbolicIndexingInterface, :NonlinearSolve, :OrdinaryDiffEqBDF, :OrdinaryDiffEqCore, :OrdinaryDiffEqNonlinearSolve, :SteadyStateDiffEq, :AtmosphericModels, :KiteUtils, :VortexStepMethod];
+    [:Pkg, :TOML, :DocStringExtensions, :LinearAlgebra, :Parameters, :Printf, :Serialization, :SHA, :Statistics, :Suppressor, :GLMakie, :MakieControlPlots, :ModelingToolkit, :StaticArrays, :SymbolicIndexingInterface, :OrdinaryDiffEqBDF, :OrdinaryDiffEqCore, :AtmosphericModels, :KiteUtils, :VortexStepMethod];
     sysimage_path="kps-image_tmp.so",
     precompile_execution_file=joinpath("test", "test_for_precompile.jl")
 )

@@ -40,16 +40,15 @@ end
 push!(points, Point(; name=:right, pos_ENU=[horizontal_span, 0, 5], fixed=true))
 
 rest_length_seg = total_length / n_segments
-materials = KiteGeometry.MaterialTable()
 segments = KiteGeometry.Segment[]
 for i in 1:n_segments
     push!(segments, KiteGeometry.line_segment(
-        Symbol("seg$i"), (points[i].name, points[i + 1].name), set, materials;
+        Symbol("seg$i"), (points[i].name, points[i + 1].name), set;
         rest_length=rest_length_seg, diameter=seg_diameter, unit_stiffness=seg_stiffness,
         model=SegmentSpring(; unit_damping=seg_damping, compression_frac=0.01)))
 end
 
-sys = system_definition("catenary", set; points, segments, materials)
+sys = system_definition("catenary", set; points, segments)
 sam = SymbolicAWEModel(set, sys)
 init!(sam; remake=false)
 

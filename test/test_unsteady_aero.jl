@@ -37,19 +37,22 @@ using KiteUtils
 using LinearAlgebra
 
 """
-    build_unsteady_case(root, tag; apparent_mass, wagner, rates)
+    build_unsteady_case(root, tag; apparent_mass, wagner, rates, origin)
 
 Fresh data directory, `Settings`, `SystemDefinition`, its placing transforms, VSM settings
 and the model's aero choice for the particle-dynamics 2plate kite, flown with the unsteady
-corrections set as given. Each
+corrections set as given, its frame's origin at point `origin`. Each
 build gets its own `system_name`: the Wagner constants are substituted into the
 emitted equations, so two lags must not share a compiled model.
 """
 function build_unsteady_case(root, tag; apparent_mass=0.0, wagner=false,
-                             rates=(0.0455, 0.3))
+                             rates=(0.0455, 0.3), origin="kcu")
     data_path = joinpath(root, tag, "2plate_kite")
     mkpath(dirname(data_path))
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force=true)
+    geometry = joinpath(data_path, "particle_structural_geometry.yaml")
+    write(geometry, replace(read(geometry, String),
+                            "origin_idx: kcu" => "origin_idx: $origin"))
     set_data_path(data_path)
     set = Settings("system.yaml")
     vsm_set = VortexStepMethod.VSMSettings(
@@ -58,9 +61,7 @@ function build_unsteady_case(root, tag; apparent_mass=0.0, wagner=false,
         vsm_wing_settings.spanwise_panel_distribution = VortexStepMethod.BILLOWING
         vsm_wing_settings.billowing_percentage = 8.0
     end
-    sys, transforms = load_authoring(
-        joinpath(data_path, "particle_structural_geometry.yaml");
-        name=tag, set)
+    sys, transforms = load_authoring(geometry; name=tag, set)
     unsteady = UnsteadyAero(; apparent_mass, wagner, wagner_rates=rates)
     aero = Dict{Symbol, SymbolicAWEModels.AbstractAeroModel}(
         :main_wing => ContinuousAero(; unsteady))
@@ -131,6 +132,19 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
                     for (i, v0) in zip(points, before))
         end
         @test accels[2] < accels[1]
+    end
+
+    @testset "a fitted wing accelerates alike on both backends" begin
+        accelerations = map((MonolithBackend(), KernelBackend())) do backend
+            set, sys, transforms, vsm_set, aero = build_unsteady_case(root,
+                "am_$(nameof(typeof(backend)))"; apparent_mass=1.0, origin="le_center")
+            sam = SymbolicAWEModel(set, sys; transforms, backend, vsm_set, aero)
+            init!(sam; prn=false, remake=true)
+            next_step!(sam; dt=1e-5, vsm_interval=0)
+            run_value(sam, :wings, 1, :acc_w)
+        end
+        @test norm(accelerations[1]) > 0.1
+        @test accelerations[1] ≈ accelerations[2] rtol=1e-3
     end
 
     @testset "carriers: whatever integrates the node" begin

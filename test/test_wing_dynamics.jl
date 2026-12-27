@@ -19,7 +19,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3, VortexStepMethod
+using SymbolicAWEModels: KVec3, VortexStepMethod, KiteGeometry, MonolithBackend
 using KiteUtils
 using LinearAlgebra
 using Statistics: mean
@@ -187,6 +187,23 @@ end
 
 # ==================== TESTS ==================== #
 
+"""
+    winged_mass(set; fixed) -> SymbolicAWEModel
+
+A free mass beside a wing without aerodynamics on the second of two bodies, `fixed` in the
+world or free.
+"""
+function winged_mass(set; fixed)
+    body(name, x; kwargs...) = Body(; name, pos_ENU=[x, 0.0, 10.0], extra_mass=1.0,
+                                    extra_inertia_KA=Matrix(1.0I, 3, 3), kwargs...)
+    wing = KiteGeometry.Wing(; name=:wing, pos_ENU=[5.0, 0.0, 10.0], body=:winged,
+        model=WingModel(; aero_mode="AeroNone", dynamics_type="RIGID_DYNAMICS"))
+    sys = system_definition("winged_mass", set; wings=[wing],
+        points=[Point(; name=:mass, pos_ENU=[0.0, 5.0, 10.0], extra_mass=1.0)],
+        bodies=[body(:spare, 0.0), body(:winged, 5.0; fixed)])
+    return SymbolicAWEModel(set, sys)
+end
+
 @testset "Wing Dynamics" begin
     pkg_root = dirname(@__DIR__)
     src_data_path = joinpath(
@@ -324,6 +341,15 @@ end
         @test max_omega_err < 1e-4
         @test max_q_err < 0.01
         @test max_norm_err < 1e-4
+    end
+
+    @testset "find_steady_state! leaves a fixed wing body alone" begin
+        held = winged_mass(set; fixed=true)
+        test_init!(held; prn=false)
+        start = run_value(held, :wings, 1, :pos_w)
+        find_steady_state!(held; t=0.3, dt=0.1)
+        @test held.integrator.t ≈ 0.3
+        @test run_value(held, :wings, 1, :pos_w) == start
     end
 
     # ========== init! takes the structure as placed ========== #

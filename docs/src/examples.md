@@ -24,7 +24,7 @@ plot(sam)
 
 **Time-series data** — multi-panel plots of simulation results:
 ```julia
-(log, _) = sim!(sam, set_values)
+log = sim!(sam, set_values)
 plot(sam, log; plot_default=true)
 ```
 

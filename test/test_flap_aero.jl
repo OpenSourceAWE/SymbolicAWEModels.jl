@@ -23,7 +23,7 @@ using SymbolicAWEModels
 const S = SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, SimFloat, has_flap, has_point_flap,
     station_deltas, point_flap_angle, point_flap_delta_expression, flap_rest_delta,
-    initial_rotation, item_index
+    initial_rotation, item_index, wing_body
 using KiteUtils, LinearAlgebra
 
 function write_delta_swept_fixture(data_path)
@@ -174,7 +174,9 @@ flap_angle(sam) = station_deltas(sam)[item_index(sam, :spanwise_stations, :cente
     data_path = joinpath(tmpdir, "2plate_kite")
     cp(joinpath(dirname(@__DIR__), "data", "2plate_kite"), data_path; force=true)
     write(joinpath(data_path, "particle_flap_geometry.yaml"),
-          struct_yaml(ELASTIC_TUBE; point_flap=true))
+          replace(struct_yaml(ELASTIC_TUBE; point_flap=true),
+                  "y_ref_points: [le_right, le_left]" =>
+                  "y_ref_points: [te_right, le_left]"))
     set_data_path(data_path)
     set = Settings("system.yaml")
     sys, transforms = load_authoring(
@@ -198,11 +200,16 @@ flap_angle(sam) = station_deltas(sam)[item_index(sam, :spanwise_stations, :cente
     @test abs(flap_rest_delta(sam, station)) > deg2rad(1)
     rest = [collect(sys.points[name].pos_ENU) for name in (:le_center, :mid_center,
                                                            :te_center)]
+    R_body = initial_rotation(sys.bodies[wing_body(sam, 1)])
     R_wing = initial_rotation(sys.wings[:main_wing])
-    @test point_flap_delta_expression(sam, station, rest..., R_wing) ≈ 0 atol=1e-12
+    @test abs(point_flap_delta_expression(sam, station, rest..., R_wing)) > 1e-4
+    @test point_flap_delta_expression(sam, station, rest..., R_body) ≈ 0 atol=1e-12
     # a segment out of the airfoil plane is projected onto it, not refused
     @test point_flap_delta_expression(sam, station, rest[1], rest[2],
-        rest[3] .+ R_wing * [0.0, 0.3, 0.0], R_wing) ≈ 0 atol=1e-12
+        rest[3] .+ R_body * [0.0, 0.3, 0.0], R_body) ≈ 0 atol=1e-12
+
+    sam.definition.spanwise_stations[:center].model.flap_points = [:le_center, :te_center]
+    @test_throws "flap needs exactly 3 flap points" SymbolicAWEModels.validate_station_modes(sam)
     rm(tmpdir; recursive=true)
 end
 

@@ -24,13 +24,12 @@ set_data_path(joinpath(dirname(@__DIR__), "data"))
 set = Settings("base/system.yaml")
 set.v_wind = 0
 
-materials = KiteGeometry.MaterialTable()
 points = [
     Point(; name=:anchor, pos_ENU=[2, 0, 5], fixed=true),
     Point(; name=:mass, pos_ENU=[2, 0, 2], extra_mass=1.0),
 ]
 segments = [
-    KiteGeometry.line_segment(:spring, (:anchor, :mass), set, materials;
+    KiteGeometry.line_segment(:spring, (:anchor, :mass), set;
                               rest_length=4.0, diameter=0.005, unit_stiffness=500.0,
                               model=SegmentSpring(; unit_damping=50.0)),
 ]
@@ -40,7 +39,7 @@ transforms = [
               points=[1, 2]),
 ]
 
-sys = system_definition("hanging_mass", set; points, segments, materials)
+sys = system_definition("hanging_mass", set; points, segments)
 place!(sys, transforms)
 sam = SymbolicAWEModel(set, sys; transforms)
 init!(sam; remake=false)
