@@ -1,12 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: LGPL-3.0-only
 
-# test_per_point_wind.jl - Wind set per point (PerPointWind)
+# test_per_point_wind.jl - Wind set per point (PerPointWind, TurbulentWind)
 #
 # Verifies:
 # 1. A uniform per-point wind reproduces the height profile of a constant law
 # 2. A segment's tether drag flies in the mean of its two endpoints' winds
 # 3. A wind written between steps reaches that step's own point
+# 4. TurbulentWind without turbulence is the profile, upwind elevation included
+# 5. TurbulentWind samples the field at each step's start time and positions
+# 6. TurbulentWind gives each wing the wind at its own position, and keeps the mean
+#    apparent wind, so angle of attack and side slip, of the profile wind
+# 7. The wind frame's rotation puts the along-wind axis on the mean wind
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -17,9 +22,12 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3
+using SymbolicAWEModels: KVec3, wind_frame_to_enu
 using KiteUtils
 using LinearAlgebra
+using VortexStepMethod
+using Base.CoreLogging: NullLogger, with_logger
+using AtmosphericModels: calc_turbulent_wind, set_windfield_path!
 
 # Two free points on a stiff vertical segment: both carry point drag (area,
 # drag_coeff) and the segment carries tether drag, so every wind consumer is live.
@@ -105,6 +113,45 @@ function stepped_state(set, yaml_path, wind_mode; steps = 40, dt = 0.05,
            [copy(point.vel_w) for point in sam.sys_struct.points]
 end
 
+"""
+Switch `set` to a small turbulent field under an oblique wind with 10° upwind
+elevation, and return it.
+"""
+function turbulent_settings!(set)
+    set.use_wind_vec = false
+    set.v_wind = 10.0
+    set.upwind_dir = -60.0
+    set.upwind_elevation = 10.0
+    set.use_turbulence = 1.0
+    set.grid = [200, 100, 100, 6]
+    set.grid_step = 2.0
+    set.height_step = 2.0
+    set.v_wind_gnds = [10.0]
+    set.rel_turbs = [0.5]
+    set.i_ref = 0.14
+    set.avg_height = 200.0
+    set.h_ref = 6.0
+    return set
+end
+
+"""
+The turbulent wind at `pos`: the level wind AtmosphericModels gives in the ENU frame,
+rotated about the horizontal cross-wind axis onto the mean wind `set.wind_vec`.
+"""
+function tilted_turbulent_wind(am, set, pos, t)
+    upwind_dir = deg2rad(set.upwind_dir)
+    level_wind, _ = calc_turbulent_wind(am, pos, t; upwind_dir, interpolate = true)
+    level = normalize([set.wind_vec[1], set.wind_vec[2], 0.0])
+    tilted = normalize(set.wind_vec)
+    axis = level × tilted
+    return level_wind + axis × level_wind +
+           axis × (axis × level_wind) / (1 + level ⋅ tilted)
+end
+
+"""Load a structure without the messages AtmosphericModels logs on building a field."""
+load_quietly(yaml_path; kwargs...) =
+    with_logger(() -> load_sys_struct_from_yaml(yaml_path; kwargs...), NullLogger())
+
 @testset "Per-point wind tests" begin
     tmpdir = mktempdir()
     yaml_path = joinpath(tmpdir, "per_point_wind_geometry.yaml")
@@ -114,6 +161,7 @@ end
 
     data_path_before = get_data_path()
     set_data_path(tmpdir)
+    set_windfield_path!(tmpdir)
     set = Settings("system.yaml")
     uniform = [KVec3(set.wind_vec), KVec3(set.wind_vec)]
 
@@ -169,5 +217,109 @@ end
         @test reversed[2][1] > reversed[1][1]
     end
 
+    # ========================================================================
+    # The wind-aligned frame is tilted onto the mean wind
+    # ========================================================================
+    @testset "Wind frame puts the along-wind axis on the mean wind" begin
+        for upwind_dir in (-π/2, 0.3, 2.5), upwind_elevation in (0.0, 0.2, -0.1)
+            frame = wind_frame_to_enu(upwind_dir, upwind_elevation)
+            @test frame' * frame ≈ I
+            @test det(frame) ≈ 1.0
+            @test frame[:, 1] ≈ wind_vec_from_angles(1.0, upwind_dir, upwind_elevation)
+            @test frame[3, 2] == 0.0
+            @test frame[3, 3] > 0.0
+        end
+    end
+
+    # ========================================================================
+    # TurbulentWind with the turbulence off flies in the profile wind
+    # ========================================================================
+    @testset "Turbulent wind without turbulence is the profile, elevation included" begin
+        tilted = Settings("system.yaml")
+        tilted.use_wind_vec = false
+        tilted.upwind_elevation = 10.0
+        profile_pos, profile_vel = stepped_state(tilted, yaml_path, ProfileWind())
+        turbulent_pos, turbulent_vel =
+            stepped_state(tilted, yaml_path, TurbulentWind())
+
+        for k in eachindex(profile_pos)
+            @test turbulent_pos[k] ≈ profile_pos[k] rtol=1e-6
+            @test turbulent_vel[k] ≈ profile_vel[k] rtol=1e-6
+        end
+        # The elevated wind pushed the points down, so the tilt was compared.
+        @test profile_vel[1][3] < -0.1
+    end
+
+    # ========================================================================
+    # TurbulentWind samples the field at the start of every step
+    # ========================================================================
+    @testset "Turbulent wind is sampled at each step's start and held" begin
+        turbulent = turbulent_settings!(Settings("system.yaml"))
+        sys = load_quietly(yaml_path;
+            system_name = "per_point_wind_test", set = turbulent,
+            wind_mode = TurbulentWind())
+        sam = SymbolicAWEModel(turbulent, sys)
+        test_init!(sam; prn=false)
+        points = sys.points
+        initial_wind = copy(points[1].wind_vec)
+        @test !(points[1].wind_vec ≈ points[2].wind_vec)
+
+        for _ in 1:5
+            expected = [tilted_turbulent_wind(sys.am, turbulent, point.pos_w,
+                                              sam.integrator.t) for point in points]
+            next_step!(sam; dt = 0.05, vsm_interval = 0)
+            for (point, wind) in zip(points, expected)
+                @test point.wind_vec ≈ wind rtol=1e-12
+            end
+        end
+        @test !(points[1].wind_vec ≈ initial_wind)
+
+        # Without the fluctuation what is left is the mean, along the tilted wind:
+        # 1e-9 still reads the field, exactly 0 takes the profile law instead.
+        for use_turbulence in (1e-9, 0.0)
+            turbulent.use_turbulence = use_turbulence
+            next_step!(sam; dt = 0.05, vsm_interval = 0)
+            for point in points
+                @test point.wind_vec ≈ turbulent.wind_vec rtol=1e-6
+            end
+        end
+    end
+
+    # ========================================================================
+    # TurbulentWind samples each wing at the wing's own position
+    # ========================================================================
+    @testset "Turbulent wind reaches wings and keeps their mean apparent wind" begin
+        kite_path = joinpath(pkgdir(SymbolicAWEModels), "data", "2plate_kite")
+        set_data_path(kite_path)
+        turbulent = turbulent_settings!(Settings("system.yaml"))
+        turbulent.profile_law = 1
+        vsm_set = VortexStepMethod.VSMSettings(
+            joinpath(kite_path, "vsm_settings.yaml"); data_prefix=false)
+        load_kite(wind_mode) = load_quietly(
+            joinpath(kite_path, "particle_structural_geometry.yaml");
+            system_name = "per_point_wind_kite", set = turbulent, vsm_set,
+            wind_mode, prn = false)
+        kite = load_kite(TurbulentWind())
+        @test !isempty(kite.wings)
+
+        SymbolicAWEModels.update_turbulent_wind!(kite, 0.3)
+        for component in [collect(kite.points); collect(kite.wings)]
+            component.pos_w[3] >= 10.0 || continue
+            @test component.wind_vec ≈ tilted_turbulent_wind(
+                kite.am, turbulent, component.pos_w, 0.3) rtol=1e-12
+        end
+
+        profile_kite = load_kite(ProfileWind())
+        for use_turbulence in (1e-9, 0.0)
+            turbulent.use_turbulence = use_turbulence
+            SymbolicAWEModels.init_wind!(kite, turbulent)
+            for (wing, profile_wing) in zip(kite.wings, profile_kite.wings)
+                @test profile_wing.pos_w[3] > 10.0
+                @test wing.va_b ≈ profile_wing.va_b rtol=1e-6
+            end
+        end
+    end
+
+    set_windfield_path!("")
     set_data_path(data_path_before)
 end
