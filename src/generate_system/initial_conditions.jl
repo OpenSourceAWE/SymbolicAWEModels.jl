@@ -189,3 +189,19 @@ function sync_initial!(sync::InitialSync, prob, sam)
     end
     return nothing
 end
+
+"""
+    sync_body_state!(sync, integrator, sam, body_idx)
+
+Copy the state of body `body_idx` of the run `sam` onto `integrator`.
+"""
+function sync_body_state!(::InitialSync, integrator, sam, body_idx)
+    sys = sam.prob.sys
+    for entry in sam.initial_registry.entries
+        path_reader(entry.read).path[1:2] == (:bodies, body_idx) || continue
+        values = entry.read(sam)
+        states = findall(var -> is_variable(sys, var), entry.vars)
+        isempty(states) || setu(sys, entry.vars[states])(integrator, values[states])
+    end
+    return nothing
+end

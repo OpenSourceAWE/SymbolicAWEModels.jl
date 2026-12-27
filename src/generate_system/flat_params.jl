@@ -214,7 +214,7 @@ function Base.getproperty(view::PathView, sym::Symbol)
     cached === nothing || return cached
     value = read_path(sam, path)
     param_descend(value) && return PathView(reg, sam, path)
-    return leaf_param!(reg, path, leaf_reader(path, value), value)
+    return leaf_param!(reg, path, leaf_reader(path, value), parameter_form(value, path))
 end
 
 """
@@ -290,9 +290,10 @@ end
 input_unknowns(::Nothing) = Any[]
 
 """The reader of the leaf `value` at `path`: a [`PathReader`](@ref), copying into a
-buffer of its own a vector built on read, and a [`StiffnessReader`](@ref) for a
-segment's numeric `unit_stiffness`."""
-leaf_reader(path, value) = PathReader(path)
+buffer of its own a vector built on read, a [`StiffnessReader`](@ref) for a segment's
+numeric `unit_stiffness`, and a [`LawReader`](@ref) for a law ([`is_law`](@ref))."""
+leaf_reader(path, value) =
+    is_law(value, path) ? LawReader(PathReader(path)) : PathReader(path)
 leaf_reader(path, value::SVector) = CopyReader(PathReader(path), MVector(Tuple(value)))
 leaf_reader(path, value::Real) = is_stiffness_path(path) ?
     StiffnessReader(PathReader(path)) : PathReader(path)
@@ -326,16 +327,58 @@ end
 
 (reader::StiffnessReader)(sam) = to_float64(reader.reader(sam))
 
+"""
+    StrainLaw(law)
+
+The callable `law` of a strain, such as a tube's rigidity or a segment's force, as a
+parameter holds it: one type for a law of any Julia type, so a run takes another law
+without a rebuild. Called at a `Float64` it does not allocate.
+"""
+struct StrainLaw
+    law::Any
+    at_float::FunctionWrapper{SimFloat, Tuple{SimFloat}}
+end
+StrainLaw(law) = StrainLaw(law, FunctionWrapper{SimFloat, Tuple{SimFloat}}(law))
+
+(strain_law::StrainLaw)(strain::Real) = strain_law.at_float(strain)
+(strain_law::StrainLaw)(strain::T) where {T <: ForwardDiff.Dual} =
+    convert(T, strain_law.law(strain))::T
+
+"""Whether `value` is a law read from `path`: a callable quantity of an item of a run."""
+is_law(value, path) = length(path) == 3 && is_item_path(path) &&
+    !(value isa Union{Real, AbstractArray})
+
+"""`value` as the parameter read from `path` holds it: a law ([`is_law`](@ref)) as a
+[`StrainLaw`](@ref), another value as it is."""
+parameter_form(value, path) = is_law(value, path) ? StrainLaw(value) : value
+
+"""The law a [`StrainLaw`](@ref) holds, or `value` itself."""
+plain_value(value) = value
+plain_value(strain_law::StrainLaw) = strain_law.law
+
+"""
+    LawReader(reader)
+
+Reads the law `reader` reads as a [`StrainLaw`](@ref).
+"""
+struct LawReader{R}
+    reader::R
+end
+
+(reader::LawReader)(sam) = StrainLaw(reader.reader(sam))
+
 """The [`PathReader`](@ref) `reader` reads through, or `nothing` for a computed one."""
 path_reader(reader) = nothing
 path_reader(reader::PathReader) = reader
 path_reader(reader::CopyReader) = reader.reader
 path_reader(reader::StiffnessReader) = reader.reader
+path_reader(reader::LawReader) = reader.reader
 
 """A reader of the same kind as `reader` reading `path` instead."""
 read_at(::PathReader, path) = PathReader(path)
 read_at(reader::CopyReader, path) = CopyReader(PathReader(path), similar(reader.buffer))
 read_at(::StiffnessReader, path) = StiffnessReader(PathReader(path))
+read_at(::LawReader, path) = LawReader(PathReader(path))
 
 # ==================== SYNC ==================== #
 

@@ -48,6 +48,7 @@ import KiteGeometry: calc_heading
 import ModelingToolkit: t_nounits as t, D_nounits as D
 import ModelingToolkit: SciMLBase
 import ModelingToolkit.SciMLBase: successful_retcode, init
+import ModelingToolkit.SciMLBase.FunctionWrappersWrappers.FunctionWrappers: FunctionWrapper
 
 # ===== Exports (the public API of this module) ===== #
 

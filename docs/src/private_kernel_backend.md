@@ -279,6 +279,7 @@ SymbolicAWEModels.callable_store
 SymbolicAWEModels.retarget_tether_rest_lengths!
 SymbolicAWEModels.apply_constants!
 SymbolicAWEModels.initial_state!
+SymbolicAWEModels.initial_body_state!
 SymbolicAWEModels.PointReadout
 SymbolicAWEModels.SegmentReadout
 SymbolicAWEModels.PulleyReadout

@@ -436,6 +436,11 @@ SymbolicAWEModels.PathReader
 SymbolicAWEModels.leaf_reader
 SymbolicAWEModels.CopyReader
 SymbolicAWEModels.StiffnessReader
+SymbolicAWEModels.LawReader
+SymbolicAWEModels.StrainLaw
+SymbolicAWEModels.is_law
+SymbolicAWEModels.parameter_form
+SymbolicAWEModels.plain_value
 SymbolicAWEModels.path_reader
 SymbolicAWEModels.read_at
 SymbolicAWEModels.path_of
@@ -484,6 +489,7 @@ SymbolicAWEModels.build_initial_sync
 SymbolicAWEModels.normalize_param_name
 SymbolicAWEModels.missing_param_defaults
 SymbolicAWEModels.sync_initial!
+SymbolicAWEModels.sync_body_state!
 ```
 
 ## Inflated-tube rigidity internals

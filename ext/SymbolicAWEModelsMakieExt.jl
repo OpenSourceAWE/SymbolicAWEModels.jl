@@ -15,7 +15,7 @@ using LaTeXStrings
 using KiteUtils
 using KiteUtils: SysLog
 using SymbolicAWEModels
-using SymbolicAWEModels: wing_body, point_wing, wing_node, tube_anchors_b, tube_rest,
+using SymbolicAWEModels: wing_body, point_wing, wing_node,
     tube_columns, quaternion_to_rotation_matrix, body_position_slot
 using SymbolicAWEModels.KiteGeometry: rotate_v_around_k
 using VortexStepMethod
@@ -366,7 +366,8 @@ World positions of the two ends of tube `tube_idx` of the run `sam`, each on its
 """
 function tube_anchors_w(sam, tube_idx)
     body_a, body_b = sam.definition.tubes[tube_idx].bodies
-    anchor_a_b, anchor_b_b = tube_anchors_b(sam, tube_idx)
+    anchor_a_b = run_value(sam, :tubes, tube_idx, :anchor_a_b)
+    anchor_b_b = run_value(sam, :tubes, tube_idx, :anchor_b_b)
     return (body_pos(sam, body_a) .+ body_R(sam, body_a) * anchor_a_b,
             body_pos(sam, body_b) .+ body_R(sam, body_b) * anchor_b_b)
 end
@@ -406,14 +407,13 @@ function beam_centerline(sam, tube_idx)
     body_a, body_b = sam.definition.tubes[tube_idx].bodies
     R_a, R_b = body_R(sam, body_a), body_R(sam, body_b)
     x_a, x_b = tube_anchors_w(sam, tube_idx)
-    rest = tube_rest(sam, tube_idx)
     e1, e2, e3, beam_len =
         SymbolicAWEModels.timoshenko_element_frame(x_a, x_b, R_a)
     element_frame = [e1[1] e2[1] e3[1];
                      e1[2] e2[2] e3[2];
                      e1[3] e2[3] e3[3]]
-    Da = (element_frame' * R_a) * rest.R_a_rel0'
-    Db = (element_frame' * R_b) * rest.R_b_rel0'
+    Da = (element_frame' * R_a) * run_value(sam, :tubes, tube_idx, :R_a_rel0)'
+    Db = (element_frame' * R_b) * run_value(sam, :tubes, tube_idx, :R_b_rel0)'
     θ_a = [0.5 * (Da[3, 2] - Da[2, 3]), 0.5 * (Da[1, 3] - Da[3, 1]),
            0.5 * (Da[2, 1] - Da[1, 2])]
     θ_b = [0.5 * (Db[3, 2] - Db[2, 3]), 0.5 * (Db[1, 3] - Db[3, 1]),
@@ -1861,8 +1861,9 @@ function zoom_in_body!(scene, cam, sam, body_idx, distance=nothing)
         reach = 0.0
         for tube_idx in elastic_tubes(sam)
             bodies = sam.definition.tubes[tube_idx].bodies
-            for (anchor_b, tube_body) in zip(tube_anchors_b(sam, tube_idx), bodies)
-                tube_body == body_idx && (reach = max(reach, norm(anchor_b)))
+            for (anchor, tube_body) in zip((:anchor_a_b, :anchor_b_b), bodies)
+                tube_body == body_idx || continue
+                reach = max(reach, norm(run_value(sam, :tubes, tube_idx, anchor)))
             end
         end
         distance = zoomed_distance(reach * 4.0 + 2.0)

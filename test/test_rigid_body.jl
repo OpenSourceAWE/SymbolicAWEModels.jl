@@ -229,7 +229,7 @@ environment:
             SymbolicAWEModel(set, tube_rider); prn=false)
     end
 
-    @testset "the mass of a riding point is set before the run starts" begin
+    @testset "the mass of a riding point and of its body is the run's to set" begin
         carrier = Body(; name=:carrier, pos_ENU=[0.0, 0.0, 10.0], extra_mass=2.0,
                        extra_inertia_KA=Matrix(Diagonal(inertia)))
         rider = Point(; name=:rider, pos_ENU=[1.0, 0.0, 10.0], body=:carrier,
@@ -238,10 +238,35 @@ environment:
         mixed = SymbolicAWEModel(set, system_definition("rider_mass", set;
             points=[rider, free], bodies=[carrier]))
         test_init!(mixed; prn=false)
-        @test_throws "set it on the definition" set_run_value!(mixed, :points, :rider,
-                                                               :extra_mass, 3.0)
+        carrier_value(quantity) = run_value(mixed, :bodies, :carrier, quantity)
+        next_step!(mixed; dt=0.01, vsm_interval=0)
+        pose, motion = carrier_value(:pos_w), carrier_value(:vel_w)
+        set_run_value!(mixed, :points, :rider, :extra_mass, 3.0)
+        @test carrier_value(:total_mass) ≈ 5.0
+        @test carrier_value(:total_com_offset_b) ≈ [0.6, 0.0, 0.0]
+        @test sort(carrier_value(:inertia_principal)) ≈
+              sort(inertia .+ (2.0 * 3.0 / 5.0) .* [0.0, 1.0, 1.0])
+        next_step!(mixed; dt=0.01, vsm_interval=0)
+        # The frame neither jumps nor turns: carrier and rider fall together.
+        fall = [0.0, 0.0, 9.81 * 0.01^2 / 2]
+        @test carrier_value(:pos_w) ≈ pose + 0.01 * motion - fall atol=1e-5
+        @test norm(carrier_value(:ω_b)) < 1e-6
         set_run_value!(mixed, :points, :free, :extra_mass, 3.0)
         @test run_value(mixed, :points, :free, :total_mass) ≈ 3.0
+
+        push_up = 60.0
+        set_run_value!(mixed, :bodies, :carrier, :total_mass, 6.0)
+        set_run_value!(mixed, :bodies, :carrier, :ext_force_w, [0.0, 0.0, push_up])
+        vel_before, t_before = carrier_value(:com_vel), mixed.integrator.t
+        next_step!(mixed; dt=0.01, vsm_interval=0)
+        @test (carrier_value(:com_vel) - vel_before)[3] / (mixed.integrator.t - t_before) ≈
+              push_up / 6.0 - 9.81 atol=1e-3
+        pose = carrier_value(:pos_w)
+        set_run_value!(mixed, :bodies, :carrier, :total_com_offset_b, [0.5, 0.0, 0.0])
+        next_step!(mixed; dt=1e-4, vsm_interval=0)
+        @test carrier_value(:pos_w) ≈ pose atol=1e-3
+        @test carrier_value(:com_w) - carrier_value(:pos_w) ≈
+              carrier_value(:R_b_to_w) * [0.5, 0.0, 0.0]
     end
 
     rm(tmpdir; recursive=true)

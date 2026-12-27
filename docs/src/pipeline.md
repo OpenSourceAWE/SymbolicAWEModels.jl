@@ -245,7 +245,7 @@ run_value(sam, :winches, :winch, :brake)
 set_run_value!(sam, :winches, :winch, :brake, true)
 
 # Derived: follows from the rest of the run, so it cannot be set.
-run_value(sam, :wings, 1, :total_mass)
+run_value(sam, :wings, 1, :va_b)
 ```
 
 Setting a parameter before [`init!`](@ref) errors: write the definition's row instead.

@@ -146,6 +146,13 @@ function sync_initial!(sync::KernelInitialSync, prob, sam)
     return nothing
 end
 
+function sync_body_state!(sync::KernelInitialSync, integrator, sam, body_idx)
+    model = sync.model
+    initial_body_state!(integrator.u, model.system, sam, body_idx,
+                        model.body_instances[body_idx])
+    return nothing
+end
+
 """
     ScaledReader(reader, factor)
 

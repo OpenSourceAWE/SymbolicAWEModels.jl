@@ -571,6 +571,13 @@ system:
         @test pulley(:damping) == row.damping
         set_pulley!(:damping, 7.0)
         @test pulley(:damping) == 7.0
+
+        # The rope over the pulley is the run's to lengthen, on either leg.
+        rope = pulley(:sum_len) + 0.2
+        set_pulley!(:sum_len, rope)
+        next_step!(sam; dt=0.001, vsm_interval=0)
+        @test sum(run_value(sam, :segments, k, :rest_length)
+                  for k in sam.definition.pulleys[1].segments) ≈ rope
     end
 
     # ========================================================================
