@@ -118,7 +118,7 @@ function run_saddle(; yaml_file=nothing)
     # before the replay, which moves the model back along the log
     fixed = Set(i for (i, p) in enumerate(points)
                 if p.fixed)
-    disp = [norm(run_value(sam, :points, i, :pos_w) .-
+    disp = [norm(sam.points[i].pos_w .-
                  points[i].pos_ENU)
             for i in eachindex(points) if i ∉ fixed]
     avg = sum(disp) / length(disp)

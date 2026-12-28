@@ -426,9 +426,9 @@ at every step. Optionally logs for replay.
 function winch_sweep(sam; force_cap, name = "sweep", log_to = nothing)
     dt = 0.02
     max_steps = 6000
-    tip_z() = run_value(sam, :points, :tip_anchor, :pos_w)[3]
+    tip_z() = sam.points[:tip_anchor].pos_w[3]
     z0 = tip_z()
-    target = run_value(sam, :tethers, :tether, :len) - 0.6  # command a long reel-in
+    target = sam.tethers[:tether].len - 0.6  # command a long reel-in
     logger = isnothing(log_to) ? nothing : Logger(sam, max_steps + 1)
     sys_state = isnothing(log_to) ? nothing : SysState(sam)
     deflection_mm, tension, sim_time = Float64[], Float64[], 0.0
@@ -436,7 +436,7 @@ function winch_sweep(sam; force_cap, name = "sweep", log_to = nothing)
         next_step!(sam; set_values = [target], dt, vsm_interval = 0)
         sim_time += dt
         push!(deflection_mm, 1.0e3 * (z0 - tip_z()))
-        push!(tension, abs(run_value(sam, :segments, :tether_seg, :force)))
+        push!(tension, abs(sam.segments[:tether_seg].force))
         if !isnothing(logger)
             update_sys_state!(sys_state, sam)
             sys_state.time = sim_time

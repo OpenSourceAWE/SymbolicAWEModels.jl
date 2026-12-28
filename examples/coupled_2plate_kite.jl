@@ -38,8 +38,8 @@ sys, transforms = load_authoring(struc_yaml;
     name=MODEL_NAME, set)
 sys.winches[:main_winch].brake = true
 sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
-rest_left = run_value(sam, :segments, :kcu_steering_left, :rest_length)
-rest_right = run_value(sam, :segments, :kcu_steering_right, :rest_length)
+rest_left = sam.segments[:kcu_steering_left].rest_length
+rest_right = sam.segments[:kcu_steering_right].rest_length
 init!(sam; remake=false, remake_vsm=false)
 find_steady_state!(sam; dt=0.05)
 
