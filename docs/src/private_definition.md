@@ -182,7 +182,8 @@ SymbolicAWEModels.tube_rest
 SymbolicAWEModels.tube_rest_value
 SymbolicAWEModels.tube_rigidity
 SymbolicAWEModels.check_tube_rigidities
-SymbolicAWEModels.check_settable
+SymbolicAWEModels.follow_write!
+SymbolicAWEModels.restart_body_state!
 SymbolicAWEModels.update_run_state!
 SymbolicAWEModels.validate_run
 SymbolicAWEModels.validate_point_carriers

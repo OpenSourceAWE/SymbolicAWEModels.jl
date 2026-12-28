@@ -33,13 +33,13 @@ function validate_run(sam)
 
     for (wing_idx, wing) in enumerate(sys.wings)
         body_idx = wing_body(sam, wing_idx)
-        mass = body_mass_properties(sam, body_idx)
-        if mass.total_mass <= 0
-            error("Wing $(wing.name) has non-positive total_mass ($(mass.total_mass)). " *
+        total_mass = value(:bodies, body_idx, :total_mass)
+        if total_mass <= 0
+            error("Wing $(wing.name) has non-positive total_mass ($total_mass). " *
                   "This will cause division by zero in acceleration calculations.")
         end
         if body_dynamics_type(sam, body_idx) == RIGID_DYNAMICS
-            I_b = mass.inertia_principal
+            I_b = value(:bodies, body_idx, :inertia_principal)
             for i in 1:3
                 if I_b[i] ≈ 0.0
                     error("Wing $(wing.name) has zero inertia component " *
@@ -107,7 +107,7 @@ function validate_run(sam)
     end
 
     for (i, pulley) in enumerate(sys.pulleys)
-        sum_len = pulley_sum_len(sam, i)
+        sum_len = value(:pulleys, i, :sum_len)
         sum_len ≈ 0 && error("Pulley $(pulley.name) has zero total length constraint " *
             "(sum_len = $sum_len m). Pulley constraints must have non-zero total length.")
     end
@@ -603,7 +603,7 @@ function segment_stretch_stats(sam)
     for (i, pulley) in enumerate(sys.pulleys)
         union!(pulley_seg_idxs, pulley.segments)
         combined_len = sum(segment_world_length(sam, k) for k in pulley.segments)
-        sum_len = pulley_sum_len(sam, i)
+        sum_len = run_value(sam, :pulleys, i, :sum_len)
         combined_len > sum_len &&
             push!(stretch_data, (pulley.segments[1], (combined_len - sum_len) / sum_len))
     end

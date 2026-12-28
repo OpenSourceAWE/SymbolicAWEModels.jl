@@ -559,6 +559,25 @@ system:
         end
         @test pulley(:len) ≈ held atol=1e-9
         @test authored(sys.pulleys[:main_pulley]) == design
+
+        # A reset keeps the access to its problem's parameters, and it reaches the new
+        # integrator: reading the definition's value, then taking a write.
+        init!(sam; prn=false)
+        path = (:pulleys, 1, :damping)
+        set_pulley!(:damping, 3.0)
+        access = SymbolicAWEModels.parameter_access(sam, path)
+        SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
+        @test SymbolicAWEModels.parameter_access(sam, path) === access
+        @test pulley(:damping) == row.damping
+        set_pulley!(:damping, 7.0)
+        @test pulley(:damping) == 7.0
+
+        # The rope over the pulley is the run's to lengthen, on either leg.
+        rope = pulley(:sum_len) + 0.2
+        set_pulley!(:sum_len, rope)
+        next_step!(sam; dt=0.001, vsm_interval=0)
+        @test sum(run_value(sam, :segments, k, :rest_length)
+                  for k in sam.definition.pulleys[1].segments) ≈ rope
     end
 
     # ========================================================================

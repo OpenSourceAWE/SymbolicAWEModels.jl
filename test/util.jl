@@ -209,12 +209,49 @@ function validate_sysstate_roundtrip(sam; rtol = 1e-10)
 end
 
 """
+    parameter_paths(sam) -> Vector{Tuple}
+
+The `(collection, index, quantity)` of every quantity the integrator of `sam` holds as a
+parameter only a run writes.
+"""
+function parameter_paths(sam)
+    paths = [(collection, i, quantity)
+             for (collection, quantities) in pairs(SymbolicAWEModels.QUANTITIES)
+             for i in eachindex(getproperty(sam.definition, collection))
+             for quantity in keys(quantities)]
+    return filter(paths) do path
+        SymbolicAWEModels.sync_class(path) === :run &&
+            !isnothing(SymbolicAWEModels.parameter_access(sam, path))
+    end
+end
+
+"""
+    validate_parameter_writes(sam)
+
+Test that every parameter of the run `sam` takes a write and reads it back, by writing
+each its own value.
+"""
+function validate_parameter_writes(sam)
+    refused = filter(parameter_paths(sam)) do path
+        value = run_value(sam, path...)
+        try
+            set_run_value!(sam, path..., value)
+            return !isequal(run_value(sam, path...), value)
+        catch
+            return true
+        end
+    end
+    @test unique((collection, quantity) for (collection, _, quantity) in refused) == []
+    return nothing
+end
+
+"""
     test_init!(sam; max_bytes=0, diagnose=true, roundtrip=true, kwargs...)
 
 Wrapper around `init!` for the test suite. Forwards `kwargs`
 to `init!`, then runs `validate_rhs_allocs(sam; max_bytes,
 diagnose)` to ensure the generated ODE RHS is allocation-
-clean, and `validate_sysstate_roundtrip(sam)` unless
+clean, `validate_parameter_writes(sam)`, and `validate_sysstate_roundtrip(sam)` unless
 `roundtrip=false`. Returns the integrator (same as `init!`).
 """
 function test_init!(
@@ -224,6 +261,7 @@ function test_init!(
     roundtrip::Bool = true,
     kwargs...)
     integ = init!(sam; kwargs...)
+    validate_parameter_writes(sam)
     validate_rhs_allocs(sam; max_bytes, diagnose)
     roundtrip && validate_sysstate_roundtrip(sam)
     return integ
