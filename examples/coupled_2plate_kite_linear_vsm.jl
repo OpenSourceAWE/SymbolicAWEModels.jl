@@ -55,8 +55,8 @@ elapsed = @elapsed for step in 1:n_steps
     t = step * dt
     ramp = clamp(t / RAMP_TIME, 0.0, 1.0)
     steer = STEERING_MAGNITUDE * ramp
-    set_run_value!(sam, :segments, :kcu_steering_left, :rest_length, rest_left - steer)
-    set_run_value!(sam, :segments, :kcu_steering_right, :rest_length, rest_right + steer)
+    sam.segments[:kcu_steering_left].rest_length = rest_left - steer
+    sam.segments[:kcu_steering_right].rest_length = rest_right + steer
 
     next_step!(sam; dt, vsm_interval=VSM_INTERVAL)
     update_sys_state!(sys_state, sam)

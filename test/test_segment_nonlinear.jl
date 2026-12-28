@@ -127,7 +127,7 @@ end
         @test abs(node_pos[1]) < 1e-6 && abs(node_pos[2]) < 1e-6
 
         # A law of another Julia type, twice as stiff, halves the strain of the same run.
-        set_run_value!(sam, :segments, :spring, :unit_stiffness, strain -> 2c1 * strain)
+        sam.segments[:spring].unit_stiffness = strain -> 2c1 * strain
         settle!(sam, :hang)
         @test run_value(sam, :points, :hang, :pos_w)[3] ≈
               -rest_length * (1 + strain / 2) rtol=1e-4

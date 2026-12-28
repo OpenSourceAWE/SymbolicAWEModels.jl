@@ -65,7 +65,7 @@ export ModelBackend, MonolithBackend, KernelBackend,
        BackendUnsupportedError, default_backend, default_backend!
 # System Structure Components
 export system_definition
-export run_value, set_run_value!
+export run_value
 export PointModel, StationModel, SegmentSpring, TetherModel, PulleyModel, WinchModel,
        WingModel, BodyModel
 export TimoshenkoTubeModel, ElasticTubeModel, TubeFormulation, ForceLaws, StrainEnergy

@@ -156,8 +156,8 @@ end
             row = sam.definition.bodies[name]
             row.Q_KA2ENU = [1.0, 0.0, 0.0, 0.0]
             row.pos_ENU = [x, 0.0, 0.0]
-            set_run_value!(sam, :bodies, name, :vel_w, zeros(3))
-            set_run_value!(sam, :bodies, name, :ω_b, zeros(3))
+            sam.bodies[name].vel_w = zeros(3)
+            sam.bodies[name].ω_b = zeros(3)
         end
     end
 
@@ -165,7 +165,7 @@ end
         set_stiffness!(; axial=100.0, shear=0.0, torsion=0.0, bending=0.0)
         reset_bodies!()
         # CAD pose is unstrained, so excite the axial mode with a velocity kick.
-        set_run_value!(sam, :bodies, :b2, :vel_w, [0.5, 0.0, 0.0])
+        sam.bodies[:b2].vel_w = [0.5, 0.0, 0.0]
         place!(sam; reset_vel=false)
         test_init!(sam; prn=false)
 
@@ -192,7 +192,7 @@ end
         reset_bodies!()
         # No external force: a velocity kick conserves total momentum, so the COM
         # drifts at constant velocity while the bodies oscillate internally.
-        set_run_value!(sam, :bodies, :b2, :vel_w, [0.3, 0.0, 0.0])
+        sam.bodies[:b2].vel_w = [0.3, 0.0, 0.0]
         place!(sam; reset_vel=false)
         test_init!(sam; prn=false)
         pair_mean(quantity) =
@@ -216,7 +216,7 @@ end
         set_stiffness!(; axial=0.0, shear=0.0, torsion=5.0, bending=0.0)
         reset_bodies!()
         # CAD orientation is unstrained, so excite the torsional mode with a spin kick.
-        set_run_value!(sam, :bodies, :b2, :ω_b, [0.5, 0.0, 0.0])
+        sam.bodies[:b2].ω_b = [0.5, 0.0, 0.0]
         place!(sam; reset_vel=false)
         test_init!(sam; prn=false)
 
@@ -260,7 +260,7 @@ end
         test_init!(sam_i; prn=false)   # zero-alloc RHS with the interpolation
 
         # CAD pose is unstrained, so excite the axial mode with a velocity kick.
-        set_run_value!(sam_i, :bodies, :b2, :vel_w, [0.5, 0.0, 0.0])
+        sam_i.bodies[:b2].vel_w = [0.5, 0.0, 0.0]
         place!(sam_i; reset_vel=false)
         test_init!(sam_i; prn=false)
 

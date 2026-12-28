@@ -116,8 +116,8 @@ for step in 1:600
     t = step * (10.0 / 600)
     ramp = clamp(t / 2.0, 0.0, 1.0)
     for (name, sign) in ((:kcu_steering_left, -1), (:kcu_steering_right, 1))
-        rest_length = run_value(sam, :segments, name, :rest_length)
-        set_run_value!(sam, :segments, name, :rest_length, rest_length + sign * 0.1 * ramp)
+        segment = sam.segments[name]
+        segment.rest_length = segment.rest_length + sign * 0.1 * ramp
     end
     next_step!(sam; dt=10.0/600, vsm_interval=1)
 end

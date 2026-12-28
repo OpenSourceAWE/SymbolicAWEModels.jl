@@ -114,6 +114,15 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         unsteady_aero(mode).apparent_mass = 0.0
         apply_apparent_mass!(sam)
         @test all(i -> point(i, :apparent_mass) == 0, points)
+
+        # What a node has of its own stays under the air.
+        foreach(i -> sam.points[i].apparent_mass = 0.2, points)
+        apply_apparent_mass!(sam)
+        @test all(i -> point(i, :apparent_mass) == 0.2, points)
+        unsteady_aero(mode).apparent_mass = 1.0
+        apply_apparent_mass!(sam)
+        @test sum(point(i, :apparent_mass) for i in points) ≈
+              sum(mass) + 0.2 * length(points) rtol=1e-9
     end
 
     @testset "apparent mass slows the nodes" begin

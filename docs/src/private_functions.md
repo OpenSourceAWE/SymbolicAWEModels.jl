@@ -36,7 +36,10 @@ SymbolicAWEModels.reposition!
 SymbolicAWEModels.model_key
 SymbolicAWEModels.BAKED_SETTINGS
 SymbolicAWEModels.run_fields
-SymbolicAWEModels.scratch_fields
+SymbolicAWEModels.free_fields
+SymbolicAWEModels.segment_laws
+SymbolicAWEModels.tube_materials
+SymbolicAWEModels.baked_damping
 SymbolicAWEModels.key_walk!
 SymbolicAWEModels.key_write!
 SymbolicAWEModels.TYPE_TEXT

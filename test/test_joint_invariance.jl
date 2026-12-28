@@ -87,8 +87,8 @@ at `omega`. Body frames start axis-aligned, so `ω_b == omega`.
 function set_rigid_motion!(sam, omega, vel, ref)
     for body_idx in eachindex(sam.definition.bodies)
         com_w = run_value(sam, :bodies, body_idx, :com_w)
-        set_run_value!(sam, :bodies, body_idx, :vel_w, vel .+ omega × (com_w .- ref))
-        set_run_value!(sam, :bodies, body_idx, :ω_b, omega)
+        sam.bodies[body_idx].vel_w = vel .+ omega × (com_w .- ref)
+        sam.bodies[body_idx].ω_b = omega
     end
     return nothing
 end
@@ -222,8 +222,8 @@ log_decrement(zeta) = exp(-2π * zeta / sqrt(1 - zeta^2))
             timoshenko_pair(; damping=2 * zeta / omega_n, type_a=STATIC))
         node_b(quantity) = run_value(sam, :bodies, :nodeB, quantity)
         speed = 0.2
-        set_run_value!(sam, :bodies, :nodeB, :vel_w, [speed, 0.0, 0.0])
-        set_run_value!(sam, :bodies, :nodeB, :ω_b, zeros(3))
+        sam.bodies[:nodeB].vel_w = [speed, 0.0, 0.0]
+        sam.bodies[:nodeB].ω_b = zeros(3)
         place!(sam; reset_vel=false)
         test_init!(sam; prn=false)
         period = 2π / (omega_n * sqrt(1 - zeta^2))
@@ -242,8 +242,8 @@ log_decrement(zeta) = exp(-2π * zeta / sqrt(1 - zeta^2))
             timoshenko_pair(; damping=2 * zeta / omega_n, type_a=STATIC))
         node_b(quantity) = run_value(sam, :bodies, :nodeB, quantity)
         spin = 0.2
-        set_run_value!(sam, :bodies, :nodeB, :vel_w, zeros(3))
-        set_run_value!(sam, :bodies, :nodeB, :ω_b, [spin, 0.0, 0.0])
+        sam.bodies[:nodeB].vel_w = zeros(3)
+        sam.bodies[:nodeB].ω_b = [spin, 0.0, 0.0]
         place!(sam; reset_vel=false)
         test_init!(sam; prn=false)
         period = 2π / (omega_n * sqrt(1 - zeta^2))
@@ -262,8 +262,8 @@ log_decrement(zeta) = exp(-2π * zeta / sqrt(1 - zeta^2))
             elastic_pair(; damping=2 * zeta / omega_n, type_a=STATIC))
         node_b(quantity) = run_value(sam, :bodies, :nodeB, quantity)
         speed = 0.2
-        set_run_value!(sam, :bodies, :nodeB, :vel_w, [speed, 0.0, 0.0])
-        set_run_value!(sam, :bodies, :nodeB, :ω_b, zeros(3))
+        sam.bodies[:nodeB].vel_w = [speed, 0.0, 0.0]
+        sam.bodies[:nodeB].ω_b = zeros(3)
         place!(sam; reset_vel=false)
         test_init!(sam; prn=false)
         period = 2π / (omega_n * sqrt(1 - zeta^2))

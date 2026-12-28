@@ -431,8 +431,9 @@ Give the nodes of each wing of the running `sam` the air they entrain, scaled by
 [`UnsteadyAero`](@ref) `apparent_mass`, as the `apparent_mass` of whatever integrates
 them ([`apparent_mass_carriers`](@ref)). Each panel's [`panel_apparent_mass`](@ref), at
 the air density at the wing, is spread over the nodes by the weights that carry its
-force ([`aero_scatter_entries`](@ref)). A carrier of no entrained air gets zero. Writes
-only values that change, and nothing before `init!` builds the integrator.
+force ([`aero_scatter_entries`](@ref)), on top of the carrier's own `apparent_mass` in the
+definition. Writes only values that change, and nothing before `init!` builds the
+integrator.
 """
 function apply_apparent_mass!(sam)
     isnothing(sam.integrator) && return nothing
@@ -451,12 +452,15 @@ end
     add_apparent_mass!(totals, sam, wing_idx)
 
 Add the air the nodes of wing `wing_idx` of `sam` entrain to `totals`, by carrier
-`(collection, index)`, every carrier of its nodes starting at zero.
+`(collection, index)`, every carrier of its nodes starting at its own `apparent_mass`.
 """
 function add_apparent_mass!(totals, sam, wing_idx)
     point_idxs = wing_points(sam, wing_idx)
     for i in point_idxs, (carrier, _) in apparent_mass_carriers(sam, i)
-        get!(totals, carrier, 0.0)
+        haskey(totals, carrier) && continue
+        collection, idx = carrier
+        totals[carrier] = something(
+            getproperty(sam.definition, collection)[idx].apparent_mass, 0.0)
     end
     mode = sam.aero[wing_idx]
     scale = unsteady_aero(mode).apparent_mass

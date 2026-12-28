@@ -584,8 +584,8 @@ Reset the ODE integrator from new initial conditions without rebuilding the
 symbolic model. See [`init!`](@ref) for `adaptive`, `reset_integrator`,
 `lin_vsm`, and `vsm_min_wind`. `prn` toggles the per-phase timing logs
 (integrator build / first-call JIT, initial aero solve). A fresh reset takes every
-parameter from `sam.definition`, so a value meant to outlast it is written there, not
-with [`set_run_value!`](@ref).
+parameter from `sam.definition`, where setting a field of one of the model's items, such as
+`sam.winches[1].brake = true`, puts it.
 """
 function reinit!(
     sam::SymbolicAWEModel,

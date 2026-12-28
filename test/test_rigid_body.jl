@@ -105,12 +105,12 @@ environment:
         rb(quantity) = run_value(sam, :bodies, :body1, quantity)
         sam.definition.bodies[:body1].Q_KA2ENU = [1.0, 0.0, 0.0, 0.0]
         sam.definition.bodies[:body1].pos_ENU = [0.0, 0.0, 10.0]
-        set_run_value!(sam, :bodies, :body1, :vel_w, zeros(3))
-        set_run_value!(sam, :bodies, :body1, :ω_b, zeros(3))
+        sam.bodies[:body1].vel_w = zeros(3)
+        sam.bodies[:body1].ω_b = zeros(3)
         torque = 0.05
         place!(sam; reset_vel=false)
         test_init!(sam; prn=false)
-        set_run_value!(sam, :bodies, :body1, :ext_moment_b, [torque, 0.0, 0.0])
+        sam.bodies[:body1].ext_moment_b = [torque, 0.0, 0.0]
 
         dt = 0.005
         t_before = sam.integrator.t
@@ -123,7 +123,7 @@ environment:
         @test α_measured ≈ torque / inertia[1] atol=0.02
         @test abs(rb(:ω_b)[2]) < 1e-3
         @test abs(rb(:ω_b)[3]) < 1e-3
-        set_run_value!(sam, :bodies, :body1, :ext_moment_b, zeros(3))
+        sam.bodies[:body1].ext_moment_b = zeros(3)
     end
 
     @testset "COM-offset body-frame output" begin
@@ -241,7 +241,7 @@ environment:
         carrier_value(quantity) = run_value(mixed, :bodies, :carrier, quantity)
         next_step!(mixed; dt=0.01, vsm_interval=0)
         pose, motion = carrier_value(:pos_w), carrier_value(:vel_w)
-        set_run_value!(mixed, :points, :rider, :extra_mass, 3.0)
+        mixed.points[:rider].extra_mass = 3.0
         @test carrier_value(:total_mass) ≈ 5.0
         @test carrier_value(:total_com_offset_b) ≈ [0.6, 0.0, 0.0]
         @test sort(carrier_value(:inertia_principal)) ≈
@@ -251,22 +251,22 @@ environment:
         fall = [0.0, 0.0, 9.81 * 0.01^2 / 2]
         @test carrier_value(:pos_w) ≈ pose + 0.01 * motion - fall atol=1e-5
         @test norm(carrier_value(:ω_b)) < 1e-6
-        set_run_value!(mixed, :points, :free, :extra_mass, 3.0)
+        mixed.points[:free].extra_mass = 3.0
         @test run_value(mixed, :points, :free, :total_mass) ≈ 3.0
 
         push_up = 60.0
-        set_run_value!(mixed, :bodies, :carrier, :total_mass, 6.0)
-        set_run_value!(mixed, :bodies, :carrier, :ext_force_w, [0.0, 0.0, push_up])
-        vel_before, t_before = carrier_value(:com_vel), mixed.integrator.t
-        next_step!(mixed; dt=0.01, vsm_interval=0)
-        @test (carrier_value(:com_vel) - vel_before)[3] / (mixed.integrator.t - t_before) ≈
-              push_up / 6.0 - 9.81 atol=1e-3
         pose = carrier_value(:pos_w)
-        set_run_value!(mixed, :bodies, :carrier, :total_com_offset_b, [0.5, 0.0, 0.0])
+        mixed.bodies[:carrier].extra_mass = 3.0
+        @test carrier_value(:total_mass) ≈ 6.0
         next_step!(mixed; dt=1e-4, vsm_interval=0)
         @test carrier_value(:pos_w) ≈ pose atol=1e-3
         @test carrier_value(:com_w) - carrier_value(:pos_w) ≈
               carrier_value(:R_b_to_w) * [0.5, 0.0, 0.0]
+        mixed.bodies[:carrier].ext_force_w = [0.0, 0.0, push_up]
+        vel_before, t_before = carrier_value(:com_vel), mixed.integrator.t
+        next_step!(mixed; dt=0.01, vsm_interval=0)
+        @test (carrier_value(:com_vel) - vel_before)[3] / (mixed.integrator.t - t_before) ≈
+              push_up / 6.0 - 9.81 atol=1e-3
     end
 
     rm(tmpdir; recursive=true)

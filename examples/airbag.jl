@@ -156,7 +156,7 @@ function apply_pressure!(sam, pressure)
     end
     for (i, force) in enumerate(forces)
         point_type(points[i]) == DYNAMIC &&
-            set_run_value!(sam, :points, i, :ext_force_w, force)
+            sam.points[i].ext_force_w = force
     end
     return nothing
 end

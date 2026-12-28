@@ -47,6 +47,10 @@ $(TYPEDFIELDS)
     apparent_mass::Union{Nothing, Float64} = nothing
     "Centre of the body's own mass from the origin of its frame, body frame [m]."
     com_offset_b::Union{Nothing, Vector{Float64}} = nothing
+    "Wind added to a wing's own at its body, world frame [m/s]."
+    wind_disturb::Union{Nothing, Vector{Float64}} = nothing
+    "Scale on the drag of a wing flown from its body's coefficients, 1 when unset."
+    drag_frac::Union{Nothing, Float64} = nothing
 end
 
 KiteGeometry.model_columns(::Type{BodyModel}) = fieldnames(BodyModel)

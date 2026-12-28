@@ -193,8 +193,9 @@ const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter, Kerne
 
 A run of a kite power system: its structure, a KiteGeometry `SystemDefinition`, the
 settings and aero modes it is flown with, its state and its integrator, built using
-`ModelingToolkit.jl`. Interact with it through [`init!`](@ref), [`next_step!`](@ref),
-[`run_value`](@ref) and [`set_run_value!`](@ref) rather than through its fields.
+`ModelingToolkit.jl`. Interact with it through [`init!`](@ref), [`next_step!`](@ref) and
+its items, such as `sam.points[:kite].pos_w` or `sam.winches[1].brake = true`
+([`RunItem`](@ref)).
 
 $(TYPEDFIELDS)
 """
@@ -248,11 +249,13 @@ const SAM_FIELDS = fieldnames(SymbolicAWEModel)
 """
     Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
 
-A field of `sam`, else the property `sym` of its `serialized_model`: its compiled
-functions and other model components.
+A field of `sam`, the [`RunItems`](@ref) of its collection `sym`, such as `sam.points`,
+else the property `sym` of its `serialized_model`: its compiled functions and other model
+components.
 """
-function Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
+@inline function Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
     sym in SAM_FIELDS && return getfield(sam, sym)
+    is_collection(sym) && return RunItems{sym}(sam)
     return getproperty(getfield(sam, :serialized_model), sym)
 end
 
@@ -266,6 +269,8 @@ access to its parameters. Refuses a new `set`: a run's settings are changed in p
 function Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
     sym === :set && error("Cannot replace `set`, which `sam` was built with and compiled " *
                           "for; mutate its fields instead, e.g. `sam.set.abs_tol = ...`.")
+    is_collection(sym) && error("Cannot replace `$sym`; set the fields of its items, " *
+                                "e.g. `sam.$sym[1].name = value`.")
     sym in (:serialized_model, :prob) && empty!(getfield(sam, :parameter_access))
     sym in (:serialized_model, :prob) && setfield!(sam, :integrator, nothing)
     sym in SAM_FIELDS || return setproperty!(getfield(sam, :serialized_model), sym, val)
@@ -279,8 +284,9 @@ end
 A run of `definition`, placed by the KiteGeometry `transforms`, with the settings `set`,
 at its start from the pose `definition` is placed in ([`start_run!`](@ref)). The model
 holds rows of its own, a `copy` of `definition` in which each tether's
-`body_frame_damping` reaches its inner points ([`damp_tether_points!`](@ref)), which it
-never writes. Building it compiles nothing; [`init!`](@ref) does.
+`body_frame_damping` reaches its inner points ([`damp_tether_points!`](@ref)). Stepping
+never writes them; setting a field of one of the model's items ([`RunItem`](@ref)) does.
+Building it compiles nothing; [`init!`](@ref) does.
 
 # Arguments
 - `set`: The run's settings; `nothing` for a model that only draws or places its

@@ -88,7 +88,6 @@ end
 wind on its body."""
 function set_apparent_wind!(sam, wing_idx, va_b)
     wing(quantity) = run_value(sam, :wings, wing_idx, quantity)
-    set_run_value!(sam, :wings, wing_idx, :wind_vec,
-                   wing(:R_b_to_w) * collect(va_b) .+ wing(:vel_w))
+    sam.wings[wing_idx].wind_vec = wing(:R_b_to_w) * collect(va_b) .+ wing(:vel_w)
     return nothing
 end

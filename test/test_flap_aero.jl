@@ -232,7 +232,7 @@ end
             # hinge. Compare a +moment settle vs a −moment settle: δ swings, and the
             # live RHS aero force responds because δ enters cl/cd/cm every step.
             function settle_with_moment(moment)
-                set_run_value!(sam, :bodies, :te_body, :ext_moment_b, [0.0, moment, 0.0])
+                sam.bodies[:te_body].ext_moment_b = [0.0, moment, 0.0]
                 for _ in 1:700; next_step!(sam; dt=0.005, vsm_interval=1); end
                 return flap_angle(sam), run_value(sam, :wings, 1, :aero_force_b)
             end
@@ -269,7 +269,7 @@ end
     test_init!(sam; prn=false)
     @test abs(flap_angle(sam)) < deg2rad(1)   # the as-placed pose is δ = 0
     function settle_with_moment(moment)
-        set_run_value!(sam, :bodies, :te_body, :ext_moment_b, [0.0, moment, 0.0])
+        sam.bodies[:te_body].ext_moment_b = [0.0, moment, 0.0]
         for _ in 1:700; next_step!(sam; dt=0.005, vsm_interval=1); end
         return flap_angle(sam), run_value(sam, :wings, 1, :aero_force_b)
     end

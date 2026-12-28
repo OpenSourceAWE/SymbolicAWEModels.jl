@@ -406,14 +406,14 @@ aero_poses = [
                 case.reference == :vsm &&
                 @testset "SysState turn_rates hold the body-frame rate" begin
                     ω_b = [0.1, -0.2, 0.3]
-                    set_run_value!(sam, :wings, wing, :ω_b, ω_b)
+                    sam.wings[wing].ω_b = ω_b
                     turn_rate_v = copy(run_value(sam, :wings, wing, :turn_rate))
                     @test !isapprox(turn_rate_v, ω_b)
                     ss = SysState(sam)
                     update_sys_state!(ss, sam)
                     @test ss.turn_rates ≈ ω_b
 
-                    set_run_value!(sam, :wings, wing, :ω_b, fill(NaN, 3))
+                    sam.wings[wing].ω_b = fill(NaN, 3)
                     update_from_sysstate!(sam, ss)
                     @test run_value(sam, :wings, wing, :ω_b) ≈ ss.turn_rates
                     # The log stores Float32, so the restored pose is rounded to it.
