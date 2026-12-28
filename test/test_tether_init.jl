@@ -493,9 +493,10 @@ winches:
         tether.init_tether_force = 0.1 * k
         @test_throws ErrorException place!(sys)
 
-        # force → len = stretched * (1 - force/k)
+        # force → the rest length the placed tether pulls that force at
         tether.init_stretch_frac = nothing
-        @test unstretched() ≈ stretched * 0.9
+        @test SymbolicAWEModels.segment_spring_force(
+            stretched, unstretched(), 0.0, k, 0.0, 1.0) ≈ 0.1k
     end
 
     # ================================================================

@@ -50,10 +50,19 @@ The [`KernelBackend`](@ref) takes `AutoForwardDiff()`. Its right-hand side is sm
 per-kernel functions and `buffers` already keeps a scratch set per element type, so the
 `Dual` specialization is one more compilation of each kernel rather than of one enormous
 function, and the chunked forward Jacobian needs an order of magnitude fewer right-hand
-side evaluations than the dense finite-difference one.
+side evaluations than the dense finite-difference one. Its chunk is
+[`KERNEL_JACOBIAN_CHUNK`](@ref), the width the right-hand side is wrapped for.
 """
 default_autodiff(::ModelBackend) = AutoFiniteDiff()
-default_autodiff(::KernelBackend) = AutoForwardDiff()
+default_autodiff(::KernelBackend) = AutoForwardDiff(chunksize = KERNEL_JACOBIAN_CHUNK)
+
+"""
+    KERNEL_JACOBIAN_CHUNK
+
+Partials per forward-mode pass when the solver differentiates a [`KernelBackend`](@ref)
+right-hand side, and the dual width its function wrapper is compiled for.
+"""
+const KERNEL_JACOBIAN_CHUNK = 12
 
 """
     default_analytic_jacobian(backend) -> Bool

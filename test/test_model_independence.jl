@@ -57,7 +57,10 @@ using KiteUtils
         design_pos = copy(sys.points[:kite].pos_ENU)
         design_rest = sys.segments[:line].rest_length
         kite_pos(sam) = run_value(sam, :points, :kite, :pos_w)
-        elevation(sam) = atan(kite_pos(sam)[3], hypot(kite_pos(sam)[1], kite_pos(sam)[2]))
+        function elevation(sam)
+            from_base = kite_pos(sam) - run_value(sam, :points, :ground, :pos_w)
+            return atan(from_base[3], hypot(from_base[1], from_base[2]))
+        end
         sam_b.transforms[:tf].elevation = deg2rad(30)
         place!(sam_a)
         place!(sam_b)

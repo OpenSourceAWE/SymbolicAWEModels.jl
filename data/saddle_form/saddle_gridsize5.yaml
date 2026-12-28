@@ -5,8 +5,8 @@ units: "SI"            # optional
 
 params:                   # read by examples/saddle_form.jl; all required
   # springs
-  unit_stiffness: 24.0    # unit stiffness [N]; spring constant = unit_stiffness / length
-  unit_damping: 1.0       # unit damping [Ns]; damping = unit_damping / length
+  unit_stiffness: 24.0    # unit stiffness [N]; spring constant = unit_stiffness / rest length
+  unit_damping: 1.0       # unit damping [Ns]; damping = unit_damping / rest length
   diameter: 0.002         # diameter of every spring [m]
   rest_length: 0.01       # rest length l0 of every spring [m]
   prestretch: false       # true: rest length 0.98 times each spring's start length, not rest_length

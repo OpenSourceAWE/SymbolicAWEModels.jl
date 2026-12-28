@@ -167,9 +167,10 @@ The panels of a log `figure`: the y-label, the `(label, dashed, last value)` of 
 line, and the texts drawn on it.
 """
 function panel_contents(figure)
+    solid = GLMakie.Makie.to_linestyle(:solid)
     return map(filter(block -> block isa GLMakie.Axis, figure.content)) do axis
         drawn = axis.scene.plots
-        lines = [(string(line.label[]), length(line.linestyle[]) > 1, line[1][][end][2])
+        lines = [(string(line.label[]), line.linestyle[] != solid, line[1][][end][2])
                  for line in drawn if line isa GLMakie.Lines]
         texts = [only(plot.text[]) for plot in drawn if !(plot isa GLMakie.Lines)]
         (; ylabel=string(axis.ylabel[]), lines, texts)

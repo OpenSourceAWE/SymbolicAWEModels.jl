@@ -1261,6 +1261,9 @@ function reader_class(reader)
     return isnothing(inner) ? :run : sync_class(inner.path)
 end
 
+"""Whether `reader` fills a parameter only a run writes, read from a row of its own."""
+is_run_row(reader) = !isnothing(path_reader(reader)) && reader_class(reader) === :run
+
 """
     bind_params(system, sam, bindings, segment_roles, segment_instances)
 
@@ -1296,8 +1299,11 @@ function bind_params(system, sam, bindings, segment_roles, segment_instances)
     bind_segment_winds!(slots, readers, system, sam, segment_instances)
     classes = map(reader_class, readers)
     of(class) = group_readers(slots[classes .=== class], readers[classes .=== class])
+    held = map(is_run_row, callable_readers)
+    callables_of(chosen) = group_callables(callable_targets[chosen],
+                                           callable_readers[chosen])
     sync = KernelParamSync(of(:live), of(:aero), of(:run),
-                           group_callables(callable_targets, callable_readers))
+                           callables_of(.!held), callables_of(held))
     return numeric, callables, sync
 end
 
@@ -1391,6 +1397,21 @@ function apply_constants!(params, system, segment_roles, segment_instances)
 end
 
 """
+    initial_body_state!(u, system, sam, body_idx, instance)
+
+Fill the slots of `instance` in the state `u` with the principal pose and motion of body
+`body_idx` of the run `sam`.
+"""
+function initial_body_state!(u, system, sam, body_idx, instance)
+    for (state, quantity) in ((:com_w, :com_w), (:com_vel, :com_vel), (:Q, :Q_p_to_w),
+                              (:omega_p, :ω_p))
+        u[buffer_slots(system, instance, :states, state)] .=
+            run_value(sam, :bodies, body_idx, quantity)
+    end
+    return nothing
+end
+
+"""
     initial_state!(u0, system, sam, point_roles, point_instances, body_instances,
                    twist_instances)
 
@@ -1415,11 +1436,8 @@ function initial_state!(u0, system, sam, point_roles, point_instances, body_inst
     end
     for (body_idx, instance) in enumerate(body_instances)
         # Only a DYNAMIC body integrates; a clamped or fitted one has no state.
-        body_type(sam, body_idx) == DYNAMIC || continue
-        u0[states(instance, :com_w)] .= run_value(sam, :bodies, body_idx, :com_w)
-        u0[states(instance, :com_vel)] .= run_value(sam, :bodies, body_idx, :com_vel)
-        u0[states(instance, :Q)] .= run_value(sam, :bodies, body_idx, :Q_p_to_w)
-        u0[states(instance, :omega_p)] .= run_value(sam, :bodies, body_idx, :ω_p)
+        body_type(sam, body_idx) == DYNAMIC &&
+            initial_body_state!(u0, system, sam, body_idx, instance)
     end
     for (i, role) in enumerate(point_roles)
         instance = point_instances[i]
