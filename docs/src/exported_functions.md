@@ -134,7 +134,7 @@ sam.segments[:spring].unit_stiffness = 5e4
 sam.winches[1].brake = true
 ```
 
-Setting a parameter, such as a stiffness, a damping, a brake or an external force, writes the model's definition and, once [`init!`](@ref) has built it, the integrator. The running simulation uses it from its next step, and it is still there after a reset. The model compiled for the run is kept. Set an array whole (`body.ext_force_w = [0.0, 0.0, 5.0]`); `.=` errors.
+Setting a parameter, such as a stiffness, a damping, a brake or an external force, writes the model's definition and, once [`init!`](@ref) has built it, the integrator. The running simulation uses it from its next step, and it is still there after a reset. The model compiled for the run is kept. A value compiled in as a constant, such as a station's `flap_axis`, is refused after [`init!`](@ref); set it before. Set an array whole (`body.ext_force_w = [0.0, 0.0, 5.0]`); `.=` errors.
 
 State, such as a position, a velocity, a tether's `len`, a winch's `set_value` or a `wind_vec`, belongs to the run alone. It survives [`init!`](@ref) and `reinit!`, and [`place!`](@ref) goes back to the design.
 

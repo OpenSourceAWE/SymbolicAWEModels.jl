@@ -5,7 +5,7 @@
 - What a model computes cannot be set, and has no replacement: `force`, `drag_force` and `aero_force` of a point, `force` of a segment, `acc`, `friction` and `force` of a winch, `acc_w` of a body, and the angles, `turn_acc`, `aero_force_b` and `aero_moment_b` of a wing. To pull on a point or body, set its `ext_force_w`. The `total_mass`, inertia and centre of mass of a body follow from its `extra_mass`, `extra_inertia_KA` and the points it carries; set those. The `rest_length` of a segment in a tether or over a pulley follows from the tether's `len` or the pulley's `len` and `sum_len`.
 - Arrays are set whole, `body.ext_force_w = [0.0, 0.0, 5.0]`; `body.ext_force_w .= ...` errors.
 - A segment whose `unit_stiffness` or `density` is set gets a material of its own, so other segments of the same material keep theirs. Its `unit_damping` follows the stiffness where its row does not set one.
-- On the `KernelBackend` a point that sets no `body_frame_damping` has no such term compiled, so setting one after `init!` is refused; give it a value, zero if need be, before `init!`.
+- On the `KernelBackend` a point that sets no `body_frame_damping` has no such term compiled, so setting one after `init!` is refused; give it a value, zero if need be, before `init!`. A wing's `group_points_moment` there, and a station's `flap_axis` on both backends, are compiled in and are set before `init!` too.
 - Columns for a point's `ext_force_w` [N] and a body's `wind_disturb` [m/s] and `drag_frac`.
 
 ### Changed
@@ -14,4 +14,4 @@
 
 ### Fixed
 
-- The `apparent_mass` authored on a wing node or the body carrying it is added to the air its wing entrains; each aerodynamic refresh replaced it.
+- The `apparent_mass` authored on a wing node or the body carrying it adds to the air its wing entrains; each aerodynamic refresh replaced it. The entrained air is a run value of its own, `sam.points[i].entrained_mass`.

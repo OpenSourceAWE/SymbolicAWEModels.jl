@@ -12,7 +12,8 @@ using KiteUtils
 @isdefined(test_init!) || include("util.jl")
 
 """A model with an item of every kind but wings and stations: a winched and a free tether, a
-rope over a pulley, a free spring, and two bodies joined by a tube with a point on each."""
+rope over a pulley, a free spring, and two bodies joined by a tube with a point on each and
+by a tube that takes its rigidities from its material."""
 function every_item_model(set)
     points = [Point(; name=:ground, pos_ENU=[0.0, 0.0, 0.0], fixed=true),
               Point(; name=:kite, pos_ENU=[0.0, 0.0, 20.0], extra_mass=1.0),
@@ -37,7 +38,10 @@ function every_item_model(set)
                    extra_inertia_KA=inertia)]
     tubes = [Tube(; name=:tube, bodies=(:root, :tip),
                   model=TimoshenkoTubeModel(; EA=1e4, GA=1e3, GJ=50.0, EIy=100.0,
-                                            EIz=100.0))]
+                                            EIz=100.0)),
+             Tube(; name=:inflated, bodies=(:root, :tip), diameter=0.1, pressure=3e4,
+                  material=KiteGeometry.Material(; name=:breukels2011, law="breukels2011",
+                      parameters=KiteGeometry.tube_law_parameters(:breukels2011)))]
     pulleys = [Pulley(; name=:pulley, segments=(:left_leg, :right_leg),
                       model=PulleyModel(; type="DYNAMIC"))]
     tethers = [Tether(; name=:tether, segments=[:main], init_stretched_length=20.0)]
@@ -49,12 +53,44 @@ end
 
 """A value of the same kind as `value`, but another one."""
 other_value(value::Real, quantity) =
-    quantity in (:fix_static, :fix_sphere, :speed_controlled, :brake) ? value != 1 :
-    1.1 * value + 0.01
+    quantity in (:fix_static, :fix_sphere, :speed_controlled, :brake,
+                 :group_points_moment) ? value != 1 : 1.1 * value + 0.01
 other_value(value::AbstractArray, quantity) = 1.1 .* value .+ 0.01 .* (size(value, 2) == 1)
 
 """Reset the run of `sam` without looking its compiled model up again."""
 reset!(sam) = SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
+
+"""
+    validate_field_writes(sam)
+
+Test that each field of each item of the run `sam` that takes a value reads it back, leaves
+the run with the parameters a reset would give it, and keeps its compiled model.
+"""
+function validate_field_writes(sam)
+    model_key() = SymbolicAWEModels.model_key(sam; sparse=false, analytic_jacobian=false)
+    key = model_key()
+    misread, drifted, rekeyed = [], [], []
+    for (collection, table) in pairs(SymbolicAWEModels.QUANTITIES),
+            (quantity, spec) in pairs(table)
+        spec isa Union{SymbolicAWEModels.Parameter, SymbolicAWEModels.RowValue} || continue
+        for (i, item) in enumerate(getproperty(sam, collection))
+            path = (collection, i, quantity)
+            definition_holds(sam, path) || continue
+            spec isa SymbolicAWEModels.Parameter &&
+                isnothing(SymbolicAWEModels.parameter_access(sam, path)) && continue
+            value = other_value(getproperty(item, quantity), quantity)
+            setproperty!(item, quantity, value)
+            same_value(getproperty(item, quantity), value) || push!(misread, path)
+        end
+        # A rope's mass reaches a body at a reset.
+        quantity in (:sum_len, :rest_length) && reset!(sam)
+        isempty(drifted_parameters(sam)) || push!(drifted, (collection, quantity))
+        model_key() == key || push!(rekeyed, (collection, quantity))
+    end
+    @test misread == []
+    @test drifted == []
+    @test rekeyed == []
+end
 
 @testset "Fields of a model's items" begin
     data_path_before = get_data_path()
@@ -63,7 +99,6 @@ reset!(sam) = SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
     set_data_path(data_path)
     set = Settings("system.yaml")
     sam = every_item_model(set)
-    model_key() = SymbolicAWEModels.model_key(sam; sparse=false, analytic_jacobian=false)
 
     @testset "before init! a field is the definition's, and reaches the run" begin
         sam.segments[:spring].compression_frac = 0.3
@@ -102,30 +137,20 @@ reset!(sam) = SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
     end
 
     @testset "every field set leaves the run as a reset would, and its compiled model" begin
-        key = model_key()
-        misread, drifted, rekeyed = [], [], []
-        for (collection, table) in pairs(SymbolicAWEModels.QUANTITIES),
-                quantity in keys(table)
-            spec = getfield(table, quantity)
-            spec isa Union{SymbolicAWEModels.Parameter,
-                           SymbolicAWEModels.RowValue} || continue
-            for (i, item) in enumerate(getproperty(sam, collection))
-                path = (collection, i, quantity)
-                definition_holds(sam, path) || continue
-                spec isa SymbolicAWEModels.Parameter &&
-                    isnothing(SymbolicAWEModels.parameter_access(sam, path)) && continue
-                value = other_value(getproperty(item, quantity), quantity)
-                setproperty!(item, quantity, value)
-                same_value(getproperty(item, quantity), value) || push!(misread, path)
-            end
-            # A rope's mass reaches a body at a reset.
-            quantity in (:sum_len, :rest_length) && reset!(sam)
-            isempty(drifted_parameters(sam)) || push!(drifted, (collection, quantity))
-            model_key() == key || push!(rekeyed, (collection, quantity))
-        end
-        @test misread == []
-        @test drifted == []
-        @test rekeyed == []
+        validate_field_writes(sam)
+        wing_sys, wing_set, vsm_set, transforms =
+            load_2plate_sys("run_items_wing"; geometry="rigid_structural_geometry.yaml")
+        wing_sam = SymbolicAWEModel(wing_set, wing_sys; transforms, vsm_set)
+        test_init!(wing_sam; prn=false)
+        validate_field_writes(wing_sam)
+    end
+
+    @testset "a rope is never set shorter than the run has on its first side" begin
+        pulley = sam.pulleys[:pulley]
+        pulley.len = 0.9 * pulley.sum_len
+        @test_throws "leaves none" pulley.sum_len = 0.8 * pulley.sum_len
+        pulley.sum_len = 0.95 * pulley.sum_len
+        @test sam.segments[:right_leg].rest_length > 0
     end
 
     @testset "state is the run's alone" begin

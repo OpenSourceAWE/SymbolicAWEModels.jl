@@ -375,7 +375,7 @@ system:
         @testset "group_points_moment refuses the other's kernel bin" begin
             kernel = SymbolicAWEModels.KernelBackend()
             grouped = something(plate_model().definition.wings[1].model.group_points_moment,
-                                false)
+                                true)
             @test !reuses_bin(plate_model(; backend=kernel),
                               plate_model(edit_wing(; group_points_moment=!grouped);
                                           backend=kernel))

@@ -83,6 +83,7 @@ const POINT_QUANTITIES = (
     va_b = Derived((sam, i) -> point_apparent_wind(sam, i)),
     total_mass = Derived((sam, i) -> point_total_mass(sam, i)),
     apparent_mass = Parameter(Authored(:apparent_mass, 0.0)),
+    entrained_mass = Parameter((sam, i) -> 0.0),
     extra_mass = Parameter((sam, i) -> point_extra_mass(sam, i)),
     body_frame_damping = Parameter((sam, i) ->
         per_axis(sam.definition.points[i].body_frame_damping)),
@@ -230,6 +231,7 @@ const BODY_QUANTITIES = (
     fix_sphere = Parameter(Authored(:fix_sphere, false)),
     fix_static = Parameter(Authored(:fix_static, false)),
     apparent_mass = Parameter(Authored(:apparent_mass, 0.0)),
+    entrained_mass = Parameter((sam, body_idx) -> 0.0),
     group_points_moment = Parameter((sam, body_idx) ->
         something(body_wing_column(sam, body_idx, :group_points_moment), true)),
     wind_disturb = Parameter((sam, body_idx) ->
@@ -498,17 +500,10 @@ end
     follow_write!(sam, collection, i, quantity, held)
 
 Bring the run `sam` in line with a new value of the parameter `quantity` of item `i` of
-`collection`, which was `held`. The body carrying a point takes its new `extra_mass` into
-its [`body_mass_properties`](@ref), and a body keeps the pose and motion of its frame, and
-the nodes and stations on it their place, when its centre of mass or its principal frame
-moves.
+`collection`, which was `held`. A body keeps the pose and motion of its frame, and the nodes
+and stations on it their place, when its centre of mass or its principal frame moves.
 """
 follow_write!(sam, collection, i, quantity, held) = nothing
-
-function follow_write!(sam, ::Val{:points}, i, ::Val{:extra_mass}, held)
-    body_idx = carrier_body_idx(sam, i)
-    return body_idx == 0 ? nothing : refresh_body_mass!(sam, body_idx)
-end
 
 """Give body `body_idx` of the running `sam` its [`body_mass_properties`](@ref)."""
 function refresh_body_mass!(sam, body_idx)

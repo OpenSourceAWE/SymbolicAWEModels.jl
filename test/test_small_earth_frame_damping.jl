@@ -357,7 +357,7 @@ end
         field(spin, stretch, pos) = spin × (pos .- base) .+ stretch .* (pos .- base)
         rigidly(spin, stretch) = function (sam)
             sam.wings[1].vel_w = flown_wing .+
-        field(spin, stretch, run_value(sam, :wings, 1, :pos_w))
+                field(spin, stretch, run_value(sam, :wings, 1, :pos_w))
             set_point_velocities!(sam, (i, pos) -> flown[i] .+ field(spin, stretch, pos))
         end
         @test maximum(abs, damping_rate(sam, rigidly(0.3 .* along, 0.0))) < 1e-9

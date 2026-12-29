@@ -32,7 +32,7 @@ using SymbolicAWEModels
 using SymbolicAWEModels: VortexStepMethod, wing_points, unsteady_aero,
     panel_apparent_mass, panel_chord_width, wagner_enabled, model_key,
     update_run_state!, aero_scatter_entries, apparent_mass_carriers,
-    wagner_reference_frame, air_density
+    inertial_mass, wagner_reference_frame, air_density
 using KiteUtils
 using LinearAlgebra
 
@@ -100,29 +100,31 @@ wagner_phi(unsteady, s) = 1 - sum(unsteady.wagner_gains[i] *
         @test all(w -> isapprox(w, 1.0; atol=1e-9), weights)
 
         apply_apparent_mass!(sam)
-        @test sum(point(i, :apparent_mass) for i in points) ≈ sum(mass) rtol=1e-9
-        @test all(i -> point(i, :apparent_mass) ≥ 0, points)
+        @test sum(point(i, :entrained_mass) for i in points) ≈ sum(mass) rtol=1e-9
+        @test all(i -> point(i, :entrained_mass) ≥ 0, points)
 
         # It is inertia, not weight: extra_mass is untouched.
         @test all(i -> point(i, :extra_mass) == 0 ||
-                       point(i, :apparent_mass) != point(i, :extra_mass), points)
+                       point(i, :entrained_mass) != point(i, :extra_mass), points)
 
         # Half the scale is half the air, and zero clears what a previous scale left.
         unsteady_aero(mode).apparent_mass = 0.5
         apply_apparent_mass!(sam)
-        @test sum(point(i, :apparent_mass) for i in points) ≈ 0.5 * sum(mass) rtol=1e-9
+        @test sum(point(i, :entrained_mass) for i in points) ≈ 0.5 * sum(mass) rtol=1e-9
         unsteady_aero(mode).apparent_mass = 0.0
         apply_apparent_mass!(sam)
-        @test all(i -> point(i, :apparent_mass) == 0, points)
+        @test all(i -> point(i, :entrained_mass) == 0, points)
 
-        # What a node has of its own stays under the air.
-        foreach(i -> sam.points[i].apparent_mass = 0.2, points)
-        apply_apparent_mass!(sam)
-        @test all(i -> point(i, :apparent_mass) == 0.2, points)
+        # A mass set on a node adds to the air under it, at once and after a refresh.
         unsteady_aero(mode).apparent_mass = 1.0
         apply_apparent_mass!(sam)
-        @test sum(point(i, :apparent_mass) for i in points) ≈
-              sum(mass) + 0.2 * length(points) rtol=1e-9
+        inertia() = [inertial_mass(sam, Val(:points), i) for i in points]
+        carried = inertia()
+        foreach(i -> sam.points[i].apparent_mass += 0.2, points)
+        @test inertia() ≈ carried .+ 0.2
+        apply_apparent_mass!(sam)
+        @test inertia() ≈ carried .+ 0.2
+        @test all(i -> point(i, :apparent_mass) == 0.2, points)
     end
 
     @testset "apparent mass slows the nodes" begin

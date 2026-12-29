@@ -17,10 +17,12 @@ setting it on a run leaves the model it compiled.
 function model_key(sam; sparse, analytic_jacobian)
     context = SHA1_CTX()
     baked = NamedTuple{BAKED_SETTINGS}(map(name -> getfield(sam.set, name), BAKED_SETTINGS))
-    inputs = (sam.definition, segment_laws(sam), tube_materials(sam),
-              run_topology(sam).damping_wings, baked_damping(sam), sam.transforms,
-              sam.aero, baked, sam.wind_mode, sam.backend, sparse, analytic_jacobian)
-    key_walk!(context, inputs, true, IdDict{Any, Int}())
+    inputs = (sam.definition, segment_laws(sam), run_topology(sam).damping_wings,
+              kernel_constants(sam), sam.transforms, sam.aero, baked, sam.wind_mode,
+              sam.backend, sparse, analytic_jacobian)
+    seen = IdDict{Any, Int}()
+    key_walk!(context, inputs, true, seen)
+    key_walk!(context, tube_laws(sam), false, seen)
     return SHA.digest!(context)
 end
 
@@ -33,15 +35,21 @@ segment_laws(sam) = map(eachindex(sam.definition.segments)) do i
     return stiffness isa Real ? nothing : stiffness
 end
 
-"""The material each tube of `sam` names, `nothing` for none."""
-tube_materials(sam) = [isnothing(tube.material) ? nothing :
-                       sam.definition.materials[tube.material]
-                       for tube in sam.definition.tubes]
+"""The law each rigidity of each tube of `sam` follows, `nothing` for a number."""
+tube_laws(sam) = map(enumerate(sam.definition.tubes)) do (tube_idx, tube)
+    map(rigidity_fields(tube_columns(tube))) do column
+        rigidity = tube_rigidity(sam, tube_idx, column)
+        return rigidity isa Real ? nothing : rigidity
+    end
+end
 
-"""Whether each point of `sam` sets a `body_frame_damping`, `nothing` on a backend that does
-not depend on it: the [`KernelBackend`](@ref) leaves the term out of a point without one."""
-baked_damping(sam) = sam.backend isa KernelBackend ?
-    [!isnothing(point.body_frame_damping) for point in sam.definition.points] : nothing
+"""What only the [`KernelBackend`](@ref) compiles into the model of `sam`, `nothing` on
+another: whether each point sets a `body_frame_damping`, whose term it leaves out of a point
+without one, and the `group_points_moment` of each body."""
+kernel_constants(sam) = sam.backend isa KernelBackend ?
+    ([!isnothing(point.body_frame_damping) for point in sam.definition.points],
+     [run_value(sam, Val(:bodies), body_idx, Val(:group_points_moment))
+      for body_idx in eachindex(sam.definition.bodies)]) : nothing
 
 """
     run_fields(T) -> Tuple
@@ -79,6 +87,7 @@ free_fields(::Type{<:WinchModel}) = (:brake, :speed_controlled, :coulomb_frictio
 run_fields(T::Type{<:Union{TorqueWinch, CascadedLengthWinch}}) = fieldnames(T)
 run_fields(::Type{<:KiteGeometry.Wing}) = (:pos_ENU, :Q_KA2ENU)
 run_fields(::Type{WingModel}) = (:angular_damping, :drag_corr)
+free_fields(::Type{WingModel}) = (:group_points_moment,)
 run_fields(::Type{<:KiteGeometry.Body}) = (:pos_ENU, :Q_KA2ENU)
 free_fields(::Type{<:KiteGeometry.Body}) = (:extra_mass, :extra_inertia_KA)
 run_fields(::Type{BodyModel}) = (:com_offset_b,)
@@ -88,10 +97,7 @@ free_fields(::Type{BodyModel}) = (:angular_damping, :world_frame_damping,
                                   :apparent_mass, :wind_disturb, :drag_frac)
 run_fields(::Type{<:KiteGeometry.Tube}) = (:diameter, :pressure)
 free_fields(::Type{<:KiteGeometry.Tube}) = (:material,)
-run_fields(T::Type{<:Union{TimoshenkoTubeModel, ElasticTubeModel}}) = fieldnames(T)
-free_fields(::Type{<:TimoshenkoTubeModel}) = (:shear_coeff, :damping, :anchor_a, :anchor_b)
-free_fields(::Type{<:ElasticTubeModel}) = (:damping, :anchor_a, :anchor_b)
-run_fields(::Type{<:KiteGeometry.Material}) = (:parameters,)
+free_fields(T::Type{<:Union{TimoshenkoTubeModel, ElasticTubeModel}}) = fieldnames(T)
 run_fields(T::Type{KiteGeometry.Transform}) = fieldnames(T)
 
 run_fields(::Type{<:VSMEngine}) = (:aero_y, :aero_x, :aero_jac, :station_le_b,

@@ -116,8 +116,8 @@ column_form(value::AbstractArray) = Float64.(collect(value))
     definition_cell(sam, collection::Val, i, quantity::Val) -> (row, column)
 
 Where the definition of `sam` holds `quantity` of item `i` of `collection`: the column of
-its row of that name, unless a method says another place. Errors on a quantity the
-definition does not hold.
+its row of that name, unless a method says another place, such as the `material` naming the
+row that holds a segment's `density`. Errors on a quantity the definition does not hold.
 """
 function definition_cell(sam, ::Val{C}, i, ::Val{Q}) where {C, Q}
     row = getproperty(sam.definition, C)[i]
@@ -165,10 +165,10 @@ end
 function write_definition!(sam, ::Val{:pulleys}, i, ::Val{:sum_len}, value)
     (; segments) = sam.definition
     held, given = sam.definition.pulleys[i].segments
-    rest_length = value - something(segments[held].rest_length, 0.0)
-    rest_length > 0 || error("pulleys $i: a rope of $value m leaves none for segment " *
-                             "$(segments[given].name)")
-    return segments[given].rest_length = rest_length
+    held_length = something(segments[held].rest_length, 0.0)
+    value > max(held_length, sam.sysstate.pulley_len[i]) || error("pulleys $i: a rope of " *
+        "$value m leaves none for segment $(segments[given].name)")
+    return segments[given].rest_length = value - held_length
 end
 
 function write_definition!(sam, ::Val{:segments}, i, ::Val{:unit_stiffness}, value)
