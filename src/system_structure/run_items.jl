@@ -155,7 +155,8 @@ end
 Write `value` into the [`definition_cell`](@ref) of `quantity` of item `i` of `collection`
 of `sam`. A segment's `unit_stiffness` or `density` goes into a material of its own, its
 `unit_damping` replaces a `damping_per_stiffness`, a pulley's `sum_len` sets the rest length
-of its second segment, and the stations of a wing share the `extra_mass` of its body.
+of its second segment, the stations of a wing share the `extra_mass` of its body, and an
+`extra_mass` leaves the other points theirs ([`write_own_mass!`](@ref)).
 """
 function write_definition!(sam, collection::Val, i, quantity::Val, value)
     row, column = definition_cell(sam, collection, i, quantity)
@@ -186,14 +187,44 @@ function write_definition!(sam, ::Val{:segments}, i, ::Val{:unit_damping}, value
     return segment.unit_damping = value
 end
 
+write_definition!(sam, ::Val{:points}, i, ::Val{:extra_mass}, value) =
+    write_own_mass!(sam, sam.definition.points[i], value)
+
 function write_definition!(sam, ::Val{:bodies}, body_idx, ::Val{:extra_mass}, value)
-    sam.definition.bodies[body_idx].extra_mass = value
+    write_own_mass!(sam, sam.definition.bodies[body_idx], value)
     wing_idx = body_wing(sam, body_idx)
     shared = wing_idx != 0 && any(wing_station_idxs(sam, wing_idx)) do station_idx
         !isnothing(station_vsm(sam, station_idx, :station_body_mass))
     end
     shared && share_body_mass!(sam, wing_idx)
     return value
+end
+
+"""
+    write_own_mass!(sam, row, value)
+
+Write `value` into the `extra_mass` of `row`, a point or body of the definition of `sam`.
+The other points of a wing sharing the settings' kite mass ([`kite_mass_shares`](@ref)) get
+their shares written as their own mass where the wing would stop sharing it. Refuses a
+`value` that leaves a wing without any mass, which would share it out again.
+"""
+function write_own_mass!(sam, row, value)
+    (; points) = sam.definition
+    shares = kite_mass_shares(sam)
+    others = [i for i in keys(shares) if points[i] !== row]
+    own_share = sum(shares[i] for i in setdiff(keys(shares), others); init=0.0)
+    authored = [(item, item.extra_mass) for item in (row, (points[i] for i in others)...)]
+    # A zero counts as no mass, so a point's share stands in while the others get theirs.
+    row.extra_mass = iszero(value) ? own_share : value
+    for i in setdiff(others, keys(kite_mass_shares(sam)))
+        points[i].extra_mass = shares[i]
+    end
+    row.extra_mass = value
+    issubset(keys(kite_mass_shares(sam)), others) && return value
+    foreach(((item, mass),) -> item.extra_mass = mass, authored)
+    return error("$(row.name): with an extra_mass of $value its wing has no mass of its " *
+                 "own, and its points would share the settings' kite mass; set another " *
+                 "mass of the wing first, or the settings' mass to 0")
 end
 
 """
@@ -251,14 +282,8 @@ end
 follow_definition!(sam, ::Val{:segments}, i, ::Val{:density}) =
     refresh_point_carriers!(sam, sam.definition.segments[i].points)
 
-follow_definition!(sam, ::Val{:points}, i, ::Val{:anchor_b}) =
+follow_definition!(sam, ::Val{:points}, i, ::Union{Val{:anchor_b}, Val{:extra_mass}}) =
     refresh_point_carriers!(sam, i)
-
-function follow_definition!(sam, ::Val{:points}, i, ::Val{:extra_mass})
-    foreach(k -> refresh_parameter!(sam, :points, k, :extra_mass),
-            eachindex(sam.definition.points))
-    return refresh_point_carriers!(sam, eachindex(sam.definition.points))
-end
 
 follow_definition!(sam, ::Val{:bodies}, body_idx, ::Val{:extra_inertia_KA}) =
     refresh_body_mass!(sam, body_idx)

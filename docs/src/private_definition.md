@@ -89,6 +89,7 @@ SymbolicAWEModels.point_beam_anchor
 SymbolicAWEModels.beam_anchor
 SymbolicAWEModels.start_lengths!
 SymbolicAWEModels.point_total_mass
+SymbolicAWEModels.kite_mass_shares
 SymbolicAWEModels.point_extra_mass
 SymbolicAWEModels.station_tether_load
 SymbolicAWEModels.winch_force_vector
@@ -191,6 +192,7 @@ SymbolicAWEModels.item_rows
 SymbolicAWEModels.column_form
 SymbolicAWEModels.definition_cell
 SymbolicAWEModels.write_definition!
+SymbolicAWEModels.write_own_mass!
 SymbolicAWEModels.own_material!
 SymbolicAWEModels.refresh_parameter!
 SymbolicAWEModels.follow_definition!

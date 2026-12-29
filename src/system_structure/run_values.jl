@@ -992,17 +992,25 @@ end
 
 # ==================== POINTS ==================== #
 
-"""The mass point `i` of `sam` carries of its own [kg]: its share of the kite mass of the
-model's settings where a wing it frames carries none (KiteGeometry's `wing_mass_shares`),
-else its row's `extra_mass`, else zero."""
+"""The share of the kite mass of the settings of `sam` each point takes [kg], by index: the
+points giving no mass of their own, of the wings that carry none (KiteGeometry's
+`wing_mass_shares`)."""
+function kite_mass_shares(sam)
+    shares = Dict{Int, SimFloat}()
+    (isnothing(sam.set) || sam.set.mass <= 0) && return shares
+    (; points, wings) = sam.definition
+    for wing in eachindex(wings),
+            (i, share) in wing_mass_shares(sam.definition, wing, sam.set.mass)
+        iszero(something(points[i].extra_mass, 0.0)) && get!(shares, i, share)
+    end
+    return shares
+end
+
+"""The mass point `i` of `sam` carries of its own [kg]: its row's `extra_mass`, else its
+share of the kite mass ([`kite_mass_shares`](@ref)), else zero."""
 function point_extra_mass(sam, i)
     authored = something(sam.definition.points[i].extra_mass, 0.0)
-    (isnothing(sam.set) || sam.set.mass <= 0 || !iszero(authored)) && return authored
-    for wing in eachindex(sam.definition.wings)
-        shares = wing_mass_shares(sam.definition, wing, sam.set.mass)
-        haskey(shares, i) && return shares[i]
-    end
-    return authored
+    return iszero(authored) ? get(kite_mass_shares(sam), i, authored) : authored
 end
 
 """The mass of point `i` of `sam`, its own and half of each segment on it [kg]."""

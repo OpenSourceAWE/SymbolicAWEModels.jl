@@ -6,7 +6,7 @@
 using Test
 using LinearAlgebra
 using SymbolicAWEModels
-using SymbolicAWEModels: KiteGeometry
+using SymbolicAWEModels: KiteGeometry, Parameter, RowValue, parameter_access
 using KiteUtils
 
 @isdefined(test_init!) || include("util.jl")
@@ -60,6 +60,19 @@ other_value(value::AbstractArray, quantity) = 1.1 .* value .+ 0.01 .* (size(valu
 """Reset the run of `sam` without looking its compiled model up again."""
 reset!(sam) = SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
 
+"""The `(collection, i, quantity)` of each field of an item of the run `sam` that takes a
+value."""
+function settable_fields(sam)
+    return [(collection, i, quantity)
+            for (collection, table) in pairs(SymbolicAWEModels.QUANTITIES)
+            for (quantity, spec) in pairs(table)
+            if spec isa Union{Parameter, RowValue}
+            for i in eachindex(getproperty(sam, collection))
+            if definition_holds(sam, (collection, i, quantity)) &&
+                !(spec isa Parameter &&
+                  isnothing(parameter_access(sam, (collection, i, quantity))))]
+end
+
 """
     validate_field_writes(sam)
 
@@ -70,14 +83,11 @@ function validate_field_writes(sam)
     model_key() = SymbolicAWEModels.model_key(sam; sparse=false, analytic_jacobian=false)
     key = model_key()
     misread, drifted, rekeyed = [], [], []
-    for (collection, table) in pairs(SymbolicAWEModels.QUANTITIES),
-            (quantity, spec) in pairs(table)
-        spec isa Union{SymbolicAWEModels.Parameter, SymbolicAWEModels.RowValue} || continue
-        for (i, item) in enumerate(getproperty(sam, collection))
-            path = (collection, i, quantity)
-            definition_holds(sam, path) || continue
-            spec isa SymbolicAWEModels.Parameter &&
-                isnothing(SymbolicAWEModels.parameter_access(sam, path)) && continue
+    fields = settable_fields(sam)
+    column(path) = (first(path), last(path))
+    for (collection, quantity) in unique(column.(fields))
+        for path in filter(path -> column(path) == (collection, quantity), fields)
+            item = getproperty(sam, collection)[path[2]]
             value = other_value(getproperty(item, quantity), quantity)
             setproperty!(item, quantity, value)
             same_value(getproperty(item, quantity), value) || push!(misread, path)
@@ -90,6 +100,36 @@ function validate_field_writes(sam)
     @test misread == []
     @test drifted == []
     @test rekeyed == []
+end
+
+"""
+    validate_write_backs(sam)
+
+Test that giving each field of each item of the run `sam` the value it already reads leaves
+every value of the run as it was.
+"""
+function validate_write_backs(sam)
+    fields = settable_fields(sam)
+    values = union(fields, parameter_paths(sam))
+    read_all() = [run_value(sam, path...) for path in values]
+    held = read_all()
+    moved = []
+    for (collection, i, quantity) in fields
+        value = run_value(sam, collection, i, quantity)
+        setproperty!(getproperty(sam, collection)[i], quantity, value)
+        all(splat(same_value), zip(read_all(), held)) ||
+            push!(moved, (collection, i, quantity))
+    end
+    @test moved == []
+end
+
+"""The 2-plate kite of `geometry` whose wing carries no mass of its own, so that its nodes
+share a kite mass of 3 kg."""
+function shared_mass_kite(name, geometry)
+    sys, set, vsm_set, transforms = load_2plate_sys(name; geometry)
+    set.mass = 3.0
+    foreach(point -> point.extra_mass = nothing, sys.points)
+    return SymbolicAWEModel(set, sys; transforms, vsm_set)
 end
 
 @testset "Fields of a model's items" begin
@@ -137,12 +177,44 @@ end
     end
 
     @testset "every field set leaves the run as a reset would, and its compiled model" begin
+        validate_write_backs(sam)
         validate_field_writes(sam)
-        wing_sys, wing_set, vsm_set, transforms =
-            load_2plate_sys("run_items_wing"; geometry="rigid_structural_geometry.yaml")
-        wing_sam = SymbolicAWEModel(wing_set, wing_sys; transforms, vsm_set)
+        wing_sam = shared_mass_kite("run_items_wing", "rigid_structural_geometry.yaml")
         test_init!(wing_sam; prn=false)
+        validate_write_backs(wing_sam)
         validate_field_writes(wing_sam)
+    end
+
+    @testset "one mass set keeps the other nodes' shares of the kite mass: $geometry" for
+            geometry in ("rigid_structural_geometry.yaml",
+                         "particle_structural_geometry.yaml")
+        masses(kite) = [point.extra_mass for point in kite.points]
+        fresh() = shared_mass_kite("run_items_shares", geometry)
+        shares = masses(fresh())
+        node = findfirst(>(0), shares)
+        @test sum(shares) ≈ 3.0
+        for mass in (shares[node], 2.0, 0.0)
+            kite = fresh()
+            total = kite.bodies[1].total_mass
+            kite.points[node].extra_mass = mass
+            @test masses(kite) == [i == node ? mass : shares[i] for i in eachindex(shares)]
+            @test kite.bodies[1].total_mass ≈ total + mass - shares[node]
+        end
+
+        # With no mass left on the wing, its nodes would share the kite mass again.
+        kite = fresh()
+        others = filter(i -> i != node && shares[i] > 0, eachindex(shares))
+        foreach(i -> kite.points[i].extra_mass = 0.0, others)
+        held = masses(kite)
+        @test_throws "share the settings' kite mass" kite.points[node].extra_mass = 0.0
+        @test masses(kite) == held
+    end
+
+    @testset "a rigid wing's own mass adds to its nodes' shares of the kite mass" begin
+        kite = shared_mass_kite("run_items_shares", "rigid_structural_geometry.yaml")
+        total = kite.bodies[1].total_mass
+        kite.bodies[1].extra_mass = 1.5
+        @test kite.bodies[1].total_mass ≈ total + 1.5
     end
 
     @testset "a rope is never set shorter than the run has on its first side" begin
