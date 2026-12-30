@@ -221,6 +221,11 @@ linear between the samples, held flat past either end, so a stall knee inside
 the range is represented and a solve stepping outside it reads a bounded value
 rather than an extrapolation.
 
+That `\alpha` is the one each panel flies at the wing's circulation, the one its last
+solve converged on. Where there is none yet, or a solve from it fails or lands past
+the sampled range, the wing is solved once on polars sampled from -45° to 45°, and
+the finer polars are then sampled about the angles that gives.
+
 Once the solve has converged, the surface traction pattern is regenerated from
 the same deformed shapes: the contour offset by the deformation's own camber
 increment, `C_p` from one batched NeuralFoil pass at the converged `\alpha`, and
