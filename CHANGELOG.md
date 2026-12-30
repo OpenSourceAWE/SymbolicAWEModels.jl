@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## SymbolicAWEModels v0.21.0 2026-12-30
 
 ### Added
 
@@ -14,6 +14,27 @@
 - The Breukels functions take their constants as an optional last argument, `breukels_constants(parameters)`, by default KiteGeometry's.
 - The Architecture page of the docs shows, in diagrams, what a model holds, how it is built and cached, what one step does, how the two backends differ and how a run value is read and set.
 - `init!` refuses a point that is both fixed in the world and on a body, and one riding a tube that is no Timoshenko tube.
+- Docs: `plot!(ax, sys)` into a CairoMakie `Axis3` is the documented route to a static
+  figure with labelled axes, or a vector PDF, of a `SystemDefinition`.
+- `using SymbolicAWEModels` also loads KiteGeometry and exports its names.
+- KiteGeometry's `load_authoring` and `load_structure` read SymbolicAWEModels' own point, station, wing, pulley and body columns, such as a point's `type`, `body_frame_damping` and `drag_coeff`, a station's `moment_frac` or a wing's `aero_z_offset`.
+- The 2-plate kite's structural YAMLs give the wing's canopy faces.
+- `find_equilibrium!(sam)` moves a `KernelBackend` model to its quasi-steady state at rest at its current pose: it solves the aerodynamics on the current shape, settles the structure under them and repeats, each round starting from a quasi-Newton prediction (IQN-ILS), until the forces balance. It returns whether it converged, the rounds and Newton steps it took, the largest load left unbalanced and the moment about the base that holding the pose takes.
+- Tubes can take their forces from a strain energy: the row models `timoshenko_energy` and `elastic_energy`, or `TimoshenkoTubeModel{StrainEnergy}` and `ElasticTubeModel{StrainEnergy}` in Julia, apply minus the gradient of the element's energy at finite rotations, as awegroup/Billow does. The default formulation (`ForceLaws`, the row models `timoshenko` and `elastic`) keeps its forces and results.
+- `tube_saturating_bending_law`: Breukels' tip-force curve itself as a bending law, `M = M_c·(1 − exp(−EI0·κ/M_c))`, beside the fit `tube_bending_law`. Every `TubeRigidityLaw` is defined by its energy (`strain_energy`), and its moment is the energy's derivative.
+- Example `tube_formulations.jl` and a docs page comparing the two formulations on an inflated cantilever.
+- The free points of a wing's tether, bridle and KCU chain that set a `body_frame_damping` damp it against the small-earth frame their wing's nodes damp against, turn at the kite's heading rate and radial stretch included, on the wing's axes. Each point keeps its own coefficient. A free point belongs to a wing when the segments it hangs on lead, past no winch or fixed point, to that wing and no other.
+- A `tethers` row takes a `body_frame_damping` column [1/s], a `TetherModel` field, which every inner point of that tether that sets none of its own takes as its own.
+- Julia 1.14 support: the compat entry allows it, `bin/install` installs it (`+1.14`, `--version 1.14` or its menu), `bin/update_default_manifests` updates its manifest, `Manifest-v1.14.toml.default` seeds it, and CI tests it on Ubuntu with its release candidate until 1.14.0 is out.
+- `bin/install` takes a juliaup channel with a suffix, such as `+1.14+opt`: Julia runs from that channel, and the manifests and system image are those of its version, 1.14. Its menu offers 1.13, 1.14 and 1.14+opt, and takes the current juliaup channel as the default, or the plain channel of its version, or 1.13; it labels the default "current" only when it is the current channel.
+- `bin/install` asked for a plain version such as 1.14 that juliaup has not installed runs from its `+opt` channel, `1.14+opt`, if that one is installed, instead of installing a second build of the same version. This also holds for `bin/update_default_manifests`.
+- Set a parameter of a model by setting a field of its item: `sam.segments[:spring].unit_stiffness = 5e4`, `sam.winches[1].brake = true`, `sam.points[:kite].extra_mass = 2.0`. It goes into the running simulation, which uses it from its next step, and into the model's own `sam.definition`, so it is still there after `init!` or a fresh `reinit!`. `sam.points`, `sam.segments`, `sam.spanwise_stations`, `sam.pulleys`, `sam.tethers`, `sam.winches`, `sam.bodies`, `sam.wings` and `sam.tubes` give the items by index or name, before and after `init!`.
+- State set the same way is the run's alone and survives `init!` and a fresh `reinit!`: positions, velocities, a twist, a tether's `len`, a winch's `set_value`, a `wind_vec`. `place!` goes back to the design.
+- What a model computes cannot be set, and has no replacement: `force`, `drag_force` and `aero_force` of a point, `force` of a segment, `acc`, `friction` and `force` of a winch, `acc_w` of a body, and the angles, `turn_acc`, `aero_force_b` and `aero_moment_b` of a wing. To pull on a point or body, set its `ext_force_w`. The `total_mass`, inertia and centre of mass of a body follow from its `extra_mass`, `extra_inertia_KA` and the points it carries; set those. The `rest_length` of a segment in a tether or over a pulley follows from the tether's `len` or the pulley's `len` and `sum_len`.
+- Arrays are set whole, `body.ext_force_w = [0.0, 0.0, 5.0]`; `body.ext_force_w .= ...` errors.
+- A segment whose `unit_stiffness` or `density` is set gets a material of its own, so other segments of the same material keep theirs. Its `unit_damping` follows the stiffness where its row does not set one.
+- On the `KernelBackend` a point that sets no `body_frame_damping` has no such term compiled, so setting one after `init!` is refused; give it a value, zero if need be, before `init!`. A wing's `group_points_moment` there, and a station's `flap_axis` on both backends, are compiled in and are set before `init!` too.
+- Columns for a point's `ext_force_w` [N] and a body's `wind_disturb` [m/s] and `drag_frac`.
 
 ### Fixed
 
@@ -23,25 +44,38 @@
 - `sim_reposition!` holds each winch with its own drum radius, gear ratio and friction; it used the settings' drum radius for every winch.
 - A structure document holds a winch's `dynamics`, a table of its model's name and fields, so a winch written and read keeps its motor and its settings; it read back default fields, and a `CascadedLengthWinch` not at all.
 - A body's `angular_damping` acts about its body axes, as documented; it acted about its principal axes, so a wing's `principal_frame_method` changed how its roll and yaw were damped.
-- `update_from_sysstate!` restores every `SysState` column a run quantity is held in, on every wing: point forces, drag and wind, body accelerations, `turn_acc` and the winches' acceleration and friction came back stale, and a run with several wings got none of its wing angles back. A column the log lacks reads zero.
-- A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord`, polars or `group_points_moment`, a point's damping or wing, the VSM engine (`init!(sam; remake_vsm=true)`), the `sparse` or `analytic_jacobian` option of a second `init!`, or a transform's base point.
+- `update_from_sysstate!` restores every `SysState` column a run quantity is held in, on every wing: point forces, drag and wind, body accelerations, `turn_acc` and the winches' acceleration and friction came back stale, zero or `NaN`, and a run with several wings got none of its wing angles back. A column the log lacks reads zero.
+- A cached compiled model is reused only for a run compiled from the same inputs. It was reused, and the run went wrong or failed, after a change to a winch's dynamics model, a wing's `aero_scale_chord`, polars or `group_points_moment`, a point's damping, the VSM engine (`init!(sam; remake_vsm=true)`), or the `sparse` or `analytic_jacobian` option of a second `init!`.
 - A model loaded from a cache file written by `init!(sam; create_prob=false)` runs with its own parameters and initial state; it ran with those of the model that wrote the file.
 - `update_from_sysstate!` no longer writes the log's ground wind into `set.wind_vec`, so replaying a log leaves the ground wind of every model on the same settings as it was. A run resumed from a log flies in its settings' ground wind.
 - A rigid wing under `AeroDirect` twists its stations by the aerodynamic moment in N·m; it used the moment coefficient itself, so its sections barely twisted.
 - With `vsm_warn_on_fail=true`, a failed VSM solve leaves a rigid wing's operating point, coefficients and Jacobian as the last converged solve left them.
 - `init!(sam; remake_vsm=true)` errors when the settings give another number of VSM panels than the model was built with.
-- A change to the settings' `profile_law` between steps reaches the next step.
+
 - On the `KernelBackend` a fitted wing's acceleration counts the apparent mass of its points, as on the monolith.
 - A wing's twist offset is read from its own middle stations when its stations are not numbered consecutively.
 - `find_steady_state!` takes every step of `t / dt`; it could stop one short. `sim_reposition!` steps after each reposition with `prn=false` too.
 - In the log plots, `turn_radius_ylims` sets the limits of the turn-radius panel, the cone-angle panel uses the wind of each sample, and the panels that need a wing stay off for a kite without one.
 - With several logs, the `plot_turn_rates` panel names the log of each trace; it gave the traces of every log the same labels. The setpoint of the winch-force panel is labelled `F_winch ref` instead of `F_winch ref ref`.
 - A linear segment pulls `unit_stiffness · (len - rest_length) / rest_length` and damps by `unit_damping / rest_length`, Hooke's law on the rest length as in KiteModels; both divided by the current length, so a segment's force could never exceed `unit_stiffness`. Tensions rise by the strain: by 0.2 % in a segment stretched by 0.2 %, and to double in one stretched to twice its rest length. A nonlinear segment's damping divides by the rest length too, and a tether's `init_tether_force` sets its rest length by the same law.
+- Angular damping and body-frame damping no longer brake a kite's flight over the sphere about its tether's base point, its turns about the tether, or its reel-out. Both damp motion relative to the kite's small-earth frame: `z` from the base point to the kite, `y` the kite's span made orthogonal to `z`, stretching radially with the tether. `angular_damping` damps a body's spin relative to that frame's rotation, so a yaw coefficient no longer acts on a turn about the tether. `body_frame_damping` of a wing's nodes and of a body with a parent wing damps their velocity relative to the frame's velocity at their position. A kite flying across the sphere therefore trims differently than before. A body that no transform moves damps its absolute spin as before.
+- On the kernel backend a fitted (particle) wing had zero spin, so points riding on it did not turn with it. It now spins as its fitted frame turns, and every free point tied to a wing, rigid or fitted, is damped against that wing's frame, as on the monolith.
+- A spinning rigid wing (`AeroDirect`, `AeroLinearized`) lost a few percent of its aerodynamic force. Its coefficients were scaled by the panel inflow, which includes the spin, and turned back into force with the wing's apparent wind alone. At a 0.1 rad/s pitch rate the force was 2.6% low.
+- BREAKING: An elastic tube whose two bodies are turned against each other at rest restores its rotation about the rest-rotated axes, not about the first body's axes. A tube without that rest turn is unchanged.
+- `init!(sam; sparse=false)` steps on the `KernelBackend`: it factorized the dense Jacobian with KLU and stopped on the first implicit step with `type Nothing has no field nzval`. `default_linsolve` takes `sparse` as its second argument.
+- A tube's rigidity or a segment's stiffness given as a law can be set to another law of any Julia type between steps, on both backends.
+
+- The `apparent_mass` authored on a wing node or the body carrying it adds to the air its wing entrains; each aerodynamic refresh replaced it. The entrained air is a run value of its own, `sam.points[i].entrained_mass`.
+- The saddle example measures the displacement before the replay; measured after it, the example reported 0.0016 m instead of 0.1956 m.
+- `bin/run_julia` (the `jl` alias) no longer exits silently, with no Julia started, when `bin/setup_env` finds no libglib artifact. An empty entry in `JULIA_DEPOT_PATH` now means `~/.julia`, as it does for Julia.
+
+
+- The inertia of an `.obj` mesh, which a rigid wing whose row gives no `com` or `unit_inertia` takes, is the exact one of its triangles; each triangle's area was put at its corners, which overstated the inertia of a coarse mesh.
+- A rigid wing's `aero_z_offset` moves its aerodynamic panels alone, as documented; it also moved the point each spanwise station twists about. On RamAirKite's kite, which sets 1 m, that changed the bridle geometry and so the line forces and the steering response.
 
 ### Changed
 
 - BREAKING: A structure is KiteGeometry's `SystemDefinition`, and `Point`, `Segment`, `Pulley`, `Tether`, `Winch`, `Body`, `Tube` and `Wing` are KiteGeometry's rows; SymbolicAWEModels' own structure types are gone. `using SymbolicAWEModels` re-exports KiteGeometry, of which it requires 0.8.3. A reference field holds the index KiteGeometry resolved it to, `nothing` for none.
-
   | v0.20.0 | now |
   | --- | --- |
   | `SystemStructure` | `SystemDefinition` |
@@ -78,7 +112,6 @@
   | `Q_KA_to_ENU` | `Q_KA2ENU` |
   | a point's `disturb` | `ext_force_w` |
   | a point's `pos_b` | none |
-
 - BREAKING: Rows are built with KiteGeometry's keyword constructors. A station's and a pulley's `type` is required, a segment that gives no diameter errors, and `Point` takes no `vel_w`, nor `Body` `vel` or `ω_b`: a run's starting velocities come from its transforms' rates.
   - `Point(name, pos, type; …)` is `Point(; name, pos_ENU, fixed, body, tube, extra_mass, model=PointModel(; …))`.
   - `Station(name, points, type, moment_frac; …)` is `SpanwiseStation(; name, wing, points, model=StationModel(; type, moment_frac, …))`.
@@ -101,7 +134,7 @@
 - BREAKING: `sim!` returns its `SysLog` alone, as `sim_reposition!` does, not a tuple: `log = sim!(sam, set_values)`. Its `lin_model` and `y_op` keywords, and the `update_sys_state!(sys_state, y, sam, t)` method that logged a linear model's outputs, are gone.
 - BREAKING: `init!` has no `create_control_func` keyword and a model no `control_functions`. ModelingToolkit's `generate_control_function(sam.full_sys, sam.inputs)` generates them from a model on the `MonolithBackend`; `linearize!` is unchanged.
 - ControlSystemsBase is no longer a dependency; a script that builds a state-space model from `linearize!`'s matrices adds it to its own project.
-- `init!` rebuilds the aero engines only with `remake_vsm=true`. Every VSM solve starts from the circulation the run holds and leaves its converged circulation there; a new run and `place!(sam)` start with none.
+- `init!` rebuilds the aero engines only with `remake_vsm=true`. Every VSM solve starts from the circulation the run holds, unless its solver sets `use_gamma_prev: false`, and leaves its converged circulation there; a new run and `place!(sam)` start with none.
 - A segment's stiffness and density come from its material through KiteGeometry, and its `unit_damping` is resolved when a run is built: from `unit_damping`, else `damping_per_stiffness`, else `set.rel_damping`.
 - A wing's twist offset is taken at the middle of its span: with an odd number of stations, from its middle station, where it averaged that station with the one before.
 - An elastic tube with an unset stiffness errors, naming the tube and the column.
@@ -111,6 +144,29 @@
 - A station that names a wing is one of its sections, a flap station included; give a flap that spans several pairs of leading and trailing edge points one station per pair.
 - The exported name `animate`, which had no method, is gone.
 - BREAKING: The log plots no longer take `compact_labels`, `plot_old_heading` and `plot_kiteutils_course`; the heading panel shows the logged heading and course.
+- BREAKING: Transforms are KiteGeometry's `Transform`, held by the model, not the structure.
+- BREAKING: `load_authoring` returns `(sys, transforms)`; `SymbolicAWEModel(set, sys; transforms)` takes them; `sam.transforms` reads them.
+- `place!(sys, transforms)` places a structure with KiteGeometry's `place_transforms!`.
+- `reposition!(sam)` turns a running state with KiteGeometry's `turn!`.
+- A Julia-built transform names its base point, turned point or body, and the points and bodies it moves, by index (a tether's inner points included).
+- BREAKING: `Point`, `Body` and the wing constructors no longer take `transform`.
+- A structure holds no transforms; `system_definition` places with none.
+
+- BREAKING: The run's settings are the model's: a structure holds no `set`, `am` or `wind_mode`.
+- `SymbolicAWEModel(set, sys; transforms, wind_mode)` holds its run settings, read as `sam.set`, `sam.am` and `sam.wind_mode`.
+- BREAKING: `wind_mode` moved from the structure and its loader to `SymbolicAWEModel`.
+- The model's `set` need not be the structure's, so one structure serves models with different settings.
+
+- BREAKING: A free point of no wing that sets a non-zero `body_frame_damping`, which was ignored, now stops the model build with an error. A free point of a wing's chain that sets one, also ignored before, is now damped.
+- A system built in Julia names no materials unless it has its own. A segment from KiteGeometry's `line_segment` or `expand_tether!` carries its own material, and `system_definition` lists each distinct one in the definition's `materials`. A tube or segment may also be given its `Material` itself, and `materials=` holds only rows a system names by name.
+- `bin/install` checks the Julia version before `juliaup add`, so an unsupported channel is no longer installed before the error.
+- CI runs its coverage jobs on Julia 1.13.
+
+- The saddle example (`examples/saddle_form.jl`) reads all its parameters from the `params` block of `data/saddle_form/saddle_gridsize<g>.yaml`: the springs, the rest length, the node mass and damping, gravity, wind, tether length and number of steps. It takes the file from `structural_geometry` in `data/saddle_form/system.yaml`. With `prestretch: true` in `params`, each spring's rest length is 0.98 times its length at the start, instead of `rest_length`. The YAML files and `data/saddle_form/settings.yaml` keep only the values that are read.
+
+### Removed
+
+- Julia 1.12 is no longer supported: the compat entry is `julia = "1.13, 1.14"`, `bin/install` refuses 1.12, `bin/update_default_manifests` no longer updates it, `Manifest-v1.12.toml.default` is removed, and CI no longer tests it.
 
 ## SymbolicAWEModels v0.20.0 2026-10-08
 
