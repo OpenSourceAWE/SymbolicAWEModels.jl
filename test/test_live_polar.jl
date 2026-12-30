@@ -131,6 +131,38 @@ using LinearAlgebra
         end
     end
 
+    # A refresh updates the geometry first, which clears the engine's influence matrix.
+    @testset "a refresh samples about the angles its circulation flies at" begin
+        solved = collect(SimFloat, mode.vsm_solver.lr.alpha_dist)
+        geometric = [atan(dot(panel.va_vec, panel.z_airf), dot(panel.va_vec, panel.x_airf))
+                     for panel in panels]
+        @test all(geometric .- solved .> deg2rad(2))
+        refresh_particle_aero!(mode, sam, wing_idx, va_vals)
+        @test mode.live.source.alpha_ref ≈ solved rtol=1e-4
+    end
+
+    # In this sideslip a tip panel's geometric angle is further from the one it flies at
+    # than its samples reach.
+    @testset "a solve from a useless circulation finds the same angles" begin
+        settled = SimFloat[]
+        for start in (zeros(SimFloat, length(panels)), 20 .* (-1.0) .^ eachindex(panels))
+            set_apparent_wind!(sam, wing_idx, SimFloat[15.0, 4.0, -1.0])
+            slipping = repeat(Vector(run_value(sam, :wings, wing_idx, :va_b)), 1,
+                              length(sys.points))
+            SymbolicAWEModels.circulation(sam, wing_idx) .= start
+            for _ in 1:3
+                refresh_particle_aero!(mode, sam, wing_idx, slipping)
+                @test AirfoilAero.polar_drift(mode.live.source,
+                    collect(mode.vsm_solver.lr.alpha_dist)) <= 1.0
+            end
+            alpha = collect(SimFloat, mode.vsm_solver.lr.alpha_dist)
+            @test maximum(abs, alpha) < deg2rad(8)
+            isempty(settled) ? append!(settled, alpha) : @test alpha ≈ settled rtol=1e-3
+        end
+        set_apparent_wind!(sam, wing_idx, va_b)
+        refresh_particle_aero!(mode, sam, wing_idx, va_vals)
+    end
+
     @testset "chord frame coordinates" begin
         panel = panels[1]
         weight = SymbolicAWEModels.corner_chord_weights(mode)[1]

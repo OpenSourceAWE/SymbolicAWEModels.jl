@@ -9,10 +9,18 @@
 using VortexStepMethod: AirfoilAero
 
 """
-    LivePolarState(source, control_point, control_offset)
+    SEARCH_ANGLES
+
+The angles of attack [rad] every panel's polar is sampled at where no
+[`circulation`](@ref) says which angle it flies at.
+"""
+const SEARCH_ANGLES = deg2rad.(-45.0:3.0:45.0)
+
+"""
+    LivePolarState(source, search, control_point, control_offset)
 
 Per-wing state of the live polar path: the
-[`LivePolars`](@ref VortexStepMethod.AirfoilAero.LivePolars) source that owns the base
+[`LivePolars`](@ref VortexStepMethod.AirfoilAero.LivePolars) sources that own the base
 airfoils and the fit, plus the control points each panel reads its chordwise
 deformation from and where those points sat in the reference geometry.
 
@@ -26,6 +34,8 @@ the camber increment handed to
 mutable struct LivePolarState
     "The polar source: base airfoils, CST basis, reference angles and network scratch."
     source::AirfoilAero.LivePolars
+    "The same airfoils, sampled at [`SEARCH_ANGLES`](@ref)."
+    search::AirfoilAero.LivePolars
     "Structural point indices of each spanwise station."
     control_point::Vector{Vector{Int64}}
     "Reference offset off the chord line, over chord, of every control point."
@@ -164,8 +174,10 @@ function build_live_polars!(mode::AeroPressure, sam, wing_idx;
                             settings=live_polar_settings(sam, wing_idx))
     name = sam.definition.wings[wing_idx].name
     panels = mode.vsm_aero.panels
-    source = AirfoilAero.LivePolars(AirfoilAero.panel_kulfan_parameters(panels);
-                                    settings)
+    base = AirfoilAero.panel_kulfan_parameters(panels)
+    source = AirfoilAero.LivePolars(base; settings)
+    search = AirfoilAero.LivePolars(base;
+        settings=AirfoilAero.LivePolarSettings(settings; offsets=SEARCH_ANGLES))
     n_panels = length(panels)
     body_idx = wing_body(sam, wing_idx)
     body_of(i) = initial_body_position(sam, body_idx, sam.definition.points[i].pos_ENU)
@@ -203,7 +215,7 @@ function build_live_polars!(mode::AeroPressure, sam, wing_idx;
     contour_x = [collect(SimFloat, c[1]) for c in contour]
     contour_y() = [collect(SimFloat, c[2]) for c in contour]
     node_buffer() = [zeros(SimFloat, length(x)) for x in contour_x]
-    mode.live = LivePolarState(source, control, control_offset,
+    mode.live = LivePolarState(source, search, control, control_offset,
         station_panel, panel_blend,
         [zeros(SimFloat, n_basis) for _ in 1:n_stations],
         [zeros(SimFloat, n_basis) for _ in 1:n_panels],
@@ -364,27 +376,74 @@ surface_pattern(mode::AeroPressure, panel, panel_idx, alpha) =
 """
     solve_with_live_polars!(mode::AeroPressure, sam, wing_idx)
 
-Solve wing `wing_idx` of `sam` with polars regenerated from its current shape, sampled about
-[`circulation_alpha`](@ref). One sampling and one solve: a sampled polar holds its
-last value past either end rather than extrapolating, so a solve landing outside the
-sampled range reads a bounded answer instead of a runaway one and needs no refit to
-be safe. How far it landed is reported by `AirfoilAero.polar_drift`, which warns once
-past the range — there the panel's polar is flat and no longer tracks the shape.
+Solve wing `wing_idx` of `sam` with polars regenerated from its current shape, sampled
+about the angles its [`circulation`](@ref) flies at ([`solve_about_circulation!`](@ref)).
+Where it has none, or that solve fails or lands past the sampled range, the circulation
+is first found on polars sampled over a wide range ([`search_circulation!`](@ref)).
 
-The traction pattern is regenerated from the same deformed shapes once the solve has
-converged, so the forces and their placement both follow the deformation.
+A sampled polar holds its last value past either end rather than extrapolating. Warns once
+where the wing still lands past the range: there a panel's polar is flat and no longer
+tracks the shape. The traction pattern is regenerated from the same deformed shapes once
+the solve has converged, so the forces and their placement both follow the deformation.
 """
 function solve_with_live_polars!(mode::AeroPressure, sam, wing_idx)
-    state = mode.live::LivePolarState
     update_live_deflection!(mode, sam, wing_idx)
-    refit_live_polars!(mode, wing_idx, circulation_alpha(sam, wing_idx))
-    solve_and_freeze_circulation!(mode, sam, wing_idx)
+    if !solves_in_range!(mode, sam, wing_idx)
+        search_circulation!(mode, sam, wing_idx)
+        drift = solve_about_circulation!(mode, sam, wing_idx)
+        drift > 1.0 && @warn("Live polars solved past the sampled range; those panels " *
+            "are flying the last sampled value", wing=wing_idx,
+            drift=round(drift; digits=2), maxlog=1)
+    end
+    freeze_circulation!(mode)
     refresh_live_pressure!(mode)
-    drift = AirfoilAero.polar_drift(state.source,
+    return nothing
+end
+
+"""
+    solve_about_circulation!(mode::AeroPressure, sam, wing_idx) -> Float64
+
+Solve wing `wing_idx` of `sam` on polars sampled about its [`circulation_alpha`](@ref) on
+the current geometry. Returns how far the solve landed from those angles, as a fraction of
+the sampled range (`AirfoilAero.polar_drift`).
+"""
+function solve_about_circulation!(mode::AeroPressure, sam, wing_idx)
+    update_influence!(mode)
+    refit_live_polars!(mode, wing_idx, circulation_alpha(sam, wing_idx))
+    solve_circulation!(sam, wing_idx, mode.vsm_solver, mode.vsm_aero)
+    return AirfoilAero.polar_drift(mode.live.source,
         collect(SimFloat, mode.vsm_solver.lr.alpha_dist))
-    drift > 1.0 && @warn("Live polars solved past the sampled range; those panels " *
-        "are flying the last sampled value", wing=wing_idx,
-        drift=round(drift; digits=2), maxlog=1)
+end
+
+"""
+    solves_in_range!(mode::AeroPressure, sam, wing_idx) -> Bool
+
+Whether wing `wing_idx` of `sam` has a [`circulation`](@ref) and
+[`solve_about_circulation!`](@ref) converges from it inside the sampled range.
+"""
+function solves_in_range!(mode::AeroPressure, sam, wing_idx)
+    all(iszero, circulation(sam, wing_idx)) && return false
+    try
+        return solve_about_circulation!(mode, sam, wing_idx) <= 1.0
+    catch failure
+        failure isa VortexStepMethod.SolveFailure || rethrow()
+        return false
+    end
+end
+
+"""
+    search_circulation!(mode::AeroPressure, sam, wing_idx)
+
+Solve wing `wing_idx` of `sam` from the solver's initial distribution on polars sampled at
+[`SEARCH_ANGLES`](@ref), and keep the converged [`circulation`](@ref).
+"""
+function search_circulation!(mode::AeroPressure, sam, wing_idx)
+    state = mode.live::LivePolarState
+    AirfoilAero.refresh_live_polars!(state.search, mode.vsm_aero.panels,
+        zeros(SimFloat, n_vsm_panels(mode)), panel_reynolds(mode);
+        deflection=state.deflection)
+    safe_vsm_solve!(mode.vsm_solver, mode.vsm_aero, nothing)
+    circulation(sam, wing_idx) .= mode.vsm_solver.sol.gamma_distribution
     return nothing
 end
 
