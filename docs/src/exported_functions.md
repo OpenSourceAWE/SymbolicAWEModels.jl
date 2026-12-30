@@ -85,11 +85,10 @@ sys, transforms = load_authoring(path; set)
 sam = SymbolicAWEModel(set, sys; transforms, wind_mode=PerPointWind())
 init!(sam)
 for _ in 1:steps
-    for i in eachindex(sam.definition.points)    # a gust field, refreshed every step
-        pos = run_value(sam, :points, i, :pos_w)
-        set_run_value!(sam, :points, i, :wind_vec, my_wind_field(pos, sam.integrator.t))
+    for i in eachindex(sam.points)    # a gust field, refreshed every step
+        sam.points[i].wind_vec = my_wind_field(sam.points[i].pos_w, sam.integrator.t)
     end
-    set_run_value!(sam, :wings, 1, :wind_vec, my_wind_field(...))
+    sam.wings[1].wind_vec = my_wind_field(...)
     next_step!(sam)
 end
 ```
@@ -127,22 +126,27 @@ register_winch_dynamics!
 
 ## Run values
 
-A model is the run of its structure: every value of a point, segment, station, pulley,
-tether, winch, body, wing or tube of the run is read with [`run_value`](@ref) and
-written with [`set_run_value!`](@ref), by collection, index or row name, and quantity.
-A quantity the integrator holds as a parameter reads its definition's value before
-`init!`; write the definition row (`sam.definition.segments[k].rest_length = ...`) to
-change it before then. A model reads which rows a row names (its points, segments, wing or
-body) once, when it is built: to change those, build a new model.
+A model is the run of its structure: `sam.points`, `sam.segments`, `sam.spanwise_stations`, `sam.pulleys`, `sam.tethers`, `sam.winches`, `sam.bodies`, `sam.wings` and `sam.tubes` give its items by index or row name, and the fields of an item are its values in the run.
 
 ```julia
-pos = run_value(sam, :points, :kite, :pos_w)
-set_run_value!(sam, :segments, :steering_left, :rest_length, 10.0)
+pos = sam.points[:kite].pos_w
+sam.segments[:spring].unit_stiffness = 5e4
+sam.winches[1].brake = true
 ```
 
+Setting a parameter, such as a stiffness, a damping, a brake or an external force, writes the model's definition and, once [`init!`](@ref) has built it, the integrator. The running simulation uses it from its next step, and it is still there after a reset. The model compiled for the run is kept. A value compiled in as a constant, such as a station's `flap_axis`, is refused after [`init!`](@ref); set it before. Setting the `extra_mass` of a point or body whose wing shares the settings' kite `mass` over its nodes leaves the other nodes their shares, now masses of their own that a later change of the settings' `mass` does not move. Set an array whole (`body.ext_force_w = [0.0, 0.0, 5.0]`); `.=` errors.
+
+State, such as a position, a velocity, a tether's `len`, a winch's `set_value` or a `wind_vec`, belongs to the run alone. It survives [`init!`](@ref) and `reinit!`, and [`place!`](@ref) goes back to the design.
+
+A value the model computes cannot be set, and the error says so: a segment's `force`, a body's `total_mass`, which follows from its `extra_mass`, `extra_inertia_KA` and the points it carries, a wing's angles and aerodynamic loads. The `rest_length` of a segment in a tether or over a pulley follows from the tether's `len` or the pulley's `len` and `sum_len`.
+
+`run_value(sam, :points, :kite, :pos_w)` reads the same value, with the collection and quantity given as symbols. A model reads which rows a row names (its points, segments, wing or body) once, when it is built: to change those, build a new model.
+
 ```@docs
+SymbolicAWEModels.RunItem
+SymbolicAWEModels.RunItems
+Base.setproperty!(::SymbolicAWEModels.RunItem, ::Symbol, ::Any)
 run_value
-set_run_value!
 ```
 
 ## State accessor functions

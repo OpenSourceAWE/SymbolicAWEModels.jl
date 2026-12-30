@@ -48,14 +48,15 @@ tether_points(definition) = Set(Int(point) for tether in definition.tethers
                                 for point in definition.segments[idx].points)
 
 """
-    inertial_mass(sam, collection, idx) -> Float64
+    inertial_mass(sam, collection::Val, idx) -> Float64
 
-The mass item `idx` of `collection` of `sam` accelerates with: its own plus the air it
-drags along [kg].
+The mass item `idx` of `collection` of `sam` accelerates with: its own, its
+`apparent_mass` and the air its wing entrains [kg].
 """
-inertial_mass(sam::SymbolicAWEModel, collection, idx) =
-    run_value(sam, collection, idx, :total_mass) +
-    run_value(sam, collection, idx, :apparent_mass)
+inertial_mass(sam::SymbolicAWEModel, collection::Val, idx) =
+    run_value(sam, collection, idx, Val(:total_mass)) +
+    run_value(sam, collection, idx, Val(:apparent_mass)) +
+    run_value(sam, collection, idx, Val(:entrained_mass))
 
 """
     twist_inertia(sam, model, idx) -> Float64
@@ -106,8 +107,8 @@ function EquilibriumLayout(sam::SymbolicAWEModel)
                init = Int[]),
         reduce(vcat, [state_slots(model, instance, vel) for (instance, _, vel) in parts];
                init = Int[]),
-        repeat([[inertial_mass(sam, :points, idx) for idx in free_points];
-                [inertial_mass(sam, :bodies, idx) for idx in free_bodies]]; inner = 3),
+        repeat([[inertial_mass(sam, Val(:points), idx) for idx in free_points];
+                [inertial_mass(sam, Val(:bodies), idx) for idx in free_bodies]]; inner = 3),
         repeat([[!(idx in tether) for idx in free_points]; trues(length(free_bodies))];
                inner = 3),
         reduce(hcat, [state_slots(model, model.body_instances[idx], :Q)

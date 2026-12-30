@@ -67,9 +67,9 @@ function tip_deflections(sam)
         init!(sam; prn=false)
         for _ in 1:20_000
             next_step!(sam; dt=0.01, vsm_interval=0)
-            norm(run_value(sam, :bodies, tip, :vel_w)) < 1e-9 && break
+            norm(sam.bodies[tip].vel_w) < 1e-9 && break
         end
-        -run_value(sam, :bodies, tip, :pos_w)[3]
+        -sam.bodies[tip].pos_w[3]
     end
 end
 

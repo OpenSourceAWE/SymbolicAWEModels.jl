@@ -287,9 +287,9 @@ end
                 else
                     test_init!(sam; prn=false)
                     for i in dynamic
-                        set_run_value!(sam, :points, i, :fix_sphere, true)
+                        sam.points[i].fix_sphere = true
                     end
-                    rigid && set_run_value!(sam, :wings, 1, :fix_sphere, true)
+                    rigid && (sam.wings[1].fix_sphere = true)
                 end
                 @test all(i -> run_value(sam, :points, i, :fix_sphere) == true, dynamic)
                 @test !rigid || run_value(sam, :wings, 1, :fix_sphere) == true
@@ -329,7 +329,7 @@ end
 
             @testset "find_steady_state! settles and releases its holds" begin
                 reset_state!(sam, set)
-                set_run_value!(sam, :winches, :main_winch, :brake, false)
+                sam.winches[:main_winch].brake = false
                 find_steady_state!(sam; t=n_steps * dt, dt)
                 @test run_value(sam, :winches, :main_winch, :brake) == false
                 @test expected_dynamics_type == SymbolicAWEModels.PARTICLE_DYNAMICS ||
@@ -352,7 +352,7 @@ end
                 else
                     test_init!(sam; prn=false)
                     for i in dynamic
-                        set_run_value!(sam, :points, i, :fix_static, true)
+                        sam.points[i].fix_static = true
                     end
                 end
                 @test all(i -> run_value(sam, :points, i, :fix_static) == true, dynamic)

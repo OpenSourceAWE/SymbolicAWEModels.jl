@@ -113,6 +113,7 @@ function every_model_column(set, vsm_set)
     point.fix_static = false
     point.anchor_b = [0.1, 0.2, 0.3]
     point.apparent_mass = 0.05
+    point.ext_force_w = [1.0, 2.0, 3.0]
     point.wing_idx = 1
     segment = kite.segments[1]
     segment.unit_damping = 12.0
@@ -160,6 +161,8 @@ function every_model_column(set, vsm_set)
     body.principal_frame_method = "EIGEN_DECOMP"
     body.apparent_mass = 0.3
     body.com_offset_b = [0.01, 0.0, 0.0]
+    body.wind_disturb = [0.1, 0.2, 0.3]
+    body.drag_frac = 0.8
     winch_model = WinchModel(; init_vel=1.5, brake=1.0, speed_controlled=true,
         friction_epsilon=3.0, coulomb_friction=10.0, viscous_coefficient=0.5,
         inertia_total=0.2,

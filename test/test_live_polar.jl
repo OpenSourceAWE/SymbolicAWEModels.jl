@@ -84,7 +84,7 @@ using LinearAlgebra
     end
 
     set_apparent_wind!(sam, wing_idx, SimFloat[15.0, 0.0, 3.5])
-    set_run_value!(sam, :wings, wing_idx, :ω_b, SimFloat[0.0, 0.0, 0.0])
+    sam.wings[wing_idx].ω_b = SimFloat[0.0, 0.0, 0.0]
     mode.vsm_solver.density = 1.225
     va_b = run_value(sam, :wings, wing_idx, :va_b)
     va_vals = repeat(Vector(va_b), 1, length(sys.points))
@@ -281,8 +281,7 @@ using LinearAlgebra
         @test key(sam) != key(sam_t)
 
         set_apparent_wind!(sam_t, wing_idx, run_value(sam, :wings, wing_idx, :va_b))
-        set_run_value!(sam_t, :wings, wing_idx, :ω_b,
-                       run_value(sam, :wings, wing_idx, :ω_b))
+        sam_t.wings[wing_idx].ω_b = run_value(sam, :wings, wing_idx, :ω_b)
         mode_t.vsm_solver.density = mode.vsm_solver.density
         va_b_t = run_value(sam_t, :wings, wing_idx, :va_b)
         va_t = repeat(Vector(va_b_t), 1, length(sam_t.definition.points))

@@ -103,7 +103,7 @@ end
     # way update_run_state!/sync_aero_density! would, then distribute. Alpha is
     # 13°, clear of the α ≈ 8° sign change of the body-origin moment.
     set_apparent_wind!(sam, wing_idx, SimFloat[15.0, 0.0, 3.5])
-    set_run_value!(sam, :wings, wing_idx, :ω_b, SimFloat[0.0, 0.0, 0.0])
+    sam.wings[wing_idx].ω_b = SimFloat[0.0, 0.0, 0.0]
     mode.vsm_solver.density = 1.225
     va_vals = repeat(Vector(va_b()), 1, length(sys.points))
     refresh_particle_aero!(mode, sam, wing_idx, va_vals)
@@ -343,7 +343,7 @@ end
         set, sam = load_pressure_sys(data_path, AeroPressure())
         mode = sam.aero[1]
         set_apparent_wind!(sam, 1, SimFloat[15.0, 0.0, 3.5])
-        set_run_value!(sam, :wings, 1, :ω_b, SimFloat[0.0, 0.0, 0.0])
+        sam.wings[1].ω_b = SimFloat[0.0, 0.0, 0.0]
         mode.vsm_solver.density = 1.225
         va_b = run_value(sam, :wings, 1, :va_b)
         va_vals = repeat(Vector(va_b), 1, length(sam.definition.points))

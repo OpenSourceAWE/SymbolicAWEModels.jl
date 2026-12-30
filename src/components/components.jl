@@ -176,9 +176,9 @@ end
                        apparent_mass=0.0)
 
 `(; net_force, accel)` for a point mass: [`point_net_force`](@ref) and that per unit
-inertia, minus world-frame damping. `apparent_mass` is the entrained air the point
-accelerates ([`apply_apparent_mass!`](@ref)); it resists acceleration but has no
-weight, so it divides the net force without entering the gravity that built it.
+inertia, minus world-frame damping. `apparent_mass` is the air the point accelerates, its
+own and what its wing entrains ([`apply_apparent_mass!`](@ref)); it resists acceleration
+but has no weight, so it divides the net force without entering the gravity that built it.
 """
 function point_acceleration(sam, pos, vel, structural_force, mass, drag_coeff, area,
                             world_damping, wind_source, g_earth;
@@ -222,7 +222,8 @@ consumed by [`dynamic_point_dynamics`](@ref); each read registers the parameter 
 """
 function point_particle_params(params, idx)
     point = params.points[idx]
-    return (; extra_mass = point.extra_mass, apparent_mass = point.apparent_mass,
+    return (; extra_mass = point.extra_mass,
+            apparent_mass = point.apparent_mass + point.entrained_mass,
             drag_coeff = point.drag_coeff,
             area = point.area, world_damping = point.world_frame_damping,
             fix_sphere = point.fix_sphere, fix_static = point.fix_static,
@@ -975,9 +976,9 @@ quaternion rate `Q_p_vel`, the COM accel `com_acc`, the principal moment `moment
 and the body-frame outputs `R_p_to_w`, `R_b_to_w`, `pos_w`, `vel_w`, `acc_w`, `ω_b`,
 `α_b`, `Q_b_to_w`. The optional integration overrides (`ω_kinematic`, `d_ω_p`,
 `d_com_w`, `d_com_vel`) reproduce `fix_sphere`/`STATIC`; left `nothing` the body
-integrates freely. `apparent_mass` is the entrained air the body accelerates
-([`apply_apparent_mass!`](@ref)): it resists acceleration but has no weight, so it
-divides the net force without entering the gravity the caller put into `force_w`.
+integrates freely. `apparent_mass` is the air the body accelerates, its own and what its
+wing entrains ([`apply_apparent_mass!`](@ref)): it resists acceleration but has no weight,
+so it divides the net force without entering the gravity the caller put into `force_w`.
 """
 function rigid_body_pose_expressions(force_w, moment_w, inertia_p, mass, R_b_to_p,
                                      apparent_mass,
@@ -1631,7 +1632,7 @@ function RigidBody(sam, params, inputs, idx; name)
     frame = flight_frame(something(inputs.wing, own), inputs.base)
     wing_frame = isnothing(inputs.wing) ? nothing : wing_axes(inputs.wing)
     ex = rigid_body_pose_expressions(force_w, moment_w, body.inertia_principal,
-        body.total_mass, body.R_b_to_p, body.apparent_mass,
+        body.total_mass, body.R_b_to_p, body.apparent_mass + body.entrained_mass,
         body.total_com_offset_b, com_w, com_vel, Q, omega_p;
         body_integration(params, idx, com_w, com_vel, omega_p, alpha_p,
                          com_acc, orientation_p; frame, wing_frame)...)

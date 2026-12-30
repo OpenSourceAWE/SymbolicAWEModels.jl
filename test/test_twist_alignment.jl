@@ -121,8 +121,8 @@ end
 steer_mag = 0.03
 for step in 1:100
     steer = steer_mag * clamp(step * dt / 2.0, 0.0, 1.0)
-    set_run_value!(sam, :segments, :kcu_steering_left, :rest_length, l0_left - steer)
-    set_run_value!(sam, :segments, :kcu_steering_right, :rest_length, l0_right + steer)
+    sam.segments[:kcu_steering_left].rest_length = l0_left - steer
+    sam.segments[:kcu_steering_right].rest_length = l0_right + steer
     next_step!(sam; dt, vsm_interval=1)
     any(i -> abs(run_value(sam, :spanwise_stations, i, :twist)) > 0.1,
         eachindex(sys.spanwise_stations)) && break

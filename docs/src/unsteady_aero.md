@@ -46,7 +46,7 @@ force. The air therefore arrives exactly where the lift does, and no second
 distribution scheme has to be kept in step with the first. The weights sum to one
 per panel, so the wing's nodes receive the full panel mass and nothing more.
 
-It lands in a field of its own, `apparent_mass`, rather than in `extra_mass`. This is
+It lands in a run value of its own, `entrained_mass`, rather than in `extra_mass`. This is
 the whole point of the term and the reason it could not be bolted onto the existing
 mass: **entrained air resists acceleration but has no weight**. Gravity is built from
 `mass`, so inflating `extra_mass` would have hung a canopy's worth of nonexistent
@@ -54,8 +54,10 @@ weight off the wing. Instead the acceleration divides by the sum and gravity is 
 alone:
 
 ```julia
-accel = net_force ./ (mass .+ apparent_mass) .- world_damping .* vel
+accel = net_force ./ (mass .+ apparent_mass .+ entrained_mass) .- world_damping .* vel
 ```
+
+A point's or body's `apparent_mass` is what it carries of its own, from its row or set on the model, and the wing's air never changes it.
 
 ### Where the air actually goes
 

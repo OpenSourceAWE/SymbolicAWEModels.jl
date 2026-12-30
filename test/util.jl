@@ -74,7 +74,7 @@ points carry the deformation.
 function deform_trailing_edge!(sam, wing_idx, base_pos, delta)
     normal_w = run_value(sam, :wings, wing_idx, :R_b_to_w)[:, 3]
     for (i, pos) in base_pos
-        set_run_value!(sam, :points, i, :pos_w, pos)
+        sam.points[i].pos_w = pos
     end
     body_idx = SymbolicAWEModels.wing_body(sam, wing_idx)
     for surface in sam.definition.spanwise_stations
@@ -84,8 +84,7 @@ function deform_trailing_edge!(sam, wing_idx, base_pos, delta)
             sam.definition.points[trailing].pos_ENU)[2]
         abs(span) < 1e-9 && continue
         pos = run_value(sam, :points, trailing, :pos_w)
-        set_run_value!(sam, :points, trailing, :pos_w,
-                       pos + (sign(span) * delta) * normal_w)
+        sam.points[trailing].pos_w = pos + (sign(span) * delta) * normal_w
     end
     return nothing
 end
@@ -100,8 +99,7 @@ where the angle is held rather than integrated.
 function set_twist!(sam, twists)
     for (station_idx, surface) in enumerate(sam.definition.spanwise_stations)
         haskey(twists, surface.name) &&
-            set_run_value!(sam, :spanwise_stations, station_idx, :twist,
-                           twists[surface.name])
+            (sam.spanwise_stations[station_idx].twist = twists[surface.name])
     end
     return nothing
 end
@@ -226,22 +224,74 @@ function parameter_paths(sam)
 end
 
 """
-    validate_parameter_writes(sam)
+    refused_writes(write!, sam, paths) -> Vector{Tuple{Symbol, Symbol}}
 
-Test that every parameter of the run `sam` takes a write and reads it back, by writing
-each its own value.
+The `(collection, quantity)` of each of `paths` that does not read its own value back from
+the run `sam` after `write!(path, value)`.
 """
-function validate_parameter_writes(sam)
-    refused = filter(parameter_paths(sam)) do path
+function refused_writes(write!, sam, paths)
+    refused = filter(paths) do path
         value = run_value(sam, path...)
         try
-            set_run_value!(sam, path..., value)
+            write!(path, value)
             return !isequal(run_value(sam, path...), value)
         catch
             return true
         end
     end
-    @test unique((collection, quantity) for (collection, _, quantity) in refused) == []
+    return unique((collection, quantity) for (collection, _, quantity) in refused)
+end
+
+"""Whether the definition of `sam` holds the quantity at `path`."""
+function definition_holds(sam, path)
+    collection, i, quantity = path
+    try
+        SymbolicAWEModels.definition_cell(sam, Val(collection), i, Val(quantity))
+        return true
+    catch
+        return false
+    end
+end
+
+"""The value a reset of `sam` gives the parameter at `path`."""
+function reset_value(sam, path)
+    integrator = sam.integrator
+    sam.integrator = nothing
+    value = run_value(sam, path...)
+    sam.integrator = integrator
+    return value
+end
+
+same_value(a, b) = a === b
+same_value(a::Union{Real, AbstractArray}, b::Union{Real, AbstractArray}) =
+    isapprox(collect(a), collect(b); rtol=1e-9, atol=1e-9, nans=true)
+
+"""The `(collection, quantity)` of each parameter of the run `sam` a reset would change."""
+drifted_parameters(sam) = unique((collection, quantity)
+    for (collection, i, quantity) in parameter_paths(sam)
+    if !same_value(run_value(sam, collection, i, quantity),
+                   reset_value(sam, (collection, i, quantity))))
+
+"""
+    validate_parameter_writes(sam)
+
+Test that every parameter of the run `sam` takes its own value again and reads it back,
+written to the run alone and, for those its definition holds, through the field of its
+item. The definition written to is a copy, so `sam` keeps its own.
+"""
+function validate_parameter_writes(sam)
+    paths = parameter_paths(sam)
+    @test refused_writes(sam, paths) do path, value
+        SymbolicAWEModels.set_run_value!(sam, path..., value)
+    end == []
+    design = sam.definition
+    sam.definition = copy(design)
+    @test refused_writes(sam, filter(path -> definition_holds(sam, path), paths)) do path,
+                                                                                    value
+        collection, i, quantity = path
+        setproperty!(getproperty(sam, collection)[i], quantity, value)
+    end == []
+    sam.definition = design
     return nothing
 end
 

@@ -171,7 +171,7 @@ function inject_velocity!(sam, nodes, velocities)
     velocity(i) = run_value(sam, :points, i, :vel_w)
     intended = [velocity(i) .+ velocities[k] for (k, i) in enumerate(nodes)]
     for (i, target) in zip(nodes, intended)
-        set_run_value!(sam, :points, i, :vel_w, target)
+        sam.points[i].vel_w = target
     end
     init!(sam; lin_vsm=false, prn=false)
     error_norm = maximum(norm(velocity(i) .- intended[k]) for (k, i) in enumerate(nodes))

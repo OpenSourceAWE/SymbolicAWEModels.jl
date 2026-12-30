@@ -170,10 +170,10 @@ environment:
 
     winch(quantity) = run_value(sam, :winches, :main_winch, quantity)
     set_winch!(quantity, value) =
-        set_run_value!(sam, :winches, :main_winch, quantity, value)
+        setproperty!(sam.winches[:main_winch], quantity, value)
     seg(quantity) = run_value(sam, :segments, :tether_seg, quantity)
     set_seg!(quantity, value) =
-        set_run_value!(sam, :segments, :tether_seg, quantity, value)
+        setproperty!(sam.segments[:tether_seg], quantity, value)
     r = winch(:drum_radius)   # 0.1 m
     n = winch(:gear_ratio)     # 1.0
 
@@ -465,10 +465,10 @@ environment:
         # Brake on, stiff tether
         place!(sam2)
         test_init!(sam2; prn=false)
-        set_run_value!(sam2, :winches, :winch, :brake, true)
+        sam2.winches[:winch].brake = true
         for k in eachindex(sys2.segments)
-            set_run_value!(sam2, :segments, k, :unit_stiffness, 50000.0)
-            set_run_value!(sam2, :segments, k, :unit_damping, 5000.0)
+            sam2.segments[k].unit_stiffness = 50000.0
+            sam2.segments[k].unit_damping = 5000.0
         end
 
         next_step!(sam2; dt=3.0, vsm_interval=0)
@@ -496,8 +496,8 @@ environment:
         @test -mass_z - 4l0 ≈ extension rtol=1e-4
 
         @testset "sim_reposition! holds a winch by the torque of its own drum" begin
-            set_run_value!(sam2, :winches, :winch, :brake, false)
-            set_run_value!(sam2, :winches, :winch, :drum_radius, 2 * set.drum_radius)
+            sam2.winches[:winch].brake = false
+            sam2.winches[:winch].drum_radius = 2 * set.drum_radius
             tension = norm(run_value(sam2, :winches, :winch, :force))
             log = sim_reposition!(sam2; dt=0.05, total_time=0.05, reposition_interval_s=1.0,
                                   prn=false)
@@ -570,7 +570,7 @@ environment:
 
         # Its length is a parameter, so retrimming it mid-run takes effect on
         # the next step, with no reinit! to push the change onto the problem.
-        set_run_value!(sam3, :tethers, :free_tether, :len, 48.0)
+        sam3.tethers[:free_tether].len = 48.0
         for _ in 1:250
             next_step!(sam3; dt=0.02, vsm_interval=0)
         end

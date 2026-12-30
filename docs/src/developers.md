@@ -489,7 +489,10 @@ The source code is organized into modular directories:
   - `system_structure_core.jl`: [`system_definition`](@ref) and a wing's station
     mapping
   - `run_values.jl`: the run's quantity tables, [`run_value`](@ref) and
-    [`set_run_value!`](@ref), and every property a run works out from its definition
+    [`SymbolicAWEModels.set_run_value!`](@ref), and every property a run works out from
+    its definition
+  - `run_items.jl`: the items of a model ([`SymbolicAWEModels.RunItem`](@ref)), whose
+    fields write its definition and its run
   - `utilities.jl`: validation ([`validate_run`](@ref)), the start of a run and
     tether lengths
 - **`src/symbolic_awe_model.jl`** — [`SymbolicAWEModel`](@ref), the run of a

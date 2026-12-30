@@ -95,10 +95,10 @@ function stepped_state(set, yaml_path, wind_mode; steps = 40, dt = 0.05,
     sam = SymbolicAWEModel(set, sys; transforms, wind_mode)
     test_init!(sam; prn=false)
     points = eachindex(sam.definition.points)
-    point_drag || foreach(i -> set_run_value!(sam, :points, i, :area, 0.0), points)
+    point_drag || foreach(i -> (sam.points[i].area = 0.0), points)
     for _ in 1:steps
         isnothing(winds) || for (i, wind) in zip(points, winds)
-            set_run_value!(sam, :points, i, :wind_vec, wind)
+            sam.points[i].wind_vec = wind
         end
         next_step!(sam; dt, vsm_interval=0)
     end

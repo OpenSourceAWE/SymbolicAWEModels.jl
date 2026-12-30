@@ -58,22 +58,22 @@ mode = sam.aero[1]
 solver = mode.vsm_solver
 body_aero = mode.vsm_aero
 vsm_wing = mode.vsm_wing
-station_idxs = run_value(sam, :wings, 1, :station_idxs)
-station_sections(gidx) = run_value(sam, :spanwise_stations, gidx, :unrefined_section_idxs)
+station_idxs = sam.wings[1].station_idxs
+station_sections(gidx) = sam.spanwise_stations[gidx].unrefined_section_idxs
 
 @info "Solver" solver_type=solver.solver_type use_gamma_prev=solver.use_gamma_prev
 
-va_b_0 = run_value(sam, :wings, 1, :va_b)
-omega_b_0 = run_value(sam, :wings, 1, :ω_b)
+va_b_0 = sam.wings[1].va_b
+omega_b_0 = sam.wings[1].ω_b
 n_unrefined = vsm_wing.n_unrefined_sections
 
-moment_frac = run_value(sam, :spanwise_stations, first(station_idxs), :moment_frac)
+moment_frac = sam.spanwise_stations[first(station_idxs)].moment_frac
 
 # Current twist per unrefined section
 theta_0 = zeros(n_unrefined)
 for gidx in station_idxs
     for ui in station_sections(gidx)
-        theta_0[ui] = run_value(sam, :spanwise_stations, gidx, :twist)
+        theta_0[ui] = sam.spanwise_stations[gidx].twist
     end
 end
 

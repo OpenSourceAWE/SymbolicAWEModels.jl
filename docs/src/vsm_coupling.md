@@ -144,7 +144,7 @@ stored in the run and read back as flat parameters during ODE evaluation:
 2. `apply_direct_forces!` reconstructs physical forces in the wind-axis basis:
    `F = q∞ · A · (CL · lift + CD · drag + CS · side)`
 3. Forces are stored in the wing's run values `aero_force_b` and `aero_moment_b`
-   (`run_value(sam, :wings, wing_idx, :aero_force_b)`; RIGID_DYNAMICS) or per-point via `distribute_panel_forces_to_points!`
+   (`sam.wings[wing_idx].aero_force_b`; RIGID_DYNAMICS) or per-point via `distribute_panel_forces_to_points!`
    (PARTICLE_DYNAMICS)
 4. Between VSM updates (controlled by `vsm_interval`), forces are held constant
 

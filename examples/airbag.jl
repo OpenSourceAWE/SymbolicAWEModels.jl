@@ -122,7 +122,7 @@ here takes effect at the next integration step.
 """
 function apply_pressure!(sam, pressure)
     points = sam.definition.points
-    pos(i) = run_value(sam, :points, i, :pos_w)
+    pos(i) = sam.points[i].pos_w
     forces = [zeros(3) for _ in points]
 
     for j in 0:N-1, i in 0:N-1
@@ -156,7 +156,7 @@ function apply_pressure!(sam, pressure)
     end
     for (i, force) in enumerate(forces)
         point_type(points[i]) == DYNAMIC &&
-            set_run_value!(sam, :points, i, :ext_force_w, force)
+            sam.points[i].ext_force_w = force
     end
     return nothing
 end
