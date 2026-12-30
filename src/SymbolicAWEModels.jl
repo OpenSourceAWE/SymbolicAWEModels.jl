@@ -49,6 +49,7 @@ import KiteGeometry: calc_heading
 import ModelingToolkit: t_nounits as t, D_nounits as D
 import ModelingToolkit: SciMLBase
 import ModelingToolkit.SciMLBase: successful_retcode, init
+import ModelingToolkit.SciMLBase.FunctionWrappersWrappers.FunctionWrappers: FunctionWrapper
 
 # ===== Exports (the public API of this module) ===== #
 
@@ -65,7 +66,7 @@ export ModelBackend, MonolithBackend, KernelBackend,
        BackendUnsupportedError, default_backend, default_backend!
 # System Structure Components
 export system_definition
-export run_value, set_run_value!
+export run_value
 export PointModel, StationModel, SegmentSpring, TetherModel, PulleyModel, WinchModel,
        WingModel, BodyModel
 export TimoshenkoTubeModel, ElasticTubeModel, TubeFormulation, ForceLaws, StrainEnergy

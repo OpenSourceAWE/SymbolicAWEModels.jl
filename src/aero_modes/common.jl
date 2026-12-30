@@ -428,7 +428,7 @@ end
     apply_apparent_mass!(sam)
 
 Give the nodes of each wing of the running `sam` the air they entrain, scaled by its
-[`UnsteadyAero`](@ref) `apparent_mass`, as the `apparent_mass` of whatever integrates
+[`UnsteadyAero`](@ref) `apparent_mass`, as the `entrained_mass` of whatever integrates
 them ([`apparent_mass_carriers`](@ref)). Each panel's [`panel_apparent_mass`](@ref), at
 the air density at the wing, is spread over the nodes by the weights that carry its
 force ([`aero_scatter_entries`](@ref)). A carrier of no entrained air gets zero. Writes
@@ -441,8 +441,8 @@ function apply_apparent_mass!(sam)
         add_apparent_mass!(totals, sam, wing_idx)
     end
     for ((collection, idx), mass) in totals
-        run_value(sam, collection, idx, :apparent_mass) == mass && continue
-        set_run_value!(sam, collection, idx, :apparent_mass, mass)
+        run_value(sam, collection, idx, :entrained_mass) == mass && continue
+        set_run_value!(sam, collection, idx, :entrained_mass, mass)
     end
     return nothing
 end
@@ -1065,7 +1065,7 @@ end
     point_acceleration_w(sam, i, R_b_to_w, frame) -> SVector
 
 The world-frame acceleration of free point `i` of `sam`, rebuilt from its run: its net
-force per unit mass, entrained air included, less the world-frame damping and the
+force per unit [`inertial_mass`](@ref), less the world-frame damping and the
 body-frame damping on its wing's axes `R_b_to_w` against the wing's
 [`small_earth_frame`](@ref) `frame`: the expression `point_eqs!` binds to `acc`.
 """
@@ -1076,9 +1076,8 @@ function point_acceleration_w(sam, i, R_b_to_w, frame)
         body_frame_damp_accel(vel_w,
                               run_value(sam, Val(:points), i, Val(:body_frame_damping)),
                               R_b_to_w, frame, pos_w)
-    mass = run_value(sam, Val(:points), i, Val(:total_mass)) +
-        run_value(sam, Val(:points), i, Val(:apparent_mass))
-    return run_value(sam, Val(:points), i, Val(:force)) ./ mass .- damping
+    return run_value(sam, Val(:points), i, Val(:force)) ./
+        inertial_mass(sam, Val(:points), i) .- damping
 end
 
 """

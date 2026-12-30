@@ -41,7 +41,7 @@ function start_at!(sam; elevation, v_wind)
     transform.heading = 0.0
     place!(sam)
     init!(sam; prn = false)
-    foreach(idx -> set_run_value!(sam, :winches, idx, :brake, 1.0),
+    foreach(idx -> (sam.winches[idx].brake = 1.0),
             eachindex(sam.definition.winches))
     return sam
 end
@@ -49,7 +49,7 @@ end
 """Give every point of `sam` the world-frame `damping` [1/s] on all three axes."""
 damp_points!(sam, damping) =
     foreach(eachindex(sam.definition.points)) do idx
-        set_run_value!(sam, :points, idx, :world_frame_damping, fill(damping, 3))
+        sam.points[idx].world_frame_damping = fill(damping, 3)
     end
 
 """The free point positions of `sam`'s ODE state, one column per point."""

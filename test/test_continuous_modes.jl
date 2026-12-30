@@ -258,7 +258,7 @@ group_means(groups, values) =
                 rotation = rigid_rotation_field(node_positions(), roll_rate)
                 intended = [node_velocity(i) .+ rotation[k] for (k, i) in enumerate(nodes)]
                 for (i, velocity) in zip(nodes, intended)
-                    set_run_value!(sam, :points, i, :vel_w, velocity)
+                    sam.points[i].vel_w = velocity
                 end
                 init!(sam; lin_vsm=false, prn=false)
 

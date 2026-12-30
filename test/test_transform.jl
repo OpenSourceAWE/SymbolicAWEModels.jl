@@ -90,7 +90,7 @@ using LinearAlgebra
         members = [[(:points, i) for i in transform.points];
                    [(:bodies, b) for b in transform.bodies]]
         for (k, (rows, i)) in enumerate(members)
-            set_run_value!(sam, rows, i, :vel_w, [0.3k, -0.2k, 0.1k])
+            getproperty(sam, rows)[i].vel_w = [0.3k, -0.2k, 0.1k]
         end
         return members
     end

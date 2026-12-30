@@ -475,7 +475,7 @@ system:
         test_init!(sam)
         pulley(quantity) = run_value(sam, :pulleys, :main_pulley, quantity)
         set_pulley!(quantity, value) =
-            set_run_value!(sam, :pulleys, :main_pulley, quantity, value)
+            setproperty!(sam.pulleys[:main_pulley], quantity, value)
 
         """Peak rope speed over 0.5 s from the off-centre start, at this friction."""
         function peak_rope_speed(efficiency, damping, friction_epsilon)
@@ -527,6 +527,7 @@ system:
 
         # The same friction and brake authored on the model's own pulley row before
         # init! reach the run.
+        set_pulley!(:brake, false)
         row = sam.definition.pulleys[:main_pulley]
         authored(pulley_row) = (pulley_row.efficiency, pulley_row.damping,
                                 pulley_row.friction_epsilon, pulley_row.brake)
@@ -559,6 +560,25 @@ system:
         end
         @test pulley(:len) ≈ held atol=1e-9
         @test authored(sys.pulleys[:main_pulley]) == design
+
+        # A reset keeps the access to its problem's parameters, and it reaches the new
+        # integrator: reading the value set before it, then taking a write.
+        init!(sam; prn=false)
+        path = (:pulleys, 1, :damping)
+        set_pulley!(:damping, 3.0)
+        access = SymbolicAWEModels.parameter_access(sam, path)
+        SymbolicAWEModels.reinit!(sam, sam.integrator; prn=false)
+        @test SymbolicAWEModels.parameter_access(sam, path) === access
+        @test pulley(:damping) == row.damping == 3.0
+        set_pulley!(:damping, 7.0)
+        @test pulley(:damping) == 7.0
+
+        # The rope over the pulley is the run's to lengthen, on either leg.
+        rope = pulley(:sum_len) + 0.2
+        set_pulley!(:sum_len, rope)
+        next_step!(sam; dt=0.001, vsm_interval=0)
+        @test sum(run_value(sam, :segments, k, :rest_length)
+                  for k in sam.definition.pulleys[1].segments) ≈ rope
     end
 
     # ========================================================================
@@ -636,12 +656,12 @@ system:
         function transient(factor; dt=1e-5, n=3000)
             place!(sam)
             init!(sam; prn=false)
-            set_run_value!(sam, :segments, :left_leg, :unit_damping, factor * nominal)
-            set_run_value!(sam, :segments, :right_leg, :unit_damping, factor * nominal)
-            set_run_value!(sam, :pulleys, :main_pulley, :efficiency, 1.0)
-            set_run_value!(sam, :pulleys, :main_pulley, :damping, 0.0)
-            set_run_value!(sam, :pulleys, :main_pulley, :brake, false)
-            set_run_value!(sam, :segments, :main_tether, :unit_damping, 0.0)
+            sam.segments[:left_leg].unit_damping = factor * nominal
+            sam.segments[:right_leg].unit_damping = factor * nominal
+            sam.pulleys[:main_pulley].efficiency = 1.0
+            sam.pulleys[:main_pulley].damping = 0.0
+            sam.pulleys[:main_pulley].brake = false
+            sam.segments[:main_tether].unit_damping = 0.0
             speeds = Float64[]
             for _ in 1:n
                 next_step!(sam; dt, vsm_interval=0)

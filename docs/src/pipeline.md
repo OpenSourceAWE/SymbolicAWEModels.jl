@@ -76,10 +76,7 @@ A wing's VortexStepMethod objects live in its aero mode: `sam.aero[wing_idx].eng
 holds the `BodyAerodynamics`, the `Wing` and the `Solver`. [`AeroNone`](@ref) and
 [`AeroPlate`](@ref) have no engine. The definition holds no VSM object or setting.
 
-The model copies the definition it is built on. A run never writes that copy, and
-never the caller's definition. Only [`place!`](@ref) on the model, called by hand,
-places the model's own rows again. Before [`init!`](@ref) you may also write a row
-yourself, which the compiled parameters take as their default.
+The model copies the definition it is built on, and never writes the caller's. Its own copy changes only by hand: [`place!`](@ref) on the model places its rows again, and setting a field of an item, such as `sam.winches[1].brake = true`, writes the item's row.
 
 ## From a description to a run
 
@@ -211,47 +208,42 @@ for every new model with [`default_backend!`](@ref).
 
 ```mermaid
 flowchart LR
-    read["run_value(sam, collection, id, quantity)"] --> table["the collection's quantity table"]
-    write["set_run_value!(sam, collection, id, quantity, value)"] --> table
+    read["sam.segments[:spring].unit_stiffness"] --> table["the collection's quantity table"]
+    write["sam.segments[:spring].unit_stiffness = 5e4"] --> table
     table --> columns["Columns: a SysState column"]
     table --> parameter["Parameter: an integrator parameter"]
     table --> authored["Parameter(Authored): an integrator parameter, default from the row"]
     table --> derived["Derived: computed when read"]
+    table --> row["RowValue: the definition's alone"]
+    write -->|"parameters and row values"| definition["the item's row in sam.definition"]
 
-    click read "../exported_functions/#SymbolicAWEModels.run_value"
-    click write "../exported_functions/#SymbolicAWEModels.set_run_value!"
+    click read "../exported_functions/#SymbolicAWEModels.RunItem"
+    click write "../exported_functions/#Run-values"
     click columns "../private_definition/#SymbolicAWEModels.Columns"
     click parameter "../private_definition/#SymbolicAWEModels.Parameter"
     click authored "../private_definition/#SymbolicAWEModels.Authored"
     click derived "../private_definition/#SymbolicAWEModels.Derived"
+    click row "../private_definition/#SymbolicAWEModels.RowValue"
 ```
 
-Each quantity has one kind, fixed in its collection's table, and `id` is an index or
-a row name. Before [`init!`](@ref) a parameter reads its default; once the integrator
-exists it reads and writes the integrator.
+Each quantity has one kind, fixed in its collection's table. Before [`init!`](@ref) a parameter reads its default; once the integrator exists it is read from there. [`run_value`](@ref) reads the same tables.
 
 ```julia
-# Columns: the SysState holds it. Set, it writes the column; a free tether's length
-# reaches the integrator at the next step.
-run_value(sam, :tethers, :main, :len)
-set_run_value!(sam, :tethers, :main, :len, 48.0)
+# Columns: the SysState holds it. Set, it writes the column alone; a free tether's
+# length reaches the integrator at the next step.
+sam.tethers[:main].len = 48.0
 
-# Parameter: the integrator holds it once init! has built it.
-run_value(sam, :segments, 1, :unit_stiffness)
-set_run_value!(sam, :segments, 1, :unit_stiffness, 50_000.0)
+# Parameter: the row in sam.definition and, once init! has built it, the integrator.
+sam.segments[1].unit_stiffness = 50_000.0
 
-# Parameter(Authored): before init! its value is the row's column.
-run_value(sam, :winches, :winch, :brake)
-set_run_value!(sam, :winches, :winch, :brake, true)
+# RowValue: the row alone. The body's mass parameters follow from it.
+sam.bodies[1].extra_mass = 6.0
 
 # Derived: follows from the rest of the run, so it cannot be set.
-run_value(sam, :wings, 1, :total_mass)
+sam.wings[1].va_b
 ```
 
-Setting a parameter before [`init!`](@ref) errors: write the definition's row instead.
-Setting a derived value errors and names what to set instead. A wing's aero outputs
-`aero_x`, `aero_y` and `aero_jac` are derived from its aero mode, which each refresh
-updates.
+A write is checked before it changes anything, so a refused one leaves both places as they were. Columns each step overwrites, such as a segment's `force`, are refused, and so is a derived value. A wing's aero outputs `aero_x`, `aero_y` and `aero_jac` are derived from its aero mode, which each refresh updates.
 
 ## What needs a new model
 

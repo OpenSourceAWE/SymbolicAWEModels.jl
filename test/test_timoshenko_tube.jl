@@ -112,7 +112,7 @@ end
 
     sam = SymbolicAWEModel(set, sys)
     tip(quantity) = run_value(sam, :bodies, :nodeB, quantity)
-    load_tip!(quantity, value) = set_run_value!(sam, :bodies, :nodeB, quantity, value)
+    load_tip!(quantity, value) = setproperty!(sam.bodies[:nodeB], quantity, value)
 
     @testset "Transverse tip load (Timoshenko vs Euler)" begin
         load = 5.0
@@ -202,7 +202,7 @@ end
         sam_nl = SymbolicAWEModel(set, sys_nl)
         tip_nl(quantity) = run_value(sam_nl, :bodies, :nodeB, quantity)
         load_tip_nl!(quantity, value) =
-            set_run_value!(sam_nl, :bodies, :nodeB, quantity, value)
+            setproperty!(sam_nl.bodies[:nodeB], quantity, value)
 
         @testset "$(nameof(formulation)): nonlinear axial (callable rigidity)" begin
             @test !(run_value(sam_nl, :tubes, :tube, :EA) isa Real)
@@ -229,6 +229,28 @@ end
                      load * beam_length / (kshear * GA)
             @test tip_nl(:pos_w)[3] ≈ bending_tip(formulation, load, EI_eff) rtol=5e-3
             @test tip_nl(:pos_w)[3] > linear                        # softer than linear
+        end
+
+        @testset "$(nameof(formulation)): a law set on a tube outlasts a reset" begin
+            load = 5.0
+            stiff_law = curvature -> 2 * EIy_law(curvature)  # another Julia type
+            test_init!(sam_nl; prn=false)
+            load_tip_nl!(:ext_force_w, [0.0, 0.0, load])
+            load_tip_nl!(:ext_moment_b, zeros(3))
+            settle!(sam_nl, :nodeB)
+            soft_tip = tip_nl(:pos_w)[3]
+            sam_nl.tubes[:tube].EIy = stiff_law
+            SymbolicAWEModels.sync_aero_params!(sam_nl.prob.param_sync,
+                                                sam_nl.integrator, sam_nl)
+            @test run_value(sam_nl, :tubes, :tube, :EIy) === stiff_law
+            @test_throws "a number and a law" (sam_nl.tubes[:tube].EIy = EI0)
+            settle!(sam_nl, :nodeB)
+            @test tip_nl(:pos_w)[3] < 0.7 * soft_tip
+            validate_rhs_allocs(sam_nl)
+            test_init!(sam_nl; prn=false)
+            @test sam_nl.tubes[:tube].EIy === stiff_law
+            settle!(sam_nl, :nodeB)
+            @test tip_nl(:pos_w)[3] < 0.7 * soft_tip
         end
     end
 

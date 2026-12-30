@@ -127,8 +127,8 @@ for k in 1:n_steps
     next_step!(sam; set_values=[l_target], dt=dt, vsm_interval=0)
     push!(times,    tnow)
     push!(ref_len,  l_target)
-    push!(meas_len, run_value(sam, :tethers, :main, :len))
-    push!(meas_vel, run_value(sam, :winches, :winch, :vel))
+    push!(meas_len, sam.tethers[:main].len)
+    push!(meas_vel, sam.winches[:winch].vel)
 end
 
 fig = Figure(size=(900, 600))

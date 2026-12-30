@@ -218,8 +218,7 @@ wing_position_b(sam, pos_ENU) = initial_body_position(sam, wing_body(sam, 1), po
         for i in wing_points(sam, 1)
             point = sam.definition.points[i]
             point.pos_ENU = mirror_y .* point.pos_ENU
-            set_run_value!(sam, :points, i, :pos_w,
-                           mirror_y .* run_value(sam, :points, i, :pos_w))
+            sam.points[i].pos_w = mirror_y .* run_value(sam, :points, i, :pos_w)
         end
         @test_throws "run from -y to +y" update_vsm_wing_from_structure!(mode, sam, 1)
         mode.wing_segments = nothing

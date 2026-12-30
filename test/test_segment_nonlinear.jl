@@ -125,6 +125,12 @@ end
         node_pos = run_value(sam, :points, :hang, :pos_w)
         @test node_pos[3] ≈ expected_z rtol=1e-4
         @test abs(node_pos[1]) < 1e-6 && abs(node_pos[2]) < 1e-6
+
+        # A law of another Julia type, twice as stiff, halves the strain of the same run.
+        sam.segments[:spring].unit_stiffness = strain -> 2c1 * strain
+        settle!(sam, :hang)
+        @test run_value(sam, :points, :hang, :pos_w)[3] ≈
+              -rest_length * (1 + strain / 2) rtol=1e-4
     end
 
     @testset "Route 2 tether propagation" begin

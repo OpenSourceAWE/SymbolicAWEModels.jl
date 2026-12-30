@@ -27,6 +27,8 @@ $(TYPEDFIELDS)
     anchor_b::Union{Nothing, Vector{Float64}} = nothing
     "Entrained-air mass resisting acceleration without adding weight [kg]."
     apparent_mass::Union{Nothing, Float64} = nothing
+    "External force, world frame [N]."
+    ext_force_w::Union{Nothing, Vector{Float64}} = nothing
     "The `wings` row whose frame a bridle or pulley point is damped in; 0 is none."
     wing_idx::Union{Nothing, KiteGeometry.NameRef} = nothing
     PointModel(columns...) =
@@ -119,7 +121,7 @@ where the row leaves it unset.
 
 $(TYPEDFIELDS)
 """
-@kwdef struct WingModel <: KiteGeometry.AbstractModel
+@kwdef mutable struct WingModel <: KiteGeometry.AbstractModel
     "Name of the aerodynamic model, such as `AeroLinearized`."
     aero_mode::Union{Nothing, String} = nothing
     "Damping of the spin relative to the wing's `small_earth_frame`, about the body axes
@@ -394,7 +396,7 @@ the default, and `elastic`, each also as `timoshenko_energy` and `elastic_energy
 """
 function register_definition_models()
     register_model!(:points, "sam_point", PointModel,
-                    ("1/s", "1/s", "m^2", "-", "-", "-", "m", "kg", "-");
+                    ("1/s", "1/s", "m^2", "-", "-", "-", "m", "kg", "N", "-");
                     default=true)
     register_model!(:segments, "spring", SegmentSpring, ("N*s", "s", "-", "-");
                     default=true)
@@ -409,7 +411,8 @@ function register_definition_models()
     register_model!(:pulleys, "sam_pulley", PulleyModel,
                     ("-", "-", "N*s/m", "-", "m/s"); default=true)
     register_model!(:bodies, "sam_body", BodyModel,
-                    ("-", "1/s", "1/s", "1/s", "-", "-", "N", "N", "N*m", "-", "kg", "m");
+                    ("-", "1/s", "1/s", "1/s", "-", "-", "N", "N", "N*m", "-", "kg", "m",
+                     "m/s", "-");
                     default=true)
     register_model!(:winches, "sam_winch", WinchModel,
                     ("m/s", "-", "-", "m/s", "N", "N*s/m", "kg*m^2", "-");

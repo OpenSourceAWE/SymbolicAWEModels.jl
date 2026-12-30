@@ -153,13 +153,15 @@ $(TYPEDFIELDS)
 end
 
 """
-    MonolithParameter(parameters)
+    MonolithParameter(parameters, getter, setter)
 
 A parameter of the [`MonolithBackend`](@ref)'s integrator: every compiled parameter
-standing for it, all written alike.
+standing for it, all written alike, with the getter of the first and the setter of all.
 """
-struct MonolithParameter
+struct MonolithParameter{G, S}
     parameters::Vector{Any}
+    getter::G
+    setter::S
 end
 
 """
@@ -173,16 +175,27 @@ struct KernelParameter
     elements::Vector{Int}
 end
 
+"""
+    KernelCallable(targets)
+
+A callable parameter of the [`KernelBackend`](@ref)'s integrator: every
+[`CallableSlot`](@ref) standing for it.
+"""
+struct KernelCallable
+    targets::Vector{Any}
+end
+
 """Access to a parameter of a run's integrator, `nothing` for one it does not hold."""
-const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter}
+const ParameterAccess = Union{Nothing, MonolithParameter, KernelParameter, KernelCallable}
 
 """
     mutable struct SymbolicAWEModel <: AbstractKiteModel
 
 A run of a kite power system: its structure, a KiteGeometry `SystemDefinition`, the
 settings and aero modes it is flown with, its state and its integrator, built using
-`ModelingToolkit.jl`. Interact with it through [`init!`](@ref), [`next_step!`](@ref),
-[`run_value`](@ref) and [`set_run_value!`](@ref) rather than through its fields.
+`ModelingToolkit.jl`. Interact with it through [`init!`](@ref), [`next_step!`](@ref) and
+its items, such as `sam.points[:kite].pos_w` or `sam.winches[1].brake = true`
+([`RunItem`](@ref)).
 
 $(TYPEDFIELDS)
 """
@@ -210,7 +223,7 @@ $(TYPEDFIELDS)
     serialized_model::SM
     "The ODE integrator for the full nonlinear model"
     integrator::Union{OrdinaryDiffEqCore.ODEIntegrator, Nothing} = nothing
-    "Access to the integrator's parameters by the path each is read from"
+    "Access to the parameters of the integrators of `prob` by the path each is read from"
     parameter_access::Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess} =
         Dict{Tuple{Symbol, Int, Symbol}, ParameterAccess}()
     "Relative start time of the current time interval"
@@ -236,11 +249,13 @@ const SAM_FIELDS = fieldnames(SymbolicAWEModel)
 """
     Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
 
-A field of `sam`, else the property `sym` of its `serialized_model`: its compiled
-functions and other model components.
+A field of `sam`, the [`RunItems`](@ref) of its collection `sym`, such as `sam.points`,
+else the property `sym` of its `serialized_model`: its compiled functions and other model
+components.
 """
-function Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
+@inline function Base.getproperty(sam::SymbolicAWEModel, sym::Symbol)
     sym in SAM_FIELDS && return getfield(sam, sym)
+    is_collection(sym) && return RunItems{sym}(sam)
     return getproperty(getfield(sam, :serialized_model), sym)
 end
 
@@ -248,15 +263,15 @@ end
     Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
 
 Set a field of `sam`, else the property `sym` of its `serialized_model`. A new
-`integrator` drops the access to the parameters of the previous one, and a new
-`serialized_model` or `prob` drops the integrator built from the previous one. Refuses a
-new `set`: a run's settings are changed in place.
+`serialized_model` or `prob` drops the integrator built from the previous one and the
+access to its parameters. Refuses a new `set`: a run's settings are changed in place.
 """
 function Base.setproperty!(sam::SymbolicAWEModel, sym::Symbol, val)
     sym === :set && error("Cannot replace `set`, which `sam` was built with and compiled " *
                           "for; mutate its fields instead, e.g. `sam.set.abs_tol = ...`.")
-    sym in (:integrator, :serialized_model, :prob) &&
-        empty!(getfield(sam, :parameter_access))
+    is_collection(sym) && error("Cannot replace `$sym`; set the fields of its items, " *
+                                "e.g. `sam.$sym[1].name = value`.")
+    sym in (:serialized_model, :prob) && empty!(getfield(sam, :parameter_access))
     sym in (:serialized_model, :prob) && setfield!(sam, :integrator, nothing)
     sym in SAM_FIELDS || return setproperty!(getfield(sam, :serialized_model), sym, val)
     return setfield!(sam, sym, val)
@@ -269,8 +284,9 @@ end
 A run of `definition`, placed by the KiteGeometry `transforms`, with the settings `set`,
 at its start from the pose `definition` is placed in ([`start_run!`](@ref)). The model
 holds rows of its own, a `copy` of `definition` in which each tether's
-`body_frame_damping` reaches its inner points ([`damp_tether_points!`](@ref)), which it
-never writes. Building it compiles nothing; [`init!`](@ref) does.
+`body_frame_damping` reaches its inner points ([`damp_tether_points!`](@ref)). Stepping
+never writes them; setting a field of one of the model's items ([`RunItem`](@ref)) does.
+Building it compiles nothing; [`init!`](@ref) does.
 
 # Arguments
 - `set`: The run's settings; `nothing` for a model that only draws or places its

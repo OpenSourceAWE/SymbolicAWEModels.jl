@@ -36,7 +36,10 @@ SymbolicAWEModels.reposition!
 SymbolicAWEModels.model_key
 SymbolicAWEModels.BAKED_SETTINGS
 SymbolicAWEModels.run_fields
-SymbolicAWEModels.scratch_fields
+SymbolicAWEModels.free_fields
+SymbolicAWEModels.segment_laws
+SymbolicAWEModels.tube_laws
+SymbolicAWEModels.kernel_constants
 SymbolicAWEModels.key_walk!
 SymbolicAWEModels.key_write!
 SymbolicAWEModels.TYPE_TEXT
@@ -436,6 +439,11 @@ SymbolicAWEModels.PathReader
 SymbolicAWEModels.leaf_reader
 SymbolicAWEModels.CopyReader
 SymbolicAWEModels.StiffnessReader
+SymbolicAWEModels.LawReader
+SymbolicAWEModels.StrainLaw
+SymbolicAWEModels.is_law
+SymbolicAWEModels.parameter_form
+SymbolicAWEModels.plain_value
 SymbolicAWEModels.path_reader
 SymbolicAWEModels.read_at
 SymbolicAWEModels.path_of
@@ -484,6 +492,7 @@ SymbolicAWEModels.build_initial_sync
 SymbolicAWEModels.normalize_param_name
 SymbolicAWEModels.missing_param_defaults
 SymbolicAWEModels.sync_initial!
+SymbolicAWEModels.sync_body_state!
 ```
 
 ## Inflated-tube rigidity internals

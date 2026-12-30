@@ -200,7 +200,7 @@ end
     end
 
     test_init!(sam; prn=false)
-    set_run_value!(sam, :bodies, :nodeB, :ext_force_w, [0.0, 0.0, 5.0])
+    sam.bodies[:nodeB].ext_force_w = [0.0, 0.0, 5.0]
     for _ in 1:4000
         next_step!(sam; dt=0.01, vsm_interval=0)
         (norm(node_b(:vel_w)) < 1e-8 && norm(node_b(:ω_b)) < 1e-8) && break

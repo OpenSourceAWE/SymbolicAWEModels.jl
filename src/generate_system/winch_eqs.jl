@@ -28,8 +28,8 @@ segments' dampers read as a rest-length rate:
 - With winch: `tether_vel = ifelse(brake > 0.5, 0, winch_vel)` and
   `D(tether_len) = tether_vel`, so the length is integrator state.
 - Without winch: `tether_vel = 0` and `tether_len ~ params.tethers[i].len`, a
-  parameter, so `set_run_value!(sam, :tethers, i, :len, v)` retrims a running
-  simulation without a `reinit!`.
+  parameter, so `sam.tethers[i].len = v` retrims a running simulation without a
+  `reinit!`.
 """
 function winch_eqs!(sam, eqs, defaults, params, initial;
                     spring_force_vec, set_values, tether_len, tether_vel,

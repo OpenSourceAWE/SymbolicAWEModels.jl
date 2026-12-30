@@ -362,10 +362,20 @@ system:
             end
             @test !reuses_bin(point_model(; backend=kernel), undamped)
         end
+        @testset "a damping or force set first later reuses the monolith's bin" begin
+            plain = point_model() do sys
+                sys.points[1].model.body_frame_damping = nothing
+                sys.points[1].model.world_frame_damping = nothing
+            end
+            @test reuses_bin(point_model(), plain)
+            plain.points[1].world_frame_damping = [1.0, 1.0, 1.0]
+            plain.points[1].ext_force_w = [0.0, 0.0, 1.0]
+            @test reuses_bin(point_model(), plain)
+        end
         @testset "group_points_moment refuses the other's kernel bin" begin
             kernel = SymbolicAWEModels.KernelBackend()
             grouped = something(plate_model().definition.wings[1].model.group_points_moment,
-                                false)
+                                true)
             @test !reuses_bin(plate_model(; backend=kernel),
                               plate_model(edit_wing(; group_points_moment=!grouped);
                                           backend=kernel))

@@ -256,7 +256,7 @@ end
     sam = SymbolicAWEModel(set, sys; transforms, vsm_set, aero)
     test_init!(sam)
     wing(quantity) = run_value(sam, :bodies, :main_wing, quantity)
-    set_wing!(quantity, value) = set_run_value!(sam, :bodies, :main_wing, quantity, value)
+    set_wing!(quantity, value) = setproperty!(sam.bodies[:main_wing], quantity, value)
 
     # ================ Free fall ================ #
 

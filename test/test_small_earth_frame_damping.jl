@@ -124,9 +124,9 @@ function damping_rate(sam, change! = identity)
     paths = damping_parameters(sam)
     built = [run_value(sam, path...) for path in paths]
     damped = state_rate(sam, change!)
-    foreach(path -> set_run_value!(sam, path..., zeros(3)), paths)
+    foreach(path -> SymbolicAWEModels.set_run_value!(sam, path..., zeros(3)), paths)
     undamped = state_rate(sam, change!)
-    foreach((path, c) -> set_run_value!(sam, path..., c), paths, built)
+    foreach((path, c) -> SymbolicAWEModels.set_run_value!(sam, path..., c), paths, built)
     return damped .- undamped
 end
 
@@ -147,8 +147,7 @@ point_velocities(sam) = [run_value(sam, :points, i, :vel_w)
 
 """Set the velocity of each point `i` of `sam` to `velocity(i, pos_w)`."""
 set_point_velocities!(sam, velocity) = foreach(eachindex(sam.definition.points)) do i
-    set_run_value!(sam, :points, i, :vel_w,
-                   velocity(i, run_value(sam, :points, i, :pos_w)))
+    sam.points[i].vel_w = velocity(i, run_value(sam, :points, i, :pos_w))
 end
 
 @testset "Damping against the kite's small-earth frame" begin
@@ -324,18 +323,17 @@ end
         flown_wing_vel = wing(:vel_w)
         function turned(sam)
             turn = 0.3 .* along
-            set_run_value!(sam, :wings, 1, :ω_b, flown .+ wing(:R_b_to_w)' * turn)
-            set_run_value!(sam, :wings, 1, :vel_w,
-                           flown_wing_vel .+ turn × (wing(:pos_w) .- base))
+            sam.wings[1].ω_b = flown .+ wing(:R_b_to_w)' * turn
+            sam.wings[1].vel_w = flown_wing_vel .+ turn × (wing(:pos_w) .- base)
             set_point_velocities!(sam, (i, pos) -> flown_vel[i] .+ turn × (pos .- base))
         end
         @test maximum(abs, damping_rate(sam, turned)) < 1e-9
-        pitched(sam) = set_run_value!(sam, :wings, 1, :ω_b, flown .+ [0.0, 0.5, 0.0])
+        pitched(sam) = sam.wings[1].ω_b = flown .+ [0.0, 0.5, 0.0]
         @test maximum(abs, damping_rate(sam, pitched)) > 1.0
         wave = first(tether_points(sam.definition))
         function waved(sam)
-            set_run_value!(sam, :wings, 1, :ω_b, flown)
-            set_run_value!(sam, :wings, 1, :vel_w, flown_wing_vel)
+            sam.wings[1].ω_b = flown
+            sam.wings[1].vel_w = flown_wing_vel
             set_point_velocities!(sam, (i, pos) -> flown_vel[i] .+
                 (i == wave ? [0.0, 0.5, 0.0] : zeros(3)))
         end
@@ -358,8 +356,8 @@ end
         flown_wing = run_value(sam, :wings, 1, :vel_w)
         field(spin, stretch, pos) = spin × (pos .- base) .+ stretch .* (pos .- base)
         rigidly(spin, stretch) = function (sam)
-            set_run_value!(sam, :wings, 1, :vel_w, flown_wing .+
-                field(spin, stretch, run_value(sam, :wings, 1, :pos_w)))
+            sam.wings[1].vel_w = flown_wing .+
+                field(spin, stretch, run_value(sam, :wings, 1, :pos_w))
             set_point_velocities!(sam, (i, pos) -> flown[i] .+ field(spin, stretch, pos))
         end
         @test maximum(abs, damping_rate(sam, rigidly(0.3 .* along, 0.0))) < 1e-9
@@ -368,36 +366,34 @@ end
                                                        0.0))) < 1e-9
         node = findfirst(i -> run_value(sam, :points, i, :is_wing_node),
                          eachindex(sam.definition.points))
-        flutter(sam) = set_run_value!(sam, :points, node, :vel_w,
-                                      flown[node] .+ [0.0, 0.0, 1.0])
+        flutter(sam) = sam.points[node].vel_w = flown[node] .+ [0.0, 0.0, 1.0]
         @test maximum(abs, damping_rate(sam, flutter)) > 1.0
         wave = chain[3]
         waved(sam) = set_point_velocities!(sam, (i, pos) -> flown[i] .+
             (i == wave ? [0.0, 0.5, 0.0] : zeros(3)))
         rate = damping_rate(sam, function (sam)
-            set_run_value!(sam, :wings, 1, :vel_w, flown_wing)
+            sam.wings[1].vel_w = flown_wing
             waved(sam)
         end)
         @test count(>(1e-9), abs.(rate)) == 1
         @test maximum(abs, rate) ≈ 2.0 * 0.5
         flown_pos = run_value(sam, :points, wave, :pos_w)
         function bowed_and_turned(sam)
-            set_run_value!(sam, :points, wave, :pos_w,
-                           flown_pos .+ normalize(along × [0.0, 0.0, 1.0]))
+            sam.points[wave].pos_w = flown_pos .+ normalize(along × [0.0, 0.0, 1.0])
             rigidly(0.3 .* along, 0.0)(sam)
         end
         @test maximum(abs, damping_rate(sam, bowed_and_turned)) < 1e-9
-        set_run_value!(sam, :points, wave, :pos_w, flown_pos)
+        sam.points[wave].pos_w = flown_pos
     end
     @testset "$(nameof(typeof(backend))) leaves a pulley's point undamped in rigid \
               flight and damps a kick to it on the wing's axes" for
             backend in (KernelBackend(), MonolithBackend())
         sam = flying_two_plate(backend, "rigid_structural_geometry.yaml", root, 0.4)
         point = pulley_point_index(sam.definition, 1)
-        set_run_value!(sam, :points, point, :body_frame_damping, coefficients)
+        sam.points[point].body_frame_damping = coefficients
         @test maximum(abs, damping_rate(sam)) < 1e-9
         flown = run_value(sam, :points, point, :vel_w)
-        kicked(kick) = sam -> set_run_value!(sam, :points, point, :vel_w, flown .+ kick)
+        kicked(kick) = sam -> (sam.points[point].vel_w = flown .+ kick)
         unkicked = initial_state(sam, kicked(zeros(3)))
         moved(axis) = findall(!iszero, initial_state(sam, kicked(axis)) .- unkicked)
         velocity_slots = [only(moved(axis)) for axis in eachcol(Matrix(1.0I, 3, 3))]

@@ -34,8 +34,8 @@ Antisymmetric tip twist of the run `sam` about the wing's nominal `base` angle:
 wing.
 """
 function tip_twist!(sam, base, delta)
-    set_run_value!(sam, :spanwise_stations, :left_tip, :twist, base + delta)
-    set_run_value!(sam, :spanwise_stations, :right_tip, :twist, base - delta)
+    sam.spanwise_stations[:left_tip].twist = base + delta
+    sam.spanwise_stations[:right_tip].twist = base - delta
     return nothing
 end
 

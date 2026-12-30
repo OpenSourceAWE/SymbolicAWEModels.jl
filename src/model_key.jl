@@ -11,19 +11,45 @@ options `sparse` and `analytic_jacobian`. It walks everything the model is built
 the definition and transforms, the aero modes with their engines, the settings it bakes
 in ([`BAKED_SETTINGS`](@ref)), the wind mode and the backend. Every value counts, except
 the numbers a run hands a built model ([`run_fields`](@ref)): those count by type and
-size. Scratch state ([`scratch_fields`](@ref)) does not count.
+size. What a built model takes in any case ([`free_fields`](@ref)) does not count, so
+setting it on a run leaves the model it compiled.
 """
 function model_key(sam; sparse, analytic_jacobian)
     context = SHA1_CTX()
     baked = NamedTuple{BAKED_SETTINGS}(map(name -> getfield(sam.set, name), BAKED_SETTINGS))
-    inputs = (sam.definition, sam.transforms, sam.aero, baked, sam.wind_mode, sam.backend,
-              sparse, analytic_jacobian)
-    key_walk!(context, inputs, true, IdDict{Any, Int}())
+    inputs = (sam.definition, segment_laws(sam), run_topology(sam).damping_wings,
+              kernel_constants(sam), sam.transforms, sam.aero, baked, sam.wind_mode,
+              sam.backend, sparse, analytic_jacobian)
+    seen = IdDict{Any, Int}()
+    key_walk!(context, inputs, true, seen)
+    key_walk!(context, tube_laws(sam), false, seen)
     return SHA.digest!(context)
 end
 
 """The settings a compiled model bakes in as constants: the air at sea level."""
 const BAKED_SETTINGS = (:rho_0, :temp_ref, :height_gnd)
+
+"""The force law each segment of `sam` has for a stiffness, `nothing` for a number."""
+segment_laws(sam) = map(eachindex(sam.definition.segments)) do i
+    stiffness = material_unit_stiffness(segment_material(sam, i), 1.0)
+    return stiffness isa Real ? nothing : stiffness
+end
+
+"""The law each rigidity of each tube of `sam` follows, `nothing` for a number."""
+tube_laws(sam) = map(enumerate(sam.definition.tubes)) do (tube_idx, tube)
+    map(rigidity_fields(tube_columns(tube))) do column
+        rigidity = tube_rigidity(sam, tube_idx, column)
+        return rigidity isa Real ? nothing : rigidity
+    end
+end
+
+"""What only the [`KernelBackend`](@ref) compiles into the model of `sam`, `nothing` on
+another: whether each point sets a `body_frame_damping`, whose term it leaves out of a point
+without one, and the `group_points_moment` of each body."""
+kernel_constants(sam) = sam.backend isa KernelBackend ?
+    ([!isnothing(point.body_frame_damping) for point in sam.definition.points],
+     [run_value(sam, Val(:bodies), body_idx, Val(:group_points_moment))
+      for body_idx in eachindex(sam.definition.bodies)]) : nothing
 
 """
     run_fields(T) -> Tuple
@@ -34,33 +60,44 @@ initial state: they count in the [`model_key`](@ref) by type and size, not by va
 run_fields(::Type) = ()
 
 """
-    scratch_fields(T) -> Tuple
+    free_fields(T) -> Tuple
 
-The fields of a `T` holding working state no compiled model reads: they do not count
-in the [`model_key`](@ref).
+The fields of a `T` that do not count in the [`model_key`](@ref): working state no compiled
+model reads, and columns a model holds as parameters whether a row sets them or not.
 """
-scratch_fields(::Type) = ()
+free_fields(::Type) = ()
 
-run_fields(::Type{<:KiteGeometry.Point}) = (:pos_ENU, :extra_mass)
-run_fields(::Type{PointModel}) = (:body_frame_damping, :world_frame_damping, :area,
-                                  :drag_coeff, :anchor_b, :apparent_mass)
-run_fields(::Type{<:KiteGeometry.Segment}) = (:rest_length, :diameter)
-run_fields(T::Type{SegmentSpring}) = fieldnames(T)
+run_fields(::Type{<:KiteGeometry.Point}) = (:pos_ENU,)
+free_fields(::Type{<:KiteGeometry.Point}) = (:extra_mass,)
+free_fields(::Type{PointModel}) = (:body_frame_damping, :world_frame_damping, :area,
+                                   :drag_coeff, :fix_sphere, :fix_static, :anchor_b,
+                                   :apparent_mass, :ext_force_w)
+free_fields(::Type{SystemDefinition}) = (:materials,)
+free_fields(::Type{<:KiteGeometry.Segment}) = (:rest_length, :diameter, :material)
+free_fields(T::Type{SegmentSpring}) = fieldnames(T)
 run_fields(T::Type{TetherModel}) = fieldnames(T)
-run_fields(::Type{StationModel}) = (:moment_frac, :damping, :stiffness, :chord, :y_airf,
-                                    :area, :twist)
-run_fields(::Type{PulleyModel}) = (:efficiency, :damping, :friction_epsilon)
-run_fields(::Type{<:KiteGeometry.Winch}) = (:gear_ratio, :drum_radius)
-run_fields(T::Type{<:WinchModel}) = filter(!=(:dynamics), fieldnames(T))
+run_fields(::Type{StationModel}) = (:twist,)
+free_fields(::Type{StationModel}) = (:moment_frac, :damping, :stiffness, :chord, :y_airf,
+                                     :area)
+free_fields(::Type{PulleyModel}) = (:efficiency, :damping, :brake, :friction_epsilon)
+free_fields(::Type{<:KiteGeometry.Winch}) = (:gear_ratio, :drum_radius)
+run_fields(::Type{<:WinchModel}) = (:init_vel, :friction_epsilon)
+free_fields(::Type{<:WinchModel}) = (:brake, :speed_controlled, :coulomb_friction,
+                                     :viscous_coefficient, :inertia_total)
 run_fields(T::Type{<:Union{TorqueWinch, CascadedLengthWinch}}) = fieldnames(T)
 run_fields(::Type{<:KiteGeometry.Wing}) = (:pos_ENU, :Q_KA2ENU)
 run_fields(::Type{WingModel}) = (:angular_damping, :drag_corr)
-run_fields(::Type{<:KiteGeometry.Body}) = (:pos_ENU, :Q_KA2ENU, :extra_mass,
-                                           :extra_inertia_KA)
-run_fields(T::Type{BodyModel}) = fieldnames(T)
+free_fields(::Type{WingModel}) = (:group_points_moment,)
+run_fields(::Type{<:KiteGeometry.Body}) = (:pos_ENU, :Q_KA2ENU)
+free_fields(::Type{<:KiteGeometry.Body}) = (:extra_mass, :extra_inertia_KA)
+run_fields(::Type{BodyModel}) = (:com_offset_b,)
+free_fields(::Type{BodyModel}) = (:angular_damping, :world_frame_damping,
+                                  :body_frame_damping, :fix_sphere, :fix_static,
+                                  :ext_force_w, :ext_force_b, :ext_moment_b,
+                                  :apparent_mass, :wind_disturb, :drag_frac)
 run_fields(::Type{<:KiteGeometry.Tube}) = (:diameter, :pressure)
-run_fields(T::Type{<:Union{TimoshenkoTubeModel, ElasticTubeModel}}) = fieldnames(T)
-run_fields(::Type{<:KiteGeometry.Material}) = (:parameters,)
+free_fields(::Type{<:KiteGeometry.Tube}) = (:material,)
+free_fields(T::Type{<:Union{TimoshenkoTubeModel, ElasticTubeModel}}) = fieldnames(T)
 run_fields(T::Type{KiteGeometry.Transform}) = fieldnames(T)
 
 run_fields(::Type{<:VSMEngine}) = (:aero_y, :aero_x, :aero_jac, :station_le_b,
@@ -74,9 +111,9 @@ run_fields(T::Type{<:VortexStepMethod.BodyAerodynamics}) = fieldnames(T)
 run_fields(T::Type{<:VortexStepMethod.Wing}) =
     filter(!=(:spanwise_direction), fieldnames(T))
 run_fields(T::Type{<:VortexStepMethod.Solver}) = fieldnames(T)
-scratch_fields(::Type{<:VortexStepMethod.BodyAerodynamics}) = (:cache,)
-scratch_fields(::Type{<:VortexStepMethod.Wing}) = (:cache, :refined_section_left_idx)
-scratch_fields(::Type{<:VortexStepMethod.Solver}) =
+free_fields(::Type{<:VortexStepMethod.BodyAerodynamics}) = (:cache,)
+free_fields(::Type{<:VortexStepMethod.Wing}) = (:cache, :refined_section_left_idx)
+free_fields(::Type{<:VortexStepMethod.Solver}) =
     (:cache, :cache_base, :cache_lin, :lr, :br, :sol, :nonlin_ipiv)
 
 """
@@ -95,9 +132,9 @@ function key_walk!(context, x, exact, seen)
         seen[x] = length(seen) + 1
     end
     T = typeof(x)
-    run, scratch = run_fields(T), scratch_fields(T)
+    run, free = run_fields(T), free_fields(T)
     for (i, name) in enumerate(fieldnames(T))
-        (name in scratch || !isdefined(x, i)) && continue
+        (name in free || !isdefined(x, i)) && continue
         key_walk!(context, getfield(x, i), exact && !(name in run), seen)
     end
     return nothing

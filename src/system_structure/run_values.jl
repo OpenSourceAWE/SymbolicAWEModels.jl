@@ -4,16 +4,19 @@
 # ==================== QUANTITY KINDS ==================== #
 
 """
-    Columns(names...; slot)
+    Columns(names...; slot, computed=false)
 
 A quantity a run holds in the columns `names` of its `SysState`, at the entry
 `slot(sam, i)` gives item `i` (the item's own index by default): one name for a number,
-three for a vector, four for a scalar-first quaternion.
+three for a vector, four for a scalar-first quaternion. A `computed` one is an output each
+step overwrites.
 """
 struct Columns{Names, S}
     slot::S
+    computed::Bool
 end
-Columns(names::Symbol...; slot=item_slot) = Columns{names, typeof(slot)}(slot)
+Columns(names::Symbol...; slot=item_slot, computed=false) =
+    Columns{names, typeof(slot)}(slot, computed)
 
 """The entry of item `i` in the columns of its collection: `i` itself."""
 item_slot(sam, i) = i
@@ -47,9 +50,20 @@ end
 """
     Derived(value)
 
-A quantity that follows from the rest of a run, `value(sam, i)`, read only.
+A quantity no parameter of the integrator holds, which follows from the rest of a run or
+is part of its structure: `value(sam, i)`, read only.
 """
 struct Derived{F}
+    value::F
+end
+
+"""
+    RowValue(value)
+
+A quantity only the definition holds, `value(sam, i)`, from which parameters of the
+integrator follow, such as a body's own mass.
+"""
+struct RowValue{F}
     value::F
 end
 
@@ -59,14 +73,17 @@ end
 const POINT_QUANTITIES = (
     pos_w = Columns(:X, :Y, :Z),
     vel_w = Columns(:VX, :VY, :VZ),
-    drag_force = Columns(:drag_force_x, :drag_force_y, :drag_force_z),
-    force = Columns(:force_x, :force_y, :force_z),
-    aero_force = Columns(:aero_force_x, :aero_force_y, :aero_force_z),
+    drag_force = Columns(:drag_force_x, :drag_force_y, :drag_force_z;
+                         computed=true),
+    force = Columns(:force_x, :force_y, :force_z; computed=true),
+    aero_force = Columns(:aero_force_x, :aero_force_y, :aero_force_z;
+                         computed=true),
     wind_vec = Columns(:wind_x, :wind_y, :wind_z),
     aero_force_b = Derived((sam, i) -> point_aero_force_b(sam, i)),
     va_b = Derived((sam, i) -> point_apparent_wind(sam, i)),
     total_mass = Derived((sam, i) -> point_total_mass(sam, i)),
     apparent_mass = Parameter(Authored(:apparent_mass, 0.0)),
+    entrained_mass = Parameter((sam, i) -> 0.0),
     extra_mass = Parameter((sam, i) -> point_extra_mass(sam, i)),
     body_frame_damping = Parameter((sam, i) ->
         per_axis(sam.definition.points[i].body_frame_damping)),
@@ -76,13 +93,14 @@ const POINT_QUANTITIES = (
     drag_coeff = Parameter(Authored(:drag_coeff, 0.0)),
     fix_sphere = Parameter(Authored(:fix_sphere, false)),
     fix_static = Parameter(Authored(:fix_static, false)),
-    ext_force_w = Parameter((sam, i) -> zero(SVec3)),
+    ext_force_w = Parameter((sam, i) ->
+        column_vector(sam.definition.points[i], :ext_force_w)),
     is_wing_node = Derived((sam, i) -> wing_node(sam.definition, i)),
     owning_wing = Derived((sam, i) -> point_wing(sam, i)),
-    anchor_b = Derived((sam, i) -> point_anchor_b(sam, i)),
-    pos_undeformed_b = Derived((sam, i) -> point_undeformed_b(sam, i)),
-    beam_frac = Derived((sam, i) -> first(point_beam_anchor(sam, i))),
-    beam_offset_b = Derived((sam, i) -> last(point_beam_anchor(sam, i))),
+    anchor_b = Parameter((sam, i) -> point_anchor_b(sam, i)),
+    pos_undeformed_b = Parameter((sam, i) -> point_undeformed_b(sam, i)),
+    beam_frac = Parameter((sam, i) -> first(point_beam_anchor(sam, i))),
+    beam_offset_b = Parameter((sam, i) -> last(point_beam_anchor(sam, i))),
 )
 
 """The run's quantities of each spanwise station, by name."""
@@ -99,15 +117,15 @@ const STATION_QUANTITIES = (
     stiffness = Parameter(Authored(:stiffness, 0.0)),
     flap_axis = Parameter((sam, i) -> SVec3(something(
         sam.definition.spanwise_stations[i].flap_axis, (0.0, 1.0, 0.0)))),
-    area = Derived((sam, i) -> something(sam.definition.spanwise_stations[i].area, NaN)),
-    le_pos = Derived((sam, i) -> station_le_pos(sam, i)),
-    chord = Derived((sam, i) -> station_chord(sam, i)),
-    y_airf = Derived((sam, i) -> station_y_airf(sam, i)),
+    area = Parameter((sam, i) -> something(sam.definition.spanwise_stations[i].area, NaN)),
+    le_pos = Parameter((sam, i) -> station_le_pos(sam, i)),
+    chord = Parameter((sam, i) -> station_chord(sam, i)),
+    y_airf = Parameter((sam, i) -> station_y_airf(sam, i)),
     unrefined_section_idxs = Derived((sam, i) ->
         something(station_vsm(sam, i, :station_sections), Int[])),
     panel_idxs = Derived((sam, i) ->
         something(station_vsm(sam, i, :station_panels), Int[])),
-    body_mass = Derived((sam, i) ->
+    body_mass = Parameter((sam, i) ->
         something(station_vsm(sam, i, :station_body_mass), 0.0)),
     flap_chord_refs = Derived((sam, i) -> flap_chord_refs(sam, i)),
     flap_rest_delta = Derived((sam, i) -> flap_rest_delta(sam, i)),
@@ -124,7 +142,7 @@ const SEGMENT_QUANTITIES = (
     compression_damping_frac = Parameter(Authored(:compression_damping_frac, 1.0)),
     rest_length = Parameter((sam, i) -> segment_rest_length(sam, i)),
     len = Derived((sam, i) -> segment_world_length(sam, i)),
-    force = Columns(:spring_force),
+    force = Columns(:spring_force; computed=true),
     diameter = Parameter((sam, i) -> segment_diameter(sam, i)),
 )
 
@@ -136,7 +154,7 @@ const PULLEY_QUANTITIES = (
     damping = Parameter(Authored(:damping, 0.0)),
     brake = Parameter(Authored(:brake, false)),
     friction_epsilon = Parameter(Authored(:friction_epsilon, 0.1)),
-    sum_len = Derived((sam, i) -> pulley_sum_len(sam, i)),
+    sum_len = Parameter((sam, i) -> pulley_sum_len(sam, i)),
 )
 
 """The run's quantities of each tether, by name."""
@@ -149,8 +167,8 @@ const TETHER_QUANTITIES = (
 const WINCH_QUANTITIES = (
     vel = Columns(:v_reelout),
     set_value = Columns(:set_torque),
-    acc = Columns(:winch_acc),
-    friction = Columns(:winch_friction),
+    acc = Columns(:winch_acc; computed=true),
+    friction = Columns(:winch_friction; computed=true),
     force = Derived((sam, i) -> winch_force_vector(sam, i)),
     init_vel = Derived((sam, i) -> something(sam.definition.winches[i].init_vel, 0.0)),
     brake = Parameter(Authored(:brake, 0.0)),
@@ -170,7 +188,7 @@ const WINCH_QUANTITIES = (
 const BODY_QUANTITIES = (
     pos_w = Columns(:X, :Y, :Z; slot=body_position_slot),
     vel_w = Columns(:VX, :VY, :VZ; slot=body_position_slot),
-    acc_w = Columns(:acc_x, :acc_y, :acc_z; slot=body_position_slot),
+    acc_w = Columns(:acc_x, :acc_y, :acc_z; slot=body_position_slot, computed=true),
     wind_vec = Columns(:wind_x, :wind_y, :wind_z; slot=body_position_slot),
     Q_b_to_w = Columns(:Qw, :Qx, :Qy, :Qz; slot=body_frame),
     ω_b = Columns(:turn_rate_x, :turn_rate_y, :turn_rate_z; slot=body_frame),
@@ -183,15 +201,18 @@ const BODY_QUANTITIES = (
         run_value(sam, Val(:bodies), body_idx, Val(:ω_b))),
     com_w = Derived((sam, body_idx) -> body_com_w(sam, body_idx)),
     com_vel = Derived((sam, body_idx) -> body_com_vel(sam, body_idx)),
-    total_mass = Derived((sam, body_idx) -> body_mass_properties(sam, body_idx).total_mass),
-    total_com_offset_b = Derived((sam, body_idx) ->
+    total_mass = Parameter((sam, body_idx) ->
+        body_mass_properties(sam, body_idx).total_mass),
+    total_com_offset_b = Parameter((sam, body_idx) ->
         body_mass_properties(sam, body_idx).com_offset_b),
-    inertia_principal = Derived((sam, body_idx) ->
+    inertia_principal = Parameter((sam, body_idx) ->
         body_mass_properties(sam, body_idx).inertia_principal),
-    R_b_to_p = Derived((sam, body_idx) -> body_R_b_to_p(sam, body_idx)),
+    R_b_to_p = Parameter((sam, body_idx) -> body_mass_properties(sam, body_idx).R_b_to_p),
     extra_com_offset_b = Derived((sam, body_idx) -> extra_com_offset_b(sam, body_idx)),
-    extra_mass = Derived((sam, body_idx) ->
+    extra_mass = RowValue((sam, body_idx) ->
         something(sam.definition.bodies[body_idx].extra_mass, 0.0)),
+    extra_inertia_KA = RowValue((sam, body_idx) ->
+        something(sam.definition.bodies[body_idx].extra_inertia_KA, zeros(3, 3))),
     origin_ENU = Derived((sam, body_idx) -> origin_ENU(sam, body_idx)),
     dynamics_type = Derived((sam, body_idx) -> body_dynamics_type(sam, body_idx)),
     principal_frame_method = Derived((sam, body_idx) ->
@@ -210,10 +231,12 @@ const BODY_QUANTITIES = (
     fix_sphere = Parameter(Authored(:fix_sphere, false)),
     fix_static = Parameter(Authored(:fix_static, false)),
     apparent_mass = Parameter(Authored(:apparent_mass, 0.0)),
+    entrained_mass = Parameter((sam, body_idx) -> 0.0),
     group_points_moment = Parameter((sam, body_idx) ->
         something(body_wing_column(sam, body_idx, :group_points_moment), true)),
-    wind_disturb = Parameter((sam, body_idx) -> zero(SVec3)),
-    drag_frac = Parameter((sam, body_idx) -> 1.0),
+    wind_disturb = Parameter((sam, body_idx) ->
+        column_vector(sam.definition.bodies[body_idx], :wind_disturb)),
+    drag_frac = Parameter(Authored(:drag_frac, 1.0)),
 )
 
 """The run's quantities of each wing that are not its body's, by name."""
@@ -225,14 +248,16 @@ const WING_QUANTITIES = (
     aero_jac = Derived((sam, wing_idx) -> sam.aero[wing_idx].aero_jac),
     unsteady = Derived((sam, wing_idx) -> sam.aero[wing_idx].unsteady),
     vsm_aoa = Derived((sam, wing_idx) -> mean(circulation_alpha(sam, wing_idx))),
-    aero_force_b = Columns(:aero_force_KA_x, :aero_force_KA_y, :aero_force_KA_z),
-    aero_moment_b = Columns(:aero_moment_KA_x, :aero_moment_KA_y, :aero_moment_KA_z),
-    turn_acc = Columns(:turn_acc_x, :turn_acc_y, :turn_acc_z),
-    elevation = Columns(:elevations),
-    azimuth = Columns(:azimuths),
-    heading = Columns(:headings),
-    course = Columns(:courses),
-    aoa = Columns(:AoAs),
+    aero_force_b = Columns(:aero_force_KA_x, :aero_force_KA_y, :aero_force_KA_z;
+                           computed=true),
+    aero_moment_b = Columns(:aero_moment_KA_x, :aero_moment_KA_y, :aero_moment_KA_z;
+                            computed=true),
+    turn_acc = Columns(:turn_acc_x, :turn_acc_y, :turn_acc_z; computed=true),
+    elevation = Columns(:elevations; computed=true),
+    azimuth = Columns(:azimuths; computed=true),
+    heading = Columns(:headings; computed=true),
+    course = Columns(:courses; computed=true),
+    aoa = Columns(:AoAs; computed=true),
     turn_rate = Derived((sam, wing_idx) -> wing_rates(sam, wing_idx).turn_rate),
     elevation_vel = Derived((sam, wing_idx) -> wing_rates(sam, wing_idx).elevation_vel),
     elevation_acc = Derived((sam, wing_idx) -> wing_rates(sam, wing_idx).elevation_acc),
@@ -263,14 +288,15 @@ const TUBE_QUANTITIES = (
     shear_coeff = Parameter((sam, tube_idx) -> tube_column(sam, tube_idx, :shear_coeff,
                                                            5 / 6)),
     damping = Parameter((sam, tube_idx) -> tube_column(sam, tube_idx, :damping, 0.0)),
-    anchor_a_b = Derived((sam, tube_idx) -> tube_anchors_b(sam, tube_idx)[1]),
-    anchor_b_b = Derived((sam, tube_idx) -> tube_anchors_b(sam, tube_idx)[2]),
-    rest_length = Derived((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :rest_length)),
-    R_a_rel0 = Derived((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :R_a_rel0)),
-    R_b_rel0 = Derived((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :R_b_rel0)),
-    rest_offset_a = Derived((sam, tube_idx) ->
+    anchor_a_b = Parameter((sam, tube_idx) -> tube_anchors_b(sam, tube_idx)[1]),
+    anchor_b_b = Parameter((sam, tube_idx) -> tube_anchors_b(sam, tube_idx)[2]),
+    rest_length = Parameter((sam, tube_idx) ->
+        tube_rest_value(sam, tube_idx, :rest_length)),
+    R_a_rel0 = Parameter((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :R_a_rel0)),
+    R_b_rel0 = Parameter((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :R_b_rel0)),
+    rest_offset_a = Parameter((sam, tube_idx) ->
         tube_rest_value(sam, tube_idx, :rest_offset_a)),
-    R_rel0 = Derived((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :R_rel0)),
+    R_rel0 = Parameter((sam, tube_idx) -> tube_rest_value(sam, tube_idx, :R_rel0)),
 )
 
 """The quantity tables of a run's collections, by collection."""
@@ -307,23 +333,34 @@ siblings define it. A wing's quantity that is not its own is its body's.
 run_value(sam, collection::Symbol, id, quantity::Symbol) =
     run_value(sam, Val(collection), item_index(sam, collection, id), Val(quantity))
 
-@inline function run_value(sam, ::Val{C}, i::Int, ::Val{Q}) where {C, Q}
+@inline function run_value(sam, collection::Val, i::Int, quantity::Val)
+    spec, home, home_idx = quantity_home(sam, collection, i, quantity)
+    return spec_value(spec, sam, home, home_idx, quantity)
+end
+
+"""
+    quantity_home(sam, collection::Val, i, quantity::Val) -> (spec, collection, i)
+
+The kind of `quantity` of item `i` of `collection` of the run `sam`, and the item holding
+it: a wing's quantity that is not its own is its body's. Errors on one no table has.
+"""
+@inline function quantity_home(sam, ::Val{C}, i, ::Val{Q}) where {C, Q}
     if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
-        return run_value(sam, Val(:bodies), wing_body(sam, i), Val(Q))
+        return quantity_home(sam, Val(:bodies), wing_body(sam, i), Val(Q))
     end
     hasfield(typeof(getfield(QUANTITIES, C)), Q) ||
         error("$C have no quantity $Q in a run")
-    return spec_value(getfield(getfield(QUANTITIES, C), Q), sam, Val(C), i, Val(Q))
+    return getfield(getfield(QUANTITIES, C), Q), Val(C), i
 end
 
 """
     set_run_value!(sam, collection, id, quantity, value)
 
-Write `value` to `quantity` of item `id` of `collection` of the run `sam`: into the
-columns of its `SysState`, or into its integrator's parameter. Refuses a quantity that
-follows from others, and a parameter before `init!` or one compilation pruned. A
-parameter written here holds until the next `init!` or fresh [`reinit!`](@ref), which
-take it from `sam.definition`: write a value meant to outlast a reset there.
+Write `value` to `quantity` of item `id` of `collection` of the run `sam` alone, into the
+columns of its `SysState` or into its integrator's parameter, which holds it until the next
+`init!` or fresh [`reinit!`](@ref). A law, such as a tube's `EIy`, takes a law of any Julia
+type. Refuses a quantity that follows from others, a number for a law or a law for a
+number, and a parameter before `init!` or one compilation pruned.
 """
 function set_run_value!(sam, collection::Symbol, id, quantity::Symbol, value)
     set_run_value!(sam, Val(collection), item_index(sam, collection, id), Val(quantity),
@@ -331,19 +368,14 @@ function set_run_value!(sam, collection::Symbol, id, quantity::Symbol, value)
     return value
 end
 
-function set_run_value!(sam, ::Val{C}, i::Int, ::Val{Q}, value) where {C, Q}
-    if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
-        return set_run_value!(sam, Val(:bodies), wing_body(sam, i), Val(Q), value)
-    end
-    hasfield(typeof(getfield(QUANTITIES, C)), Q) ||
-        error("$C have no quantity $Q in a run")
-    return set_spec_value!(getfield(getfield(QUANTITIES, C), Q), sam, Val(C), i, Val(Q),
-                           value)
+function set_run_value!(sam, collection::Val, i::Int, quantity::Val, value)
+    spec, home, home_idx = quantity_home(sam, collection, i, quantity)
+    return set_spec_value!(spec, sam, home, home_idx, quantity, value)
 end
 
 @inline spec_value(spec::Columns{Names}, sam, ::Val, i, ::Val) where {Names} =
     column_value(getfield(sam, :sysstate), Names, spec.slot(sam, i))
-spec_value(spec::Derived, sam, ::Val, i, ::Val) = spec.value(sam, i)
+spec_value(spec::Union{Derived, RowValue}, sam, ::Val, i, ::Val) = spec.value(sam, i)
 spec_value(spec::Parameter, sam, ::Val{C}, i, ::Val{Q}) where {C, Q} =
     parameter_value(sam, (C, i, Q), () -> default_value(spec.default, sam, Val(C), i))
 
@@ -387,12 +419,10 @@ The `SysState` columns of the run `sam` that hold `quantity` of item `i` of
 `collection`, and the entry of item `i` in them, as its table's [`Columns`](@ref) give
 them. A wing's quantity that is not its own is its body's.
 """
-@inline function column_entry(sam, ::Val{C}, i, ::Val{Q}) where {C, Q}
-    if C === :wings && !hasfield(typeof(WING_QUANTITIES), Q)
-        return column_entry(sam, Val(:bodies), wing_body(sam, i), Val(Q))
-    end
-    spec = getfield(getfield(QUANTITIES, C), Q)::Columns
-    return column_vectors(getfield(sam, :sysstate), column_names(spec)), spec.slot(sam, i)
+@inline function column_entry(sam, collection::Val, i, quantity::Val)
+    spec, _, home_idx = quantity_home(sam, collection, i, quantity)
+    return column_vectors(getfield(sam, :sysstate), column_names(spec::Columns)),
+           spec.slot(sam, home_idx)
 end
 
 """The `SysState` column names of a [`Columns`](@ref) quantity."""
@@ -435,43 +465,116 @@ copy_column!(to, from, missing_value) =
     length(to) == length(from) ? copyto!(to, from) : fill!(to, missing_value)
 set_spec_value!(::Derived, sam, ::Val{C}, i, ::Val{Q}, value) where {C, Q} =
     error("$C $i: $Q follows from the rest of the run; set that instead")
+set_spec_value!(::RowValue, sam, ::Val{C}, i, ::Val{Q}, value) where {C, Q} =
+    error("$C $i: only the definition holds $Q; set the field of the model's item")
 function set_spec_value!(::Parameter, sam, ::Val{C}, i, ::Val{Q}, value) where {C, Q}
     integrator = getfield(sam, :integrator)
     isnothing(integrator) && error("$C $i: $Q is a parameter of a run's integrator, " *
         "which init! builds; set it on the definition before init!")
-    check_settable(sam, Val(C), i, Val(Q))
-    access = parameter_access(sam, (C, i, Q))
-    isnothing(access) && error("$C $i: $Q is not a parameter of this model")
-    write_parameter!(access, integrator, value)
+    held = check_parameter_write(sam, (C, i, Q), value)
+    write_parameter!(parameter_access(sam, (C, i, Q)), integrator,
+                     parameter_form(value, (C, i, Q)))
+    isequal(held, value) || follow_write!(sam, Val(C), i, Val(Q), held)
     return value
 end
 
-"""Error where writing the parameter `quantity` of item `i` of `collection` of `sam` would
-leave the run inconsistent: the mass of a point whose body holds it."""
-check_settable(sam, collection, i, quantity) = nothing
-check_settable(sam, ::Val{:points}, i, ::Val{:extra_mass}) =
-    carrier_body_idx(sam, i) == 0 || error("points $i: its extra_mass is part of the " *
-        "mass and inertia its body starts a run with; set it on the definition before init!")
+"""
+    check_parameter_write(sam, path, value)
+
+The value the parameter read from `path` holds in the integrator of `sam`, erroring where
+it cannot take `value`: the model holds no such parameter, or one of the two is a law and
+the other a number.
+"""
+function check_parameter_write(sam, path, value)
+    collection, i, quantity = path
+    isnothing(parameter_access(sam, path)) && error("$collection $i: $quantity is not a " *
+        "parameter of this model; set it on the definition and call init!")
+    held = parameter_value(sam, path, nothing)
+    is_law(held, path) == is_law(value, path) || error("$collection $i: a number and a " *
+        "law for $quantity give different equations; set it on the definition and call " *
+        "init!")
+    return held
+end
+
+"""
+    follow_write!(sam, collection, i, quantity, held)
+
+Bring the run `sam` in line with a new value of the parameter `quantity` of item `i` of
+`collection`, which was `held`. A body keeps the pose and motion of its frame, and the nodes
+and stations on it their place, when its centre of mass or its principal frame moves.
+"""
+follow_write!(sam, collection, i, quantity, held) = nothing
+
+"""Give body `body_idx` of the running `sam` its [`body_mass_properties`](@ref)."""
+function refresh_body_mass!(sam, body_idx)
+    mass = body_mass_properties(sam, body_idx)
+    for (quantity, value) in ((:total_mass, mass.total_mass),
+                              (:total_com_offset_b, mass.com_offset_b),
+                              (:inertia_principal, mass.inertia_principal),
+                              (:R_b_to_p, mass.R_b_to_p))
+        isnothing(parameter_access(sam, (:bodies, body_idx, quantity))) && continue
+        set_run_value!(sam, :bodies, body_idx, quantity, value)
+    end
+    return nothing
+end
+
+function follow_write!(sam, ::Val{:bodies}, body_idx, ::Val{:total_com_offset_b}, held)
+    shift = held - run_value(sam, Val(:bodies), body_idx, Val(:total_com_offset_b))
+    move(collection, i, quantity) =
+        isnothing(parameter_access(sam, (collection, i, quantity))) ||
+        set_run_value!(sam, collection, i, quantity,
+                       run_value(sam, collection, i, quantity) + shift)
+    wing_idx = body_wing(sam, body_idx)
+    if wing_idx != 0 && body_type(sam, body_idx) != KINEMATIC
+        for i in eachindex(sam.definition.points)
+            point_wing(sam, i) == wing_idx && wing_node(sam.definition, i) &&
+                move(:points, i, :pos_undeformed_b)
+        end
+        foreach(station_idx -> move(:spanwise_stations, station_idx, :le_pos),
+                wing_station_idxs(sam, wing_idx))
+    end
+    return restart_body_state!(sam, body_idx)
+end
+
+follow_write!(sam, ::Val{:bodies}, body_idx, ::Val{:R_b_to_p}, held) =
+    restart_body_state!(sam, body_idx)
+
+"""Restart the integrator of `sam` at its time from its state with body `body_idx` in the
+pose and motion its frame has in the run."""
+function restart_body_state!(sam, body_idx)
+    body_type(sam, body_idx) == DYNAMIC || return nothing
+    integrator = getfield(sam, :integrator)
+    sync_body_state!(sam.prob.initial_sync, integrator, sam, body_idx)
+    OrdinaryDiffEqCore.reinit!(integrator, copy(integrator.u); t0=integrator.t,
+                               reset_dt=false, reinit_dae=true)
+    return nothing
+end
 
 """
     parameter_value(sam, path, default)
 
 The value the parameter read from `path` has in the integrator of `sam`, else
 `default()`: before `init!`, or where no parameter of it survived compilation. A
-3-vector comes back immutable.
+3-vector and a 3×3 matrix come back immutable.
 """
 function parameter_value(sam, path, default)
     integrator = getfield(sam, :integrator)
     isnothing(integrator) && return default()
     access = parameter_access(sam, path)
     isnothing(access) && return default()
-    value = read_parameter(access, integrator)
-    value isa AbstractVector{<:Real} && length(value) == 3 && return SVector{3}(value)
+    return immutable(plain_value(read_parameter(access, integrator)))
+end
+
+"""`value`, a 3-vector or a 3×3 matrix as an immutable copy."""
+immutable(value) = value
+function immutable(value::AbstractArray{<:Real})
+    length(value) == 3 && return SVector{3}(value)
+    length(value) == 9 && return SMatrix{3, 3}(value)
     return value
 end
 
-"""The access to the parameter read from `path` in the integrator of `sam`, built once
-per integrator, `nothing` for none."""
+"""The access to the parameter read from `path` in an integrator of `sam`, built once
+per problem, `nothing` for none."""
 parameter_access(sam, path) = get!(getfield(sam, :parameter_access), path) do
     build_parameter_access(sam.prob.param_sync, sam.prob, path)
 end
@@ -482,9 +585,9 @@ end
     run_topology(sys, n_corners)
 
 The lookups of the structure of definition `sys` a run reads its items by: each point's
-segments, wing and [`damping_wings`](@ref), each segment's tether and pulley with its side of it, each wing's
-stations and body, each body's wing, and the slots of each group of `SysState`
-positions, `n_corners` of them for the wings' aero log points.
+segments, wing and [`damping_wings`](@ref), each segment's tether and pulley with its side
+of it, each wing's stations and body, each body's wing, and the slots of each group of
+`SysState` positions, `n_corners` of them for the wings' aero log points.
 """
 function run_topology(sys, n_corners)
     body_wings = zeros(Int, length(sys.bodies))
@@ -730,18 +833,19 @@ body_rotation(sam, body_idx) =
     quaternion_to_rotation_matrix(run_value(sam, Val(:bodies), body_idx, Val(:Q_b_to_w)))
 
 """The rotation from the body frame of body `body_idx` of `sam` into its principal frame."""
-body_R_b_to_p(sam, body_idx) = body_mass_properties(sam, body_idx).R_b_to_p
+body_R_b_to_p(sam, body_idx) = run_value(sam, Val(:bodies), body_idx, Val(:R_b_to_p))
 
 """The centre of mass of body `body_idx` of `sam` in the world [m]."""
 body_com_w(sam, body_idx) = run_value(sam, Val(:bodies), body_idx, Val(:pos_w)) +
-    body_rotation(sam, body_idx) * body_mass_properties(sam, body_idx).com_offset_b
+    body_rotation(sam, body_idx) *
+    run_value(sam, Val(:bodies), body_idx, Val(:total_com_offset_b))
 
 """The velocity of the centre of mass of body `body_idx` of `sam` in the world [m/s]."""
 function body_com_vel(sam, body_idx)
     R = body_rotation(sam, body_idx)
     return run_value(sam, Val(:bodies), body_idx, Val(:vel_w)) +
         cross(R * run_value(sam, Val(:bodies), body_idx, Val(:ω_b)),
-              R * body_mass_properties(sam, body_idx).com_offset_b)
+              R * run_value(sam, Val(:bodies), body_idx, Val(:total_com_offset_b)))
 end
 
 """The apparent wind on wing `wing_idx` of `sam` in its body frame [m/s]."""
@@ -844,10 +948,9 @@ end
 The mass of body `body_idx` of `sam` with the points it carries ([`carrier_body_idx`](@ref))
 as point masses of their `total_mass` at their anchors: `(; total_mass, com_offset_b,
 inertia_principal, R_b_to_p)`, its centre of mass from its origin and its principal inertia
-about it. An integrator keeps the ones its run started with, while these follow the mass of
-a tether reeled in or out on a carried point. The body of a particle wing has the mass of
-the wing's free points and of the bodies sharing a tube with its structure
-(KiteGeometry's `particle_wing_parts`).
+about it: what a run starts with, its integrator then holding them as parameters. The body
+of a particle wing has the mass of the wing's free points and of the bodies sharing a tube
+with its structure (KiteGeometry's `particle_wing_parts`).
 """
 function body_mass_properties(sam, body_idx)
     if body_type(sam, body_idx) == KINEMATIC
@@ -889,17 +992,25 @@ end
 
 # ==================== POINTS ==================== #
 
-"""The mass point `i` of `sam` carries of its own [kg]: its share of the kite mass of the
-model's settings where a wing it frames carries none (KiteGeometry's `wing_mass_shares`),
-else its row's `extra_mass`, else zero."""
+"""The share of the kite mass of the settings of `sam` each point takes [kg], by index: the
+points giving no mass of their own, of the wings that carry none (KiteGeometry's
+`wing_mass_shares`)."""
+function kite_mass_shares(sam)
+    shares = Dict{Int, SimFloat}()
+    (isnothing(sam.set) || sam.set.mass <= 0) && return shares
+    (; points, wings) = sam.definition
+    for wing in eachindex(wings),
+            (i, share) in wing_mass_shares(sam.definition, wing, sam.set.mass)
+        iszero(something(points[i].extra_mass, 0.0)) && get!(shares, i, share)
+    end
+    return shares
+end
+
+"""The mass point `i` of `sam` carries of its own [kg]: its row's `extra_mass`, else its
+share of the kite mass ([`kite_mass_shares`](@ref)), else zero."""
 function point_extra_mass(sam, i)
     authored = something(sam.definition.points[i].extra_mass, 0.0)
-    (isnothing(sam.set) || sam.set.mass <= 0 || !iszero(authored)) && return authored
-    for wing in eachindex(sam.definition.wings)
-        shares = wing_mass_shares(sam.definition, wing, sam.set.mass)
-        haskey(shares, i) && return shares[i]
-    end
-    return authored
+    return iszero(authored) ? get(kite_mass_shares(sam), i, authored) : authored
 end
 
 """The mass of point `i` of `sam`, its own and half of each segment on it [kg]."""
@@ -1000,7 +1111,8 @@ function segment_rest_length(sam, i)
     pulley, side = sam.topology.segment_pulleys[i]
     if pulley > 0
         len = sam.sysstate.pulley_len[pulley]
-        return side == 1 ? len : pulley_sum_len(sam, pulley) - len
+        return side == 1 ? len :
+            run_value(sam, Val(:pulleys), pulley, Val(:sum_len)) - len
     end
     return something(sam.definition.segments[i].rest_length, 0.0)
 end
@@ -1094,16 +1206,14 @@ function station_tether_load(sam, station_idx)
     station = sam.definition.spanwise_stations[station_idx]
     station_type(station) == KINEMATIC && return (; force = 0.0, moment = 0.0)
     orientation = body_rotation(sam, wing_body(sam, station.wing))
-    surface = (; chord = station_chord(sam, station_idx),
-               y_airf = station_y_airf(sam, station_idx),
-               le_pos = station_le_pos(sam, station_idx),
-               moment_frac = run_value(sam, Val(:spanwise_stations), station_idx,
-                                       Val(:moment_frac)))
-    twist = run_value(sam, Val(:spanwise_stations), station_idx, Val(:twist))
+    value(quantity) = run_value(sam, Val(:spanwise_stations), station_idx, quantity)
+    surface = (; chord = value(Val(:chord)), y_airf = value(Val(:y_airf)),
+               le_pos = value(Val(:le_pos)), moment_frac = value(Val(:moment_frac)))
+    twist = value(Val(:twist))
     force, moment = 0.0, 0.0
     for i in station.points
-        couple = twist_bridle_couple(surface, point_undeformed_b(sam, i), twist,
-                                     orientation)
+        couple = twist_bridle_couple(surface,
+            run_value(sam, Val(:points), i, Val(:pos_undeformed_b)), twist, orientation)
         point_force = dot(run_value(sam, Val(:points), i, Val(:force)), couple.direction)
         force += point_force
         moment += couple.arm * point_force
