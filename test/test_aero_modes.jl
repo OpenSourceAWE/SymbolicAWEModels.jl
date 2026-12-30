@@ -377,6 +377,19 @@ aero_poses = [
                 @test sam.sysstate.gamma_distribution ≈ refreshed rtol=1e-12
             end
 
+            # A diverged solve leaves NaN in the solver.
+            case.reference == :vsm &&
+            @testset "a run with no circulation solves whatever the solver last held" begin
+                solved = map((1.0, NaN)) do held
+                    fill!(sam.sysstate.gamma_distribution, 0.0)
+                    fill!(sam.aero[wing].vsm_solver.sol.gamma_distribution, held)
+                    refresh_aero!(sam)
+                    copy(sam.sysstate.gamma_distribution)
+                end
+                @test any(!iszero, solved[1])
+                @test solved[1] == solved[2]
+            end
+
             # A KINEMATIC wing's body frame is fitted from reference points, so
             # its angular velocity is the rate of that fit — not zero, which is
             # what it used to be hardcoded to. Diagnostic only, but

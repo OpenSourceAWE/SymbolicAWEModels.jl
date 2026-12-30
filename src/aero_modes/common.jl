@@ -1872,11 +1872,13 @@ end
 Solve under `throw_on_fail`, so a solve that missed the solver's tolerances or
 came back non-finite throws `VortexStepMethod.SolveFailure`. The solve starts from the
 circulation `gamma_init`, else, where it is `nothing`, from the solver's configured initial
-distribution.
+distribution, whatever circulation the solver last held.
 """
-safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1) =
-    VortexStepMethod.solve!(solver, body_aero, gamma_init;
+function safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1)
+    isnothing(gamma_init) && (solver.sol.gamma_distribution = nothing)
+    return VortexStepMethod.solve!(solver, body_aero, gamma_init;
         moment_frac, log=false, throw_on_fail=true)
+end
 
 """
     solve_and_freeze_circulation!(mode, sam, wing_idx)
