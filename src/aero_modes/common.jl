@@ -1874,9 +1874,12 @@ came back non-finite throws `VortexStepMethod.SolveFailure`. The solve starts fr
 circulation `gamma_init`, else, where it is `nothing`, from the solver's configured initial
 distribution.
 """
-safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1) =
-    VortexStepMethod.solve!(solver, body_aero, gamma_init;
+function safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1)
+    # Handed `nothing`, `solve!` starts from the circulation the solver last held.
+    isnothing(gamma_init) && (solver.sol.gamma_distribution = nothing)
+    return VortexStepMethod.solve!(solver, body_aero, gamma_init;
         moment_frac, log=false, throw_on_fail=true)
+end
 
 """
     solve_and_freeze_circulation!(mode, sam, wing_idx)

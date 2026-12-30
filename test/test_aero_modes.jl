@@ -361,20 +361,24 @@ aero_poses = [
             end
 
             # Gamma is the aerodynamic state: a refresh from the run's
-            # `gamma_distribution` gives the same circulation whatever the solver
-            # last held.
+            # `gamma_distribution`, or from none, gives the same circulation whatever
+            # the solver last held, a failed solve's `NaN` included.
             case.reference == :vsm &&
             @testset "circulation is the SysState's gamma_distribution" begin
                 gamma = copy(sam.sysstate.gamma_distribution)
                 @test any(!iszero, gamma)
-                refresh_aero!(sam)
-                refreshed = copy(sam.sysstate.gamma_distribution)
-                @test SymbolicAWEModels.circulation_alpha(sam, wing) ≈
-                      sam.aero[wing].vsm_solver.sol.alpha_dist rtol=1e-6
-                copyto!(sam.sysstate.gamma_distribution, gamma)
-                fill!(sam.aero[wing].vsm_solver.sol.gamma_distribution, 1.0)
-                refresh_aero!(sam)
-                @test sam.sysstate.gamma_distribution ≈ refreshed rtol=1e-12
+                for start in (gamma, zero(gamma))
+                    copyto!(sam.sysstate.gamma_distribution, start)
+                    fill!(sam.aero[wing].vsm_solver.sol.gamma_distribution, 0.0)
+                    refresh_aero!(sam)
+                    refreshed = copy(sam.sysstate.gamma_distribution)
+                    @test SymbolicAWEModels.circulation_alpha(sam, wing) ≈
+                          sam.aero[wing].vsm_solver.sol.alpha_dist rtol=1e-6
+                    copyto!(sam.sysstate.gamma_distribution, start)
+                    fill!(sam.aero[wing].vsm_solver.sol.gamma_distribution, NaN)
+                    refresh_aero!(sam)
+                    @test sam.sysstate.gamma_distribution ≈ refreshed rtol=1e-12
+                end
             end
 
             # A KINEMATIC wing's body frame is fitted from reference points, so
