@@ -51,7 +51,6 @@
 - A rigid wing under `AeroDirect` twists its stations by the aerodynamic moment in N·m; it used the moment coefficient itself, so its sections barely twisted.
 - With `vsm_warn_on_fail=true`, a failed VSM solve leaves a rigid wing's operating point, coefficients and Jacobian as the last converged solve left them.
 - `init!(sam; remake_vsm=true)` errors when the settings give another number of VSM panels than the model was built with.
-
 - On the `KernelBackend` a fitted wing's acceleration counts the apparent mass of its points, as on the monolith.
 - A wing's twist offset is read from its own middle stations when its stations are not numbered consecutively.
 - `find_steady_state!` takes every step of `t / dt`; it could stop one short. `sim_reposition!` steps after each reposition with `prn=false` too.
@@ -64,12 +63,9 @@
 - BREAKING: An elastic tube whose two bodies are turned against each other at rest restores its rotation about the rest-rotated axes, not about the first body's axes. A tube without that rest turn is unchanged.
 - `init!(sam; sparse=false)` steps on the `KernelBackend`: it factorized the dense Jacobian with KLU and stopped on the first implicit step with `type Nothing has no field nzval`. `default_linsolve` takes `sparse` as its second argument.
 - A tube's rigidity or a segment's stiffness given as a law can be set to another law of any Julia type between steps, on both backends.
-
 - The `apparent_mass` authored on a wing node or the body carrying it adds to the air its wing entrains; each aerodynamic refresh replaced it. The entrained air is a run value of its own, `sam.points[i].entrained_mass`.
 - The saddle example measures the displacement before the replay; measured after it, the example reported 0.0016 m instead of 0.1956 m.
 - `bin/run_julia` (the `jl` alias) no longer exits silently, with no Julia started, when `bin/setup_env` finds no libglib artifact. An empty entry in `JULIA_DEPOT_PATH` now means `~/.julia`, as it does for Julia.
-
-
 - The inertia of an `.obj` mesh, which a rigid wing whose row gives no `com` or `unit_inertia` takes, is the exact one of its triangles; each triangle's area was put at its corners, which overstated the inertia of a coarse mesh.
 - A rigid wing's `aero_z_offset` moves its aerodynamic panels alone, as documented; it also moved the point each spanwise station twists about. On RamAirKite's kite, which sets 1 m, that changed the bridle geometry and so the line forces and the steering response.
 
@@ -151,17 +147,14 @@
 - A Julia-built transform names its base point, turned point or body, and the points and bodies it moves, by index (a tether's inner points included).
 - BREAKING: `Point`, `Body` and the wing constructors no longer take `transform`.
 - A structure holds no transforms; `system_definition` places with none.
-
 - BREAKING: The run's settings are the model's: a structure holds no `set`, `am` or `wind_mode`.
 - `SymbolicAWEModel(set, sys; transforms, wind_mode)` holds its run settings, read as `sam.set`, `sam.am` and `sam.wind_mode`.
 - BREAKING: `wind_mode` moved from the structure and its loader to `SymbolicAWEModel`.
 - The model's `set` need not be the structure's, so one structure serves models with different settings.
-
 - BREAKING: A free point of no wing that sets a non-zero `body_frame_damping`, which was ignored, now stops the model build with an error. A free point of a wing's chain that sets one, also ignored before, is now damped.
 - A system built in Julia names no materials unless it has its own. A segment from KiteGeometry's `line_segment` or `expand_tether!` carries its own material, and `system_definition` lists each distinct one in the definition's `materials`. A tube or segment may also be given its `Material` itself, and `materials=` holds only rows a system names by name.
 - `bin/install` checks the Julia version before `juliaup add`, so an unsupported channel is no longer installed before the error.
 - CI runs its coverage jobs on Julia 1.13.
-
 - The saddle example (`examples/saddle_form.jl`) reads all its parameters from the `params` block of `data/saddle_form/saddle_gridsize<g>.yaml`: the springs, the rest length, the node mass and damping, gravity, wind, tether length and number of steps. It takes the file from `structural_geometry` in `data/saddle_form/system.yaml`. With `prestretch: true` in `params`, each spring's rest length is 0.98 times its length at the start, instead of `rest_length`. The YAML files and `data/saddle_form/settings.yaml` keep only the values that are read.
 
 ### Removed
