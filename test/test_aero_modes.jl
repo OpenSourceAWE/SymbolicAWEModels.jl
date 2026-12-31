@@ -231,10 +231,6 @@ aero_poses = [
             test_init!(sam)
 
             @testset "pose sweep" begin
-                max_relF = 0.0; max_dir = 0.0
-                max_relM = 0.0; max_mom_use = 0.0
-                max_zeroF = 0.0; max_zeroM = 0.0
-                max_drag = 0.0; max_lift = 0.0; max_side = 0.0
                 for pose in aero_poses
                     apply_pose!(sam, set, pose)
                     force, moment = model_force_moment(sam, wing)
@@ -242,8 +238,6 @@ aero_poses = [
                     @test all(isfinite, moment)
 
                     if case.reference == :zero
-                        max_zeroF = max(max_zeroF, norm(force))
-                        max_zeroM = max(max_zeroM, norm(moment))
                         @test norm(force) < case.force_rtol
                         @test norm(moment) < case.moment_rtol
                         continue
@@ -252,12 +246,9 @@ aero_poses = [
                     force_ref, moment_ref = vsm_reference_force_moment(sam, wing)
                     @test norm(force_ref) > 1.0
                     relF = rel_error(force, force_ref)
-                    max_relF = max(max_relF, relF)
                     @test relF < case.force_rtol
                     cos_force = dot(force, force_ref) /
                         (norm(force) * norm(force_ref))
-                    max_dir = max(max_dir,
-                        rad2deg(acos(clamp(cos_force, -1.0, 1.0))))
                     @test cos_force > cos(deg2rad(1))
 
                     # Drag, lift and side each within their own budget: |F| is
@@ -271,9 +262,6 @@ aero_poses = [
                         abs(split_ref.lift)
                     side_err = abs(split.side - split_ref.side) /
                         norm(force_ref)
-                    max_drag = max(max_drag, drag_err)
-                    max_lift = max(max_lift, lift_err)
-                    max_side = max(max_side, side_err)
                     @test drag_err < case.drag_rtol
                     @test lift_err < case.lift_rtol
                     @test side_err < case.side_atol
@@ -287,30 +275,6 @@ aero_poses = [
                     for axis in 1:3
                         @test abs(moment[axis] - moment_ref[axis]) <= moment_tol
                     end
-                    max_relM = max(max_relM,
-                        norm(moment .- moment_ref) / norm(moment_ref))
-                    max_mom_use = max(max_mom_use,
-                        maximum(abs.(moment .- moment_ref)) / moment_tol)
-                end
-                pct(use) = "$(round(100 * use; digits=1))% of budget"
-                if case.reference == :zero
-                    println("  [$(case.name)] max|F|=",
-                        "$(round(max_zeroF; sigdigits=2)) (tol $(case.force_rtol)), ",
-                        "max|M|=$(round(max_zeroM; sigdigits=2)) ",
-                        "(tol $(case.moment_rtol))")
-                else
-                    println("  [$(case.name)] ",
-                        "rel_F=$(round(max_relF; sigdigits=3)) ",
-                        "(tol $(case.force_rtol), $(pct(max_relF/case.force_rtol))); ",
-                        "drag=$(round(max_drag; sigdigits=3)) ",
-                        "(tol $(case.drag_rtol)); ",
-                        "lift=$(round(max_lift; sigdigits=3)) ",
-                        "(tol $(case.lift_rtol)); ",
-                        "side=$(round(max_side; sigdigits=3)) ",
-                        "(tol $(case.side_atol)); ",
-                        "dir=$(round(max_dir; digits=3))° (tol 1°); ",
-                        "rel_M=$(round(max_relM; sigdigits=3)), ",
-                        "moment $(pct(max_mom_use))")
                 end
             end
 
@@ -411,9 +375,6 @@ aero_poses = [
                     ω_b = run_value(sam, :wings, wing, :ω_b)
                     @test isapprox(ω_b, omega_measured;
                         atol=0.05 * norm(omega_measured) + 1e-4)
-                    println("  [$(case.name)] ω_b=",
-                        "$(round(norm(ω_b); sigdigits=3)) vs measured ",
-                        "$(round(norm(omega_measured); sigdigits=3)) rad/s")
                 end
 
                 case.reference == :vsm &&
@@ -466,10 +427,6 @@ aero_poses = [
                 @test abs(moment_pos[3]) > 1e-3 * norm(force_pos)
                 @test abs(moment_flat[3]) < 0.25 * abs(moment_pos[3])
                 @test isapprox(moment_pos[3], -moment_neg[3]; rtol=case.yaw_rtol)
-                println("  [$(case.name)] yaw: Mz(+d)=",
-                    "$(round(moment_pos[3]; sigdigits=3)), ",
-                    "Mz(-d)=$(round(moment_neg[3]; sigdigits=3)), ",
-                    "Mz(flat)=$(round(moment_flat[3]; sigdigits=3))")
             end
 
             # Parity in a moved, deformed state. The pose sweep calls init!
@@ -490,11 +447,6 @@ aero_poses = [
                 drag_err = abs(split.drag - split_ref.drag) / abs(split_ref.drag)
                 @test relF < case.motion_rtol
                 @test drag_err < case.motion_drag_rtol
-                println("  [$(case.name)] under motion: ",
-                    "rel_F=$(round(relF; sigdigits=3)) ",
-                    "(tol $(case.motion_rtol)); ",
-                    "drag=$(round(drag_err; sigdigits=3)) ",
-                    "(tol $(case.motion_drag_rtol))")
             end
         end
     end
