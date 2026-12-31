@@ -142,7 +142,7 @@ using LinearAlgebra
     end
 
     # In this sideslip a tip panel's geometric angle is further from the one it flies at
-    # than its samples reach.
+    # than its samples reach. A diverged solve leaves NaN in the solver.
     @testset "a solve from a useless circulation finds the same angles" begin
         settled = SimFloat[]
         for start in (zeros(SimFloat, length(panels)), 20 .* (-1.0) .^ eachindex(panels))
@@ -150,6 +150,7 @@ using LinearAlgebra
             slipping = repeat(Vector(run_value(sam, :wings, wing_idx, :va_b)), 1,
                               length(sys.points))
             SymbolicAWEModels.circulation(sam, wing_idx) .= start
+            fill!(mode.vsm_solver.sol.gamma_distribution, NaN)
             for _ in 1:3
                 refresh_particle_aero!(mode, sam, wing_idx, slipping)
                 @test AirfoilAero.polar_drift(mode.live.source,
