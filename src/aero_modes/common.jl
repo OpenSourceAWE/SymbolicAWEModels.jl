@@ -1872,10 +1872,9 @@ end
 Solve under `throw_on_fail`, so a solve that missed the solver's tolerances or
 came back non-finite throws `VortexStepMethod.SolveFailure`. The solve starts from the
 circulation `gamma_init`, else, where it is `nothing`, from the solver's configured initial
-distribution.
+distribution, whatever circulation the solver last held.
 """
 function safe_vsm_solve!(solver, body_aero, gamma_init; moment_frac=0.1)
-    # Handed `nothing`, `solve!` starts from the circulation the solver last held.
     isnothing(gamma_init) && (solver.sol.gamma_distribution = nothing)
     return VortexStepMethod.solve!(solver, body_aero, gamma_init;
         moment_frac, log=false, throw_on_fail=true)
@@ -1965,8 +1964,8 @@ eltype `T`. A value pass (`Float64`) uses the real objects of aero `mode`. A
 real objects' buffers are `Float64` and can't hold Duals — so for a `Dual` eltype we
 solve on a `Dual`-typed "shadow" of the solver/aero. The shadow is expensive, so
 it is built lazily and cached in `shadow_ref`, keyed by the `Dual` eltype (rebuilt
-if it changes); `use_gamma_prev` warm-starts each perturbed solve from the
-previous circulation.
+if it changes), with `use_gamma_prev` on so that a solve starts from the circulation it
+is given.
 """
 vsm_solve_objects(mode, ::Type{Float64}, shadow_ref) =
     (mode.vsm_aero, mode.vsm_solver, mode.vsm_wing)
@@ -1983,11 +1982,11 @@ function vsm_solve_objects(mode, ::Type{T}, shadow_ref) where {T}
 end
 
 """
-    vsm_aero_coeffs(mode, y, va_mag, moment_frac, shadow_ref; gamma_init=nothing)
-        -> Vector
+    vsm_aero_coeffs(mode, y, va_mag, moment_frac, shadow_ref; gamma_init) -> Vector
 
 Run one VSM solve of a wing flown with the VSM aero `mode` at operating-point input
-`y = [α, β, ω₁, ω₂, ω₃, θ_twist…]` and return the wind-axis coefficient vector
+`y = [α, β, ω₁, ω₂, ω₃, θ_twist…]`, from the circulation `gamma_init` as in
+[`safe_vsm_solve!`](@ref), and return the wind-axis coefficient vector
 `[CL, CD, CS, CM₁, CM₂, CM₃, cm_twist…]`, normalised by the dynamic pressure of `va_mag`,
 one twist and one `cm` per station, mapped onto the sections and panels of the engine's
 `station_sections` and `station_panels`.
@@ -1996,7 +1995,7 @@ cached dual shadow of the VSM solver, so the same routine yields the Jacobian
 under AD.
 """
 function vsm_aero_coeffs(mode, y::AbstractVector{T}, va_mag, moment_frac,
-                         shadow_ref::Ref; gamma_init=nothing) where {T}
+                         shadow_ref::Ref; gamma_init) where {T}
     body_aero_c, solver_c, wing_c = vsm_solve_objects(mode, T, shadow_ref)
     station_sections = mode.engine.station_sections
     station_panels = mode.engine.station_panels
