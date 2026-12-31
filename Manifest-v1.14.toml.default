@@ -2,9 +2,9 @@
 
 environment_id = "9c9a347c-5289-41db-a9b9-25ccc76c3360"
 environment_name = "SymbolicAWEModels"
-julia_version = "1.14.0-rc1"
+julia_version = "1.14.0-rc2"
 manifest_format = "2.2"
-project_hash = "c7d7e38007ed711ae763138455f53d9ccaacb0cc"
+project_hash = "e7757979e233049d65079cb80a0df38f831c5be7"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -1228,7 +1228,7 @@ weakdeps = ["Makie", "Random", "RecipesBase"]
 [[deps.Downloads]]
 deps = ["ArgTools", "FileWatching", "LibCURL", "NetworkOptions"]
 uuid = "f43a241f-c20a-4ad4-852c-f6b1247861c6"
-version = "1.7.0"
+version = "1.7.1"
 
     [deps.Downloads.julia]
     edition = "1.13"
@@ -2361,10 +2361,10 @@ version = "0.6.13"
 
 [[deps.KiteGeometry]]
 deps = ["JSON", "KiteUtils", "LinearAlgebra", "OrderedCollections", "SHA", "StaticArrays", "YAML"]
-git-tree-sha1 = "413020c06f6726d41e6c6fd002eb69ebc613490e"
+git-tree-sha1 = "c29fbdd75f9b47c2b1bcb422ddd1834cb60dba0f"
 registries = "General"
 uuid = "941ca69c-4b42-4a27-9601-abc4d37bf99e"
-version = "0.8.3"
+version = "0.8.5"
 
     [deps.KiteGeometry.julia]
     edition = "1.13"
@@ -4871,7 +4871,7 @@ version = "0.2.8"
 deps = ["ADTypes", "AtmosphericModels", "DataInterpolations", "Dates", "DocStringExtensions", "ForwardDiff", "KiteGeometry", "KiteUtils", "LaTeXStrings", "LinearAlgebra", "LinearSolve", "ModelingToolkit", "OrderedCollections", "OrdinaryDiffEqBDF", "OrdinaryDiffEqCore", "Parameters", "Pkg", "PrecompileTools", "Printf", "Reexport", "SHA", "Serialization", "SparseArrays", "StaticArrays", "Statistics", "Suppressor", "SymbolicIndexingInterface", "SymbolicUtils", "Symbolics", "TOML", "VortexStepMethod", "YAML"]
 path = "."
 uuid = "9c9a347c-5289-41db-a9b9-25ccc76c3360"
-version = "0.20.0"
+version = "0.21.0"
 weakdeps = ["GeometryBasics", "MakieControlPlots"]
 
     [deps.SymbolicAWEModels.extensions]
@@ -5609,7 +5609,7 @@ version = "1.34.0"
 [[deps.nghttp2_jll]]
 deps = ["Artifacts", "CompilerSupportLibraries_jll", "Libdl"]
 uuid = "8e850ede-7688-5339-a07c-302acd2aaf8d"
-version = "1.70.0+0"
+version = "1.72.0+0"
 
     [deps.nghttp2_jll.julia]
     edition = "1.13"
