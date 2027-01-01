@@ -209,7 +209,7 @@ using LinearAlgebra
                 reset_transform!(sam)
             end
 
-            @testset "course is 0° towards zenith and +90° to the right from the ground" begin
+            @testset "course is 0° towards zenith and +90° to the right" begin
                 transform = sam.transforms[:main_transform]
                 for (elevation_vel, azimuth_vel, course) in
                     ((3.0, 0.0, 0.0), (0.0, -3.0, 90.0), (0.0, 3.0, -90.0), (0.0, 0.0, 0.0))
