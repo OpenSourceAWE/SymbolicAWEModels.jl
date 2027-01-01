@@ -54,7 +54,7 @@ using LinearAlgebra
     rigid_dynamics_sam = SymbolicAWEModel(set, rigid_dynamics_sys;
         transforms=rigid_dynamics_transforms, vsm_set,
         aero=Dict(wing.name => AeroNone() for wing in rigid_dynamics_sys.wings))
-    test_init!(rigid_dynamics_sam)
+    test_init!(rigid_dynamics_sam; prn=false)
 
     particle_dynamics_sys, particle_dynamics_transforms = load_authoring(
         particle_dynamics_yaml_path;
@@ -63,7 +63,7 @@ using LinearAlgebra
     particle_dynamics_sam = SymbolicAWEModel(set, particle_dynamics_sys;
         transforms=particle_dynamics_transforms, vsm_set,
         aero=Dict(wing.name => AeroNone() for wing in particle_dynamics_sys.wings))
-    test_init!(particle_dynamics_sam)
+    test_init!(particle_dynamics_sam; prn=false)
 
     # Helper to reset transform to default YAML values
     function reset_transform!(sam)
@@ -118,11 +118,6 @@ using LinearAlgebra
 
                 # Verify wing reference
                 @test transform.body == 1  # main_wing index
-
-                println("\n  ====== [$dynamics_type_name] Loaded transform: " *
-                    "elev=$(round(rad2deg(transform.elevation), digits=1))°, " *
-                    "azim=$(round(rad2deg(transform.azimuth), digits=1))°, " *
-                    "heading=$(round(rad2deg(transform.heading), digits=1))° ======\n")
             end
 
             # ================================================================
@@ -139,11 +134,6 @@ using LinearAlgebra
                 @test transform.elevation ≈ deg2rad(80) atol=1e-10
                 @test transform.azimuth ≈ deg2rad(0) atol=1e-10
                 @test transform.heading ≈ deg2rad(0) atol=1e-10
-
-                println("\n  ====== [$dynamics_type_name] After init: " *
-                    "elev=$(round(rad2deg(transform.elevation), digits=1))°, " *
-                    "azim=$(round(rad2deg(transform.azimuth), digits=1))°, " *
-                    "heading=$(round(rad2deg(transform.heading), digits=1))° ======\n")
             end
 
             # ================================================================
@@ -159,10 +149,6 @@ using LinearAlgebra
                 # Default velocities are 0
                 @test transform.elevation_vel ≈ 0.0 atol=1e-10
                 @test transform.azimuth_vel ≈ 0.0 atol=1e-10
-
-                println("\n  ====== [$dynamics_type_name] Velocities: " *
-                    "elev_vel=$(round(rad2deg(transform.elevation_vel), digits=2))°/s, " *
-                    "azim_vel=$(round(rad2deg(transform.azimuth_vel), digits=2))°/s ======\n")
             end
 
             # ================================================================
@@ -202,14 +188,10 @@ using LinearAlgebra
                 @test wing(:elevation_vel) ≈ tf.elevation_vel atol=1e-8
                 @test wing(:azimuth_vel) ≈ tf.azimuth_vel atol=1e-8
 
-                println("\n  ====== [$dynamics_type_name] Start velocity: " *
-                    "elev_vel=$(round(rad2deg(wing(:elevation_vel)), digits=3))°/s, " *
-                    "azim_vel=$(round(rad2deg(wing(:azimuth_vel)), digits=3))°/s ======\n")
-
                 reset_transform!(sam)
             end
 
-            @testset "course is 0° towards zenith and +90° to the right" begin
+            @testset "course is 0° towards zenith and at rest, +90° to the right" begin
                 transform = sam.transforms[:main_transform]
                 for (elevation_vel, azimuth_vel, course) in
                     ((3.0, 0.0, 0.0), (0.0, -3.0, 90.0), (0.0, 3.0, -90.0), (0.0, 0.0, 0.0))
@@ -259,10 +241,6 @@ using LinearAlgebra
                           body_vel[i] atol=1e-6
                 end
 
-                println("\n  ====== [$dynamics_type_name] Turn rate: " *
-                    "$(round(rad2deg(turn_rate), digits=2))°/s moves the fastest " *
-                    "point at $(round(maximum(norm, point_vel), digits=3)) m/s ======\n")
-
                 reset_transform!(sam)
             end
 
@@ -294,10 +272,6 @@ using LinearAlgebra
 
                 # Check that z component is positive (wing above ground level in world frame)
                 @test wing_pos[3] > ground_pos[3]
-
-                println("\n  ====== [$dynamics_type_name] Geometry: " *
-                    "wing_pos=$(round.(wing_pos, digits=2)), " *
-                    "distance=$(round(distance, digits=2))m ======\n")
             end
 
             # ================================================================
@@ -326,10 +300,6 @@ using LinearAlgebra
                 transform_after = sam.transforms[:main_transform]
                 @test transform_after.elevation ≈ deg2rad(45) atol=1e-10
                 @test transform_after.azimuth ≈ deg2rad(30) atol=1e-10
-
-                println("\n  ====== [$dynamics_type_name] Alt config: " *
-                    "elev=$(round(rad2deg(transform_after.elevation), digits=1))°, " *
-                    "azim=$(round(rad2deg(transform_after.azimuth), digits=1))° ======\n")
             end
 
             # ================================================================
@@ -353,10 +323,6 @@ using LinearAlgebra
                 # Higher elevation should result in higher z position
                 # (wing more overhead)
                 @test wing_z1 > wing_z2
-
-                println("\n  ====== [$dynamics_type_name] Elevation effect: " *
-                    "z(80°)=$(round(wing_z1, digits=2))m > " *
-                    "z(45°)=$(round(wing_z2, digits=2))m ======\n")
             end
 
             # ================================================================
@@ -377,10 +343,6 @@ using LinearAlgebra
 
                 # Larger azimuth should give larger |y| component
                 @test abs(wing_y2) > abs(wing_y1)
-
-                println("\n  ====== [$dynamics_type_name] Azimuth effect: " *
-                    "|y|(30°)=$(round(abs(wing_y2), digits=2))m > " *
-                    "|y|(0°)=$(round(abs(wing_y1), digits=2))m ======\n")
             end
 
             # ================================================================
@@ -400,9 +362,6 @@ using LinearAlgebra
                 # R_b_to_w should be a valid rotation matrix (orthonormal)
                 @test det(R_b_to_w) ≈ 1.0 atol=1e-10
                 @test R_b_to_w * R_b_to_w' ≈ I(3) atol=1e-10
-
-                println("\n  ====== [$dynamics_type_name] Heading affects rotation: " *
-                    "det(R_b_to_w)=$(round(det(R_b_to_w), digits=4)) ======\n")
             end
 
             # ================================================================
@@ -420,10 +379,6 @@ using LinearAlgebra
                 # Transform base_pos should match the ground point position
                 ground_pos = run_value(sam, :points, :ground, :pos_w)
                 @test transform.base_pos ≈ ground_pos atol=1e-10
-
-                println("\n  ====== [$dynamics_type_name] Base point: " *
-                    "ground_pos=$(round.(ground_pos, digits=2)), " *
-                    "transform.base_pos=$(round.(transform.base_pos, digits=2)) ======\n")
             end
 
             # ================================================================
@@ -632,7 +587,7 @@ using LinearAlgebra
         place!(sys_c, transforms_c)
 
         sam_c = SymbolicAWEModel(set_c, sys_c; transforms=transforms_c, vsm_set)
-        init!(sam_c)
+        init!(sam_c; prn=false)
 
         @testset "get_base_pos returns the parent's current and initial position" begin
             sys = sam_c.definition
@@ -667,12 +622,6 @@ using LinearAlgebra
             @test norm(top_pos - wing_pos) < 50.0
             @test norm(right_pos - wing_pos) < 50.0
             @test norm(left_pos - wing_pos) < 50.0
-
-            println("  wing_pos=" *
-                "$(round.(wing_pos, digits=2))")
-            dist = round(
-                norm(top_pos - wing_pos), digits=2)
-            println("  dist(top, wing)=$dist")
         end
 
         @testset "Distances preserved (rigid body)" begin
@@ -740,10 +689,6 @@ using LinearAlgebra
 
             # Different elevation should give different pos
             @test !(top_pos1 ≈ top_pos2)
-            println("  top_pos(tilt1)=" *
-                "$(round.(top_pos1, digits=2))")
-            println("  top_pos(tilt2)=" *
-                "$(round.(top_pos2, digits=2))")
         end
     end
 
