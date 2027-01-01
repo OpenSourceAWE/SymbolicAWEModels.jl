@@ -4,7 +4,7 @@ environment_id = "9c9a347c-5289-41db-a9b9-25ccc76c3360"
 environment_name = "SymbolicAWEModels"
 julia_version = "1.14.0-rc2"
 manifest_format = "2.2"
-project_hash = "e7757979e233049d65079cb80a0df38f831c5be7"
+project_hash = "f979be82ce1da9921047f8d4eace9b814bf76d05"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -283,10 +283,10 @@ version = "1.11.0"
 
 [[deps.AtmosphericModels]]
 deps = ["FFTW", "HypergeometricFunctions", "KiteUtils", "LinearAlgebra", "MeshGrid", "NPZ", "Printf", "Random", "SHA", "Scratch", "StableRNGs", "Statistics"]
-git-tree-sha1 = "54a88327806a8c51ab72848de76d2d57e5dd3c40"
+git-tree-sha1 = "29228ca6392917798d849f7423f93c631985163c"
 registries = "General"
 uuid = "c59cac55-771d-4f45-b14d-1c681463a295"
-version = "0.3.14"
+version = "0.3.15"
 
     [deps.AtmosphericModels.julia]
     edition = "1.13"
@@ -2371,10 +2371,10 @@ version = "0.8.5"
 
 [[deps.KiteUtils]]
 deps = ["Arrow", "CSV", "DocStringExtensions", "LinearAlgebra", "OrderedCollections", "Parameters", "Parsers", "Pkg", "PrecompileTools", "RecursiveArrayTools", "ReferenceFrameRotations", "Rotations", "StaticArrays", "StructArrays", "StructTypes", "YAML"]
-git-tree-sha1 = "9732b26932613962ea1c089b27004462ba6056b4"
+git-tree-sha1 = "93178a57fcc1885b476aec6b69ae1837954d1411"
 registries = "General"
 uuid = "90980105-b163-44e5-ba9f-8b1c83bb0533"
-version = "0.14.2"
+version = "0.15.0"
 
     [deps.KiteUtils.julia]
     edition = "1.13"
