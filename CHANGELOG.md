@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Changed
+
+- KiteUtils 0.15 is allowed beside 0.14.
+
 ## SymbolicAWEModels v0.21.0 2026-12-30
 
 ### Added
