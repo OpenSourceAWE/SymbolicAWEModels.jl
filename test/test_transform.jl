@@ -209,6 +209,22 @@ using LinearAlgebra
                 reset_transform!(sam)
             end
 
+            @testset "course is 0° towards zenith and +90° to the right from the ground" begin
+                transform = sam.transforms[:main_transform]
+                for (elevation_vel, azimuth_vel, course) in
+                    ((3.0, 0.0, 0.0), (0.0, -3.0, 90.0), (0.0, 3.0, -90.0), (0.0, 0.0, 0.0))
+                    reset_transform!(sam)
+                    transform.elevation = deg2rad(40)
+                    transform.azimuth = deg2rad(25)
+                    transform.elevation_vel = deg2rad(elevation_vel)
+                    transform.azimuth_vel = deg2rad(azimuth_vel)
+                    place!(sam)
+                    test_init!(sam; prn=false)
+                    @test rad2deg(sam.wings[:main_wing].course) ≈ course atol=1e-6
+                end
+                reset_transform!(sam)
+            end
+
             # ================================================================
             # Physics Test 2c: turn_rate spins the structure as it is placed
             # ================================================================
