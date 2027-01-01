@@ -6,6 +6,10 @@
 
 - The bridle's moment on a twisting station of a rigid wing counts the part of the chord along the twist axis, which dihedral or sweep gives a section; it was left out. On the 2-plate kite, whose tip chords lie 7° off square to their axis, the tip stations' bridle moment moves by 0.2 to 8.5 % and their settled twist by up to 0.06°. An `AeroPlate` station whose `chord` is not square to its `y_airf` twists its chord by the full rotation too; one whose `chord` is square to it is unchanged.
 
+### Changed
+
+- KiteUtils 0.15 is allowed beside 0.14.
+
 ## SymbolicAWEModels v0.21.0 2026-12-30
 
 ### Added
