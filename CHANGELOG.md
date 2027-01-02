@@ -16,6 +16,7 @@
 
 - BREAKING: winch and aerodynamic models written in Julia are not supported. A law compiled from CasADi can be loaded with `load_laws`.
 - BREAKING: a wing that names no `aero_mode` is `continuous`. It was `AeroDirect` for a wing of points and `AeroLinearized` for a rigid one.
+- BREAKING: the stations of a wing are refused unless they are listed from +y to -y.
 - KiteUtils 0.15 is allowed beside 0.14.
 
 ### Fixed
