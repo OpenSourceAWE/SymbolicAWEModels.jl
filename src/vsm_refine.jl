@@ -316,7 +316,6 @@ function compute_station_geometry!(sam, wing_idx)
     engine.station_chord = [zero(KVec3) for _ in station_idxs]
     engine.station_y_airf = [zero(KVec3) for _ in station_idxs]
     sections = engine.vsm_wing.refined_sections
-    n_sec = length(sections)
     offset_vec = [0.0, 0.0, engine.aero_z_offset]
     for (k, station_idx) in enumerate(station_idxs)
         isnothing(sam.definition.spanwise_stations[station_idx].chord) || continue
@@ -326,13 +325,9 @@ function compute_station_geometry!(sam, wing_idx)
                        for section in sections])
         le_sec = Vector(sections[ksec].LE_point)
         te_sec = Vector(sections[ksec].TE_point)
-        span_dir = zeros(3)
-        ksec > 1 && (span_dir += normalize(Vector(sections[ksec - 1].LE_point) - le_sec))
-        ksec < n_sec &&
-            (span_dir += normalize(le_sec - Vector(sections[ksec + 1].LE_point)))
         engine.station_le_b[k] .= le_sec .- offset_vec
         engine.station_chord[k] .= te_sec - le_sec
-        engine.station_y_airf[k] .= normalize(span_dir)
+        engine.station_y_airf[k] .= section_twist_axis(sections, ksec)
     end
     return nothing
 end

@@ -37,6 +37,7 @@ using KiteGeometry: quaternion_to_rotation_matrix, rotation_matrix_to_quaternion
 using AtmosphericModels
 using KiteUtils
 using VortexStepMethod
+using VortexStepMethod: rotate_about_axis, section_twist_axis
 using DataInterpolations: CubicSpline, LinearInterpolation
 using OrderedCollections: OrderedDict
 using ForwardDiff
