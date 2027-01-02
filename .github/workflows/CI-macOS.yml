@@ -29,7 +29,7 @@ env:
 
 jobs:
   test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ matrix.backend }} - ${{ github.event_name }}
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     env:
@@ -44,8 +44,6 @@ jobs:
           - macOS-latest
         arch:
           - aarch64
-        backend:
-          - monolith
     steps:
       - uses: actions/checkout@v7
 
@@ -54,13 +52,6 @@ jobs:
         with:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
-
-      # There is no GL stack on the macOS runners, so GLMakie cannot build.
-      - name: Drop GLMakie
-        run: |
-          grep -v -E '^(GLMakie|MakieControlPlots) = ' test/Project.toml \
-            > test/Project.toml.tmp
-          mv test/Project.toml.tmp test/Project.toml
 
       - name: Restore the Julia depot
         id: depot
@@ -86,17 +77,6 @@ jobs:
       - uses: julia-actions/julia-runtest@v1
         with:
           coverage: false
-        env:
-          SYMAWE_TEST_BACKEND: ${{ matrix.backend }}
-
-      - name: Upload PNG plots as artifact
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-plots-${{ matrix.os }}-julia${{ matrix.version }}-${{ matrix.arch }}-${{ matrix.backend }}
-          path: data/*.png
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Save the Julia depot
         if: >-

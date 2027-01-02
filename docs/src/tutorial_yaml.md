@@ -10,18 +10,9 @@ separates geometry data from simulation code.
 
 ## Overview
 
-The YAML workflow has three steps:
-
-1. **Write a YAML file** — define points, segments, and other components in
-   a structured text file
-2. **Load with `load_authoring`** — parses the YAML into the
-   same KiteGeometry rows and models built in the [Julia tutorial](tutorial_julia.md)
-3. **Compile and simulate** — same as the Julia path: [`SymbolicAWEModel`](@ref) →
-   [`init!`](@ref) → [`next_step!`](@ref)
-
-The YAML loader does as little as possible: it parses YAML, applies the
-`variables` block, and reads each block into its rows and their models. Defaults
-are filled and derived quantities calculated when the system is built and run.
+1. **Write a YAML file**: points, segments and other components in tables. This is KiteGeometry's authoring format.
+2. **Name it in a project file**, beside the settings of KiteUtils and, for a wing, its aerodynamic geometry.
+3. **Build and fly**: [`build_system`](@ref) reads the project file, and the [`Model`](@ref) of the system is flown.
 
 ## YAML file structure
 
@@ -92,23 +83,20 @@ transforms:
     - [1, -80, 0, 0, [0, 0, 50], 1, 2]
 ```
 
-Load and simulate:
+A project file names it, with a settings file of KiteUtils such as the one in `data/base`:
+
+```yaml
+# system.yaml
+system:
+    sim_settings: "settings.yaml"
+    structural_geometry: "simple_tether.yaml"
+```
 
 ```julia
 using SymbolicAWEModels
-using KiteUtils: init!, next_step!, update_sys_state!
 
-set = Settings("system.yaml")
-set.v_wind = 0.0
-
-sys, transforms = load_authoring("simple_tether.yaml";
-    name="simple_tether", set=set)
-sam = SymbolicAWEModel(set, sys; transforms)
-init!(sam)
-
-for _ in 1:100
-    next_step!(sam)
-end
+model = Model(build_system("system.yaml"))
+states = simulate!(model, nothing, nothing, zeros(0, 100), 0.05)
 ```
 
 !!! note "Transform angles"
@@ -195,11 +183,6 @@ Either form may be given per row; giving both forms of the same quantity is an
 error. What is left out comes from the settings (`e_tether`, `rel_damping`,
 `d_tether`, `rho_tether`).
 
-!!! note "Removed in v0.14"
-    The `materials`, `elements` and `segment_properties` tables were removed.
-    A material is now a multi-variable, and its `youngs_modulus`,
-    `damping_per_stiffness` and `density` are ordinary columns.
-
 ## Component reference
 
 ### Points
@@ -214,7 +197,7 @@ points:
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `name` | String/Int | required | Point identifier (`idx` also accepted) |
-| `pos_cad` | [x,y,z] | required | Authored position [m], before the transforms move it; [`place!`](@ref) turns it into the initial pose `pos_ENU` |
+| `pos_cad` | [x,y,z] | required | Authored position [m], before the transforms move it; placing turns it into the initial pose `pos_ENU` |
 | `type` | String | required | `STATIC`, `DYNAMIC`, or `BODY_STATIC` |
 | `wing_idx` | Int/nothing | none | Wing this point belongs to; omit it, or `0`, for a point that belongs to none |
 | `transform_idx` | Int/nothing | nothing | Transform for initial positioning |
@@ -304,7 +287,7 @@ how a plain line is split into several segments.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `init_stretched_length` | Float/nothing | Placed (stretched) standoff [m]; [`place!`](@ref) moves the free end to span it. `nothing` = keep the point geometry |
+| `init_stretched_length` | Float/nothing | Placed (stretched) standoff [m]; placing moves the free end to span it. `nothing` = keep the point geometry |
 | `init_tether_force` | Float/nothing | Target initial spring force [N], default 0 |
 | `init_stretch_frac` | Float/nothing | Initial unstretched/stretched ratio; 1.0 is untensioned, `> 1` slack. Excludes `init_tether_force` |
 
@@ -354,46 +337,11 @@ supplied. They describe the wing body alone, as below.
 
 ### Mass of a rigid body
 
-A `RIGID_DYNAMICS` wing or a plain `Body` has an `extra_mass`: its own mass, which
-nothing overwrites. The points it carries — its `BODY_STATIC` riders, and a rigid
-wing's nodes — keep their own masses too, and the body adds each of them at the
-point's attachment as its `total_mass`: its `extra_mass` plus half of every segment
-it holds. So the body's
-
-- `total_mass` is `extra_mass` plus the `total_mass` of every point it carries, and its
-  weight acts at the COM;
-- COM (the run quantity `total_com_offset_b`; the row's `com_offset_b` is its own)
-  is the mass-weighted mean of its own COM and those points;
-- inertia is its own about that COM plus each point's, by the parallel-axis theorem.
-
-```mermaid
-flowchart LR
-    body["body.total_mass"] -->|"its own"| own["body.extra_mass"]
-    body -->|"each point it carries"| point["point.total_mass"]
-    point -->|"its own"| point_own["point.extra_mass"]
-    point -->|"each segment on it"| segment["segment_mass/2"]
-```
-
-Mass given both on the body and on its points counts both, once each: a KCU point
-of 10 kg riding a 15 kg wing makes a 25 kg body whose COM sits 40% of the way to
-the KCU. A wing with no `extra_mass` of its own and no point masses spreads
-`set.mass` over its points. A particle wing's `total_mass` adds up its free points
-and section bodies, which carry its mass.
-
-The segment halves use each segment's rest length in the run as it stands
-([`point_total_mass`](@ref)), so a point's mass follows a winch changing its tether's
-length during a run.
+A `RIGID_DYNAMICS` wing or a plain body has an `extra_mass`, its own. The points that ride it keep their own masses, and the body carries each of them where it is attached, with half of every segment that ends there. A mass given both on the body and on its points therefore counts twice: a control unit of 10 kg riding a wing of 15 kg makes a body of 25 kg. A kite none of whose rows give the wing a mass spreads the `mass` of the settings over its points.
 
 ### Bodies and tubes
 
-A body ([`BodyModel`](@ref)) is a plain rigid body — no aerodynamics, no structural
-points of its own. Bodies are linked by tubes: an inflated tube of one
-`diameter` [m] and `pressure` [Pa], whose `law` gives its rigidities and whose
-`model` is the element it is simulated as — `timoshenko`, a 2-node
-beam element ([`TimoshenkoTubeModel`](@ref)), or `elastic`, a lumped 6-DOF
-spring ([`ElasticTubeModel`](@ref)). Named `timoshenko_energy` or `elastic_energy`, the same element takes its forces from its strain energy instead of from force laws ([Tube formulations](tube_formulations.md)). A chain of Timoshenko tubes forms a beam, and the
-placed bodies fix each tube's rest length. `BODY_STATIC` points ride a body
-(`body_idx`) or a Timoshenko tube (`tube`).
+A body ([`BodyModel`](@ref)) is rigid and has no aerodynamics. Bodies are linked by inflated tubes of a `diameter` [m] and `pressure` [Pa]. A tube's `law` gives its rigidities and its `model` how it is simulated ([`TubeModel`](@ref)): `timoshenko`, a beam element, or `elastic`, springs between its ends, or either with `_energy` appended, which takes the forces from a strain energy. Points of type `BODY_STATIC` ride a body (`body_idx`) or a Timoshenko tube (`tube`).
 
 ```yaml
 bodies:
@@ -418,8 +366,7 @@ A `timoshenko` tube derives each of `EA`, `GA`, `GJ`, `EIy` and `EIz` from its
 law unless its row gives it; an `elastic` tube takes `stiffness_axial`,
 `stiffness_shear`, `stiffness_torsion` and `stiffness_bending`. Both take
 `damping` [s], and `anchor_a`/`anchor_b` place the ends in each body's frame.
-Scalar rigidities are linear laws; nonlinear (callable) ones are supplied
-programmatically, not from YAML.
+A law of one's own, compiled from CasADi, is loaded with [`load_laws`](@ref).
 
 ### Transforms
 
@@ -431,33 +378,19 @@ transforms:
     - [1, -80, 0, 0, [0, 0, 50], 1, 2]
 ```
 
-## Loading workflow
+## A kite
 
-The full loading workflow for a model with aerodynamics:
+The project file of a kite also names its `aero_geometry` and `vsm_settings`. That of the 2-plate kite is in `data/2plate_kite`:
 
 ```julia
-using SymbolicAWEModels, VortexStepMethod
+using SymbolicAWEModels, GLMakie, MakieControlPlots
 
-set_data_path("data/2plate_kite")
-set = Settings("system.yaml")
-vsm_set = VortexStepMethod.VSMSettings(
-    project_file("vsm_settings"); data_prefix=false)
-
-struc_yaml = joinpath(get_data_path(),
-    "rigid_structural_geometry.yaml")
-sys, transforms = load_authoring(struc_yaml;
-    name="2plate_kite",
-    set=set)
-
-sam = SymbolicAWEModel(set, sys; transforms, vsm_set)
-init!(sam)
+system = build_system("data/2plate_kite/system.yaml")
+system.winches["main_winch"].brake = true
+model = Model(system; vortex=VortexSettings(system))
+states = simulate!(model, nothing, nothing, zeros(1, 100), 0.05)
+replay(model, states)
 ```
-
-![2-plate kite structure](assets/2plate_kite_structure.png)
-
-After compilation, a cache file (`model_*.bin`) is saved. Subsequent loads skip the
-expensive symbolic compilation and deserialize the cached model instead. Force a
-rebuild with `init!(sam; remake=true)`.
 
 ## YAML vs Julia
 
@@ -468,6 +401,4 @@ rebuild with `init!(sam; remake=true)`.
 | **Material refs** | Built-in: reference by name | `KiteGeometry.line_segment` gives a segment its own material, which the definition collects |
 | **Version control** | Clean diffs for parameter changes | Code diffs mix logic and parameters |
 
-Both paths produce the same `SystemDefinition` type and are equally
-capable. They can be freely mixed — for example, load a YAML model and then
-modify component fields in Julia before simulation.
+Both give the same `SystemDefinition` and can be mixed: `load_authoring` of KiteGeometry reads a file into rows, which [`build_system`](@ref) takes after you have changed them.

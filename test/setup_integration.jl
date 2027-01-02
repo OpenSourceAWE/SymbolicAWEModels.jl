@@ -71,57 +71,20 @@ function extract_readme_code(heading_pattern)
 end
 
 @testset "End-user setup" begin
-    @testset "copy_data()" begin
-        SymbolicAWEModels.copy_data()
-        for d in ["data/2plate_kite", "data/base",
-                  "data/saddle_form"]
-            @test isdir(d)
-        end
+    @testset "the data and the examples are copied" begin
+        init_module(; add_pkg=false)
+        @test isdir("data/2plate_kite")
+        @test isfile("examples/menu.jl")
     end
 
-    @testset "copy_examples()" begin
-        SymbolicAWEModels.copy_examples()
-        for f in ["menu.jl", "hanging_mass.jl",
-                   "catenary_line.jl", "pulley.jl",
-                   "saddle_form.jl", "coupled_2plate_kite.jl",
-                   "coupled_2plate_kite_linear_vsm.jl",
-                   "coupled_tether_deflection.jl",
-                   "coupled_linearize.jl",
-                   "sam_tutorial.jl"]
-            @test isfile(joinpath("examples", f))
-        end
-    end
-
-    @testset "Examples use GLMakie" begin
-        for f in ["menu.jl", "hanging_mass.jl",
-                  "catenary_line.jl", "pulley.jl",
-                  "saddle_form.jl", "coupled_2plate_kite.jl"]
-            content = read(joinpath("examples", f), String)
-            @test occursin("using GLMakie", content)
-        end
-    end
-
-    @testset "Run examples" begin
-        Pkg.activate(joinpath(USER_DIR, "examples"))
-        # The examples Project.toml has [sources] path=".."
-        # which works in the repo but not in this temp dir,
-        # so we need to explicitly dev SymbolicAWEModels here.
+    @testset "every example runs" begin
+        Pkg.activate("examples")
         Pkg.develop(path=REPO_ROOT)
         Pkg.instantiate()
-        for f in ["hanging_mass.jl", "catenary_line.jl",
-                  "pulley.jl", "saddle_form.jl",
-                  "sam_tutorial.jl",
-                  "coupled_tether_deflection.jl",
-                  "coupled_2plate_kite.jl",
-                  "coupled_2plate_kite_linear_vsm.jl",
-                  "coupled_linearize.jl"]
-            @testset "run $f" begin
-                println("  Running $f...")
-                # Each example runs in its own module to avoid
-                # top-level variable conflicts between examples.
-                mod = Module(Symbol(f))
-                Base.include(mod,
-                    joinpath(USER_DIR, "examples", f))
+        for file in filter(endswith(".jl"), readdir("examples"; join=true))
+            basename(file) == "menu.jl" && continue
+            @testset "$(basename(file))" begin
+                Base.include(Module(Symbol(basename(file))), abspath(file))
             end
         end
     end

@@ -35,7 +35,7 @@ jobs:
         run: docker run --rm --volume ${{ github.workspace }}:/data fsfe/reuse lint
 
   test-with-code-coverage:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ matrix.backend || 'monolith' }} - ${{ github.event_name }}
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     env:
@@ -50,11 +50,7 @@ jobs:
           - ubuntu-latest
         arch:
           - x64
-        # A distinct `backend` keeps the kernel-backend entry below from being
-        # merged into the ubuntu/1.13 combination; it becomes its own job.
-        backend:
-          - monolith
-        # `coverage` marks the one job per backend that reports to Codecov.
+        # `coverage` marks the one job that reports to Codecov.
         # Everywhere else it stays off: instrumented code runs slower, and
         # `Pkg.test` precompiles the whole tree again under the coverage
         # configuration because Julia keys its caches by that configuration.
@@ -62,24 +58,16 @@ jobs:
           - os: ubuntu-latest
             version: '1.13'
             arch: x64
-            prefix: xvfb-run -a
             coverage: true
           # 1.14 has no release yet: `prerelease` lets setup-julia take its
           # release candidate.
           - os: ubuntu-latest
             version: '1.14'
             arch: x64
-            prefix: xvfb-run -a
             prerelease: true
           - os: windows-latest
             version: '1.13'
             arch: x64
-          - os: ubuntu-latest
-            version: '1.13'
-            arch: x64
-            prefix: xvfb-run -a
-            backend: kernel
-            coverage: true
     steps:
       - uses: actions/checkout@v7
 
@@ -89,21 +77,6 @@ jobs:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
           include-all-prereleases: ${{ matrix.prerelease == true }}
-
-      - name: Install display dependencies for GLMakie
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri
-
-      # Only Linux gets a GL stack (xvfb + mesa above); elsewhere GLMakie cannot build.
-      - name: Drop GLMakie where there is no display
-        if: runner.os != 'Linux'
-        shell: bash
-        run: |
-          grep -v -E '^(GLMakie|MakieControlPlots) = ' test/Project.toml \
-            > test/Project.toml.tmp
-          mv test/Project.toml.tmp test/Project.toml
 
       - name: Restore the Julia depot
         id: depot
@@ -129,22 +102,9 @@ jobs:
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
-          prefix: ${{ matrix.prefix }}
           coverage: ${{ matrix.coverage == true }}
-        env:
-          SYMAWE_TEST_BACKEND: ${{ matrix.backend }}
 
-      - name: Upload PNG plots as artifact
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-plots-${{ matrix.os }}-julia${{ matrix.version }}-${{ matrix.arch }}-${{ matrix.backend || 'monolith' }}
-          path: data/*.png
-          if-no-files-found: ignore
-          retention-days: 7
-
-      # A failing suite still covers most of the source, and dropping its report
-      # leaves the backend it exercises reading as 0% against the other jobs.
+      # A failing suite still covers most of the source.
       - uses: julia-actions/julia-processcoverage@v1
         if: ${{ matrix.coverage == true && !cancelled() }}
 
@@ -187,30 +147,14 @@ jobs:
           restore-keys: julia-docs-
       - uses: julia-actions/julia-buildpkg@v1
 
-      - name: Install display dependencies for GLMakie
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgl1-mesa-dri
-
-      # Under xvfb because instantiate precompiles GLMakie, whose __init__ opens
-      # a window; without a display it fails and the later steps redo the work.
       - name: Instantiate docs project
         run: |
-          xvfb-run -a julia --project=docs -e '
+          julia --project=docs -e '
             using Pkg
             Pkg.develop(PackageSpec(path=pwd()))
             Pkg.instantiate()'
 
-      - name: Generate figures
-        run: >
-          xvfb-run -a
-          julia --project=docs docs/generate_figures.jl
-
       - uses: julia-actions/julia-docdeploy@v1
-        with:
-          # Single word only: docdeploy quotes the prefix, so "xvfb-run -a" would
-          # be exec'd as one command name (julia-runtest word-splits it instead).
-          prefix: xvfb-run
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

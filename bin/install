@@ -165,8 +165,8 @@ if [[ -z "$_desired_julia" ]]; then
     unset _versions _i _choice _default_choice _label
 fi
 
-# The version of the channel, without a suffix such as +opt or ~x64: it names the manifests and
-# the system image. Julia itself runs from the channel.
+# The version of the channel, without a suffix such as +opt or ~x64: it names the manifests.
+# Julia itself runs from the channel.
 julia_major="${_desired_julia%%[+~]*}"
 
 # Only accept Julia 1.13 and 1.14
@@ -204,35 +204,6 @@ JULIA="julia +${_desired_julia}"
 echo "Using ${JULIA} for this run (juliaup default left unchanged)."
 
 export JULIA_PKG_SERVER_REGISTRY_PREFERENCE=eager
-
-# Delete any existing custom system image for this Julia version
-SOFILE="bin/kps-image-${julia_major}.so"
-if test -f "$SOFILE"; then
-    echo "Deleting old system image: $SOFILE"
-    rm -f "$SOFILE"
-fi
-if compgen -G "bin/kps-image-${julia_major}-*.so" > /dev/null; then
-    echo "Deleting legacy branch-specific system images for Julia ${julia_major}"
-    rm -f bin/kps-image-"${julia_major}"-*.so
-fi
-
-# Seed each project's LocalPreferences.toml from its .default, never overwriting
-# one that is already there. The docs project is not listed: its
-# LocalPreferences.toml is version-controlled, so it is always present.
-for _project in . examples test; do
-    _default="${_project}/LocalPreferences.toml.default"
-    _prefs="${_project}/LocalPreferences.toml"
-    [ -f "$_default" ] || continue
-    if [ ! -f "$_prefs" ]; then
-        cp "$_default" "$_prefs"
-        echo "Copied $_default to $_prefs"
-    elif ! cmp -s "$_prefs" "$_default"; then
-        echo -e "${_red}Warning:${_reset} $_prefs already exists and differs from" \
-                "the default. Leaving it unchanged; review it to make sure it is" \
-                "configured correctly."
-    fi
-done
-unset _project _default _prefs
 
 # Delete any generic Manifest.toml and stale 0-byte versioned manifests so
 # Pkg resolves from an existing versioned manifest or writes a fresh one.

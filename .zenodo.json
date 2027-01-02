@@ -1,6 +1,6 @@
 {
   "title": "SymbolicAWEModels.jl: Symbolic Modeling of Airborne Wind Energy Systems",
-  "description": "A Julia package for symbolic modeling and simulation of Airborne Wind Energy (AWE) systems using ModelingToolkit.jl, with aerodynamics computed via the Vortex Step Method.",
+  "description": "A Julia package for symbolic modeling and simulation of Airborne Wind Energy (AWE) systems on SymAWECasADi, with aerodynamics computed via the Vortex Step Method.",
   "creators": [
     {
       "name": "van de Lint, Bart",
@@ -22,7 +22,7 @@
     "airborne wind energy",
     "kite power",
     "symbolic modeling",
-    "ModelingToolkit",
+    "CasADi",
     "Julia",
     "vortex step method",
     "flight dynamics"

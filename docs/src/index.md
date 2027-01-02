@@ -4,129 +4,63 @@ CurrentModule = SymbolicAWEModels
 
 # SymbolicAWEModels.jl
 
-Documentation for [SymbolicAWEModels.jl](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl).
+[SymbolicAWEModels.jl](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl) builds and flies kites and other airborne wind energy systems: lines, tethers, winches, pulleys, rigid bodies, inflated tubes and wings.
 
-## What is SymbolicAWEModels.jl?
+Two packages do most of the work. A system is described with the rows or the files of [KiteGeometry.jl](https://github.com/OpenSourceAWE/KiteGeometry.jl), and its motion is calculated by [SymAWECasADi](https://github.com/1-Bart-1/symawe-casadi), a compiled library. This package turns the one into the other, and hands on every function of the second.
 
-SymbolicAWEModels.jl is a **compiler** for mechanical systems, built for
-**Airborne Wind Energy** (AWE) modelling. It takes a structural description
-of a system — defined in Julia code or a YAML file — and compiles it into
-an efficient ODE problem using [ModelingToolkit.jl](https://github.com/SciML/ModelingToolkit.jl).
-
-The [Architecture](pipeline.md) page draws how a description becomes a run, what a
-model holds and what one time step does.
-
-The first compilation is slow (minutes) as ModelingToolkit generates and simplifies the
-symbolic equations. The result is cached to a binary file, making subsequent runs fast
-(seconds).
-
-## Quick start
-
-Install Julia using [juliaup](https://github.com/JuliaLang/juliaup):
-
-```bash
-curl -fsSL https://install.julialang.org | sh
-juliaup add release
-juliaup default release
+```mermaid
+flowchart LR
+    rows["rows in Julia"]
+    files["a YAML file,<br/>named in a project file"]
+    system["System"]
+    model["Model"]
+    states["states of a flight"]
+    rows -->|"system_definition, build_system"| system
+    files -->|"build_system"| system
+    system -->|"Model"| model
+    model -->|"simulate!"| states
 ```
 
-Create a project and add SymbolicAWEModels:
+Nothing is compiled per kite, so there is no long first run and no model cache.
 
-```bash
-mkdir my_project && cd my_project
-julia --project="."
-```
+## A pendulum
 
 ```julia
-using Pkg
-pkg"add SymbolicAWEModels"
+using SymbolicAWEModels, KiteUtils
+using KiteGeometry: Point, line_segment
+
+data = joinpath(pkgdir(SymbolicAWEModels), "data", "base")
+set = Settings(joinpath(data, "system.yaml"))
+
+points = [Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
+          Point(; name=:mass, pos_ENU=[17, 0, -47], extra_mass=1.0)]
+segments = [line_segment(:line, (:anchor, :mass), set; diameter=0.004,
+                         unit_stiffness=614600.0,
+                         model=SegmentSpring(; unit_damping=473.0))]
+definition = system_definition("pendulum", set; points, segments)
+
+model = Model(build_system(definition, joinpath(data, "settings.yaml")))
+states = simulate!(model, nothing, nothing, zeros(0, 100), 0.05)
 ```
 
-### Minimal example (Julia)
+## Where to go next
 
-```julia
-using SymbolicAWEModels
-using SymbolicAWEModels: KiteGeometry
-import GLMakie
-using MakieControlPlots
-using KiteUtils: init!, next_step!, update_sys_state!
+- [Getting started](getting_started.md): install the package and run the examples.
+- [Building a system using Julia](tutorial_julia.md) or [using YAML](tutorial_yaml.md).
+- [Coming from version 0.21](migration.md): what replaces each function of the earlier versions.
+- [Functions and types](api.md).
 
-set = Settings("system.yaml")
-set.v_wind = 0.0
+## Related packages
 
-# Define components as KiteGeometry rows using symbolic names
-points = [
-    Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),
-    Point(; name=:mass, pos_ENU=[0, 0, -50], extra_mass=1.0),
-]
-segments = [KiteGeometry.line_segment(:spring, (:anchor, :mass), set;
-    diameter=0.004, unit_stiffness=614600.0, model=SegmentSpring(; unit_damping=473.0))]
+- [V3Kite.jl](https://github.com/OpenSourceAWE/V3Kite.jl): the V3 kite of TU Delft
+- [RamAirKite.jl](https://github.com/OpenSourceAWE/RamAirKite.jl): a ram air kite
+- [KiteUtils.jl](https://github.com/OpenSourceAWE/KiteUtils.jl): settings and logs
+- [VortexStepMethod.jl](https://github.com/OpenSourceAWE/VortexStepMethod.jl): the aerodynamic method
+- [KiteModels.jl](https://github.com/OpenSourceAWE/KiteModels.jl): predefined kite models
+- [KiteControllers.jl](https://github.com/OpenSourceAWE/KiteControllers.jl): controllers
 
-# Assemble and compile
-sys = system_definition("pendulum", set; points, segments)
-sam = SymbolicAWEModel(set, sys)
-init!(sam)
+The winches and tethers are described in the [publications of Uwe Fechner](https://research.tudelft.nl/en/publications/?search=Fechner+wind&pageSize=50&ordering=rating&descending=true).
 
-# Simulate
-for _ in 1:100
-    next_step!(sam)
-end
+Questions are welcome as an [issue](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/issues/new) or a [discussion](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/discussions/new/choose).
 
-# Visualize the result
-plot(sam)
-```
-
-For the full tutorial, see [Building a System using Julia](tutorial_julia.md).
-For YAML-based model definition, see [Building a System using YAML](tutorial_yaml.md).
-
-## What can it model?
-
-SymbolicAWEModels provides building blocks for flexible mechanical systems:
-
-- Point **masses** ([`PointModel`](@ref)) — static, dynamic, or body-fixed nodes
-- Segment **spring-dampers** ([`SegmentSpring`](@ref)) — with per-unit-length stiffness,
-  damping, and drag
-- Tethers — collections of segments controlled by a winch
-- Winches ([`WinchModel`](@ref)) — torque-controlled motors with Coulomb and viscous
-  friction
-- Pulleys ([`PulleyModel`](@ref)) — equal-tension constraints between segments
-- Wings ([`WingModel`](@ref)) — rigid-body or particle dynamics with aerodynamic forces from the
-  [Vortex Step Method](https://github.com/OpenSourceAWE/VortexStepMethod.jl)
-- Spanwise stations ([`StationModel`](@ref)) — twist degrees of freedom for aeroelastic
-  coupling
-- Bodies ([`BodyModel`](@ref)) — plain rigid bodies, linked by inflated tubes,
-  simulated as [`TimoshenkoTubeModel`](@ref) beam elements or [`ElasticTubeModel`](@ref) springs
-  ([`TimoshenkoTubeModel`](@ref), [`ElasticTubeModel`](@ref))
-- KiteGeometry `Transform`s — spherical coordinate positioning of components
-
-These components can be combined to model a wide range of systems, from simple
-hanging masses to complex kite power systems with multiple tethers, bridles,
-and wings.
-
-## Ecosystem
-
-Key related packages:
-- [RamAirKite.jl](https://github.com/OpenSourceAWE/RamAirKite.jl) — ram air kite model
-- [V3Kite.jl](https://github.com/OpenSourceAWE/V3Kite.jl) — TU Delft V3 kite model
-- [KiteUtils.jl](https://github.com/OpenSourceAWE/KiteUtils.jl) — shared types and utilities
-- [VortexStepMethod.jl](https://github.com/OpenSourceAWE/VortexStepMethod.jl) — aerodynamic solver
-- [AtmosphericModels.jl](https://github.com/OpenSourceAWE/AtmosphericModels.jl) — wind profiles
-- [KiteModels.jl](https://github.com/OpenSourceAWE/KiteModels.jl) — non-symbolic, predefined kite models
-- [RobustKiteControllers.jl](https://github.com/OpenSourceAWE/RobustKiteControllers.jl) — path following controllers
-- [KiteControllers.jl](https://github.com/OpenSourceAWE/KiteControllers.jl) — control algorithms
-
-Visualisation uses the built-in Makie extension
-(`ext/SymbolicAWEModelsMakieExt.jl`) — load a Makie backend together with
-`MakieControlPlots` to enable plotting.
-
-## See also
-- [Research Fechner](https://research.tudelft.nl/en/publications/?search=Fechner+wind&pageSize=50&ordering=rating&descending=true) for the scientific background of the winches and tethers
-
-## Questions?
-If you have questions or problems, please submit an
-[issue](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/issues/new) or start a
-[discussion](https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/discussions/new/choose).
-The Julia community is also very helpful:
-[Julia Discourse](https://discourse.julialang.org/).
-
-Authors: Bart van de Lint (bart@vandelint.net), Uwe Fechner (uwe.fechner.msc@gmail.com), Jelle Poland
+Authors: Bart van de Lint, Uwe Fechner, Jelle Poland

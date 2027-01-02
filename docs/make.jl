@@ -4,9 +4,7 @@
 using Pkg
 Pkg.activate(@__DIR__)
 
-using Makie, VortexStepMethod
-using MakieControlPlots
-using SymbolicAWEModels
+using CairoMakie, KiteGeometry, MakieControlPlots, SymAWECasADi, SymbolicAWEModels
 using Documenter, DocumenterMermaid
 using Literate
 
@@ -21,8 +19,7 @@ for file in readdir(literate_dir)
     endswith(file, ".jl") || continue
     edit_url = joinpath("literate", file)
     Literate.markdown(joinpath(literate_dir, file), tmp_dir;
-        execute=false, documenter=true,
-        codefence="```julia" => "```",
+        documenter=true,
         postprocess=content -> begin
             content = replace(content,
                 r"^[^\n]*#hide *\n"m => "")
@@ -41,7 +38,7 @@ end
 DocMeta.setdocmeta!(SymbolicAWEModels, :DocTestSetup, :(using SymbolicAWEModels); recursive=true)
 
 makedocs(;
-    modules=[SymbolicAWEModels],
+    modules=[SymbolicAWEModels, SymAWECasADi],
     authors="Uwe Fechner <fechner@aenarete.eu>, Bart van de Lint <bart@vandelint.net> and contributors",
     repo="https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/blob/{commit}{path}#{line}",
     sitename="SymbolicAWEModels.jl",
@@ -58,20 +55,10 @@ makedocs(;
         "Getting started" => "getting_started.md",
         "Building a system using Julia" => "tutorial_julia.md",
         "Building a system using YAML" => "tutorial_yaml.md",
-        "Architecture" => "pipeline.md",
         "Examples" => "examples.md",
-        "VSM coupling" => "vsm_coupling.md",
-        "Unsteady aerodynamics" => "unsteady_aero.md",
-        "Tube formulations" => "tube_formulations.md",
-        "Coordinate frames" => "coordinate_frames.md",
-        "Types" => "exported_types.md",
-        "Functions" => "exported_functions.md",
-        "Parameters" => "parameters.md",
+        "Coming from version 0.21" => "migration.md",
+        "Functions and types" => "api.md",
         "Developer guide" => "developers.md",
-        "Private API" => "private_functions.md",
-        "Private API — definition" => "private_definition.md",
-        "Private API — kernel backend" => "private_kernel_backend.md",
-        "Private API — equilibrium solver" => "private_equilibrium.md",
     ],
 )
 

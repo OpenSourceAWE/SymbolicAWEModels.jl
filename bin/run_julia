@@ -67,9 +67,4 @@ else
     JULIA_ARGS=(-i -e "menu() = include(\"examples/menu.jl\"); $julia_init")
 fi
 
-if test -f "bin/kps-image-${julia_major}.so"; then
-    echo "Found system image!"
-    julia --project -J "bin/kps-image-${julia_major}.so" "${JULIA_ARGS[@]}"
-else
-    julia --project "${JULIA_ARGS[@]}"
-fi
+julia --project "${JULIA_ARGS[@]}"

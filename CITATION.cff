@@ -20,11 +20,11 @@ keywords:
   - airborne wind energy
   - kite power
   - symbolic modeling
-  - ModelingToolkit
+  - CasADi
   - Julia
   - vortex step method
   - flight dynamics
 abstract: >-
   A Julia package for symbolic modeling and simulation of
-  Airborne Wind Energy (AWE) systems using ModelingToolkit.jl,
+  Airborne Wind Energy (AWE) systems on SymAWECasADi,
   with aerodynamics computed via the Vortex Step Method.

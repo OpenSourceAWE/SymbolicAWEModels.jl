@@ -10,7 +10,7 @@ Create a logo visualization of the V3 kite in Julia's official colors.
 - Right: Julia Purple (#9558B2)
 
 Usage:
-    julia --project=examples docs/logo.jl path/to/kite.obj
+    julia --project=scripts docs/logo.jl path/to/kite.obj
 """
 
 using CairoMakie
