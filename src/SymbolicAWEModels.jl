@@ -36,6 +36,7 @@ using KiteGeometry: Wing  # VortexStepMethod exports a `Wing` too
 using KiteGeometry: quaternion_to_rotation_matrix, rotation_matrix_to_quaternion
 using AtmosphericModels
 using KiteUtils
+using KiteUtils: calc_heading  # KiteGeometry exports a `calc_heading` too
 using VortexStepMethod
 using DataInterpolations: CubicSpline, LinearInterpolation
 using OrderedCollections: OrderedDict
