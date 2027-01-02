@@ -5,6 +5,7 @@
 ### Changed
 
 - KiteUtils 0.15 is allowed beside 0.14.
+- A wing's heading and course are KiteUtils' `calc_heading` and `calc_course`, with unchanged values. KiteUtils 0.14, whose functions have the opposite sign, is no longer allowed. `calc_heading(sam)` is gone; read `sam.wings[1].heading`.
 
 ### Fixed
 

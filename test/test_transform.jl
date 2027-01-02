@@ -21,7 +21,7 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3, VortexStepMethod, origin_ENU
+using SymbolicAWEModels: KVec3, VortexStepMethod, body_rotation, origin_ENU, wing_body
 using KiteUtils
 using SymbolicAWEModels.KiteGeometry: base_position
 using LinearAlgebra
@@ -161,7 +161,6 @@ using LinearAlgebra
                 velocity = (position(t + dt) - position(t - dt)) / 2dt
                 acceleration = (position(t + dt) - 2position(t) + position(t - dt)) / dt^2
                 rates = SymbolicAWEModels.wing_scalar_kinematics(; rel_pos=position(t),
-                    e_x=[1.0, 0.0, 0.0],
                     R_t_to_w=SymbolicAWEModels.KiteGeometry.calc_R_t_to_w(position(t)),
                     R_v_to_w=[1.0 0 0; 0 1.0 0; 0 0 1.0],
                     R_b_to_w=[1.0 0 0; 0 1.0 0; 0 0 1.0],
@@ -202,8 +201,34 @@ using LinearAlgebra
                     transform.azimuth_vel = deg2rad(azimuth_vel)
                     place!(sam)
                     test_init!(sam; prn=false)
-                    @test rad2deg(sam.wings[:main_wing].course) ≈ course atol=1e-6
+                    wing = sam.wings[:main_wing]
+                    @test rad2deg(wing.course) ≈ course atol=1e-6
+                    @test rad2deg(SysState(sam).course) ≈ course atol=1e-4
                 end
+                reset_transform!(sam)
+            end
+
+            @testset "heading and course are KiteUtils' at the wing's position" begin
+                transform = sam.transforms[:main_transform]
+                reset_transform!(sam)
+                transform.elevation = deg2rad(40)
+                transform.azimuth = deg2rad(25)
+                transform.heading = deg2rad(20)
+                transform.elevation_vel = deg2rad(3)
+                transform.azimuth_vel = deg2rad(-2)
+                place!(sam)
+                test_init!(sam; prn=false)
+                wing = sam.wings[:main_wing]
+                body_idx = wing_body(sam, 1)
+                position = (wing.elevation, wing.azimuth)
+                heading = KiteUtils.calc_heading(body_rotation(sam, body_idx), position...;
+                                                 respos=false)
+                course = KiteUtils.calc_course(sam.bodies[body_idx].vel_w, position...;
+                                               respos=false)
+                @test rad2deg(heading) ≈ 20 atol=1e-6
+                @test [wing.heading, wing.course] ≈ [heading, course] atol=1e-8
+                state = SysState(sam)
+                @test [state.heading, state.course] ≈ [heading, course] atol=1e-6
                 reset_transform!(sam)
             end
 

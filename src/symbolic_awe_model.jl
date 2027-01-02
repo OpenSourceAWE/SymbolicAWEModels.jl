@@ -588,17 +588,6 @@ calc_steady_torque(sam::SymbolicAWEModel) =
      for i in eachindex(sam.definition.winches)]
 
 """
-    calc_heading(sam::SymbolicAWEModel)
-
-Heading angles [rad] of the wings of `sam`, one per wing, by the tangential sphere frame
-method.
-"""
-calc_heading(sam::SymbolicAWEModel) =
-    [calc_heading(body_rotation(sam, body_idx), run_value(sam, :bodies, body_idx, :pos_w))
-     for body_idx in (wing_body(sam, wing_idx)
-                      for wing_idx in eachindex(sam.definition.wings))]
-
-"""
     calc_aoa(sam::SymbolicAWEModel)
 
 Angle of attack [rad] of the first wing, dispatched on its aero mode

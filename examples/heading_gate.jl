@@ -14,6 +14,7 @@ using GLMakie
 using MakieControlPlots
 using CairoMakie
 using Makie: NoShading
+using KiteUtils: azimuth_east, calc_elevation, calc_heading
 using LinearAlgebra
 using LaTeXStrings
 using Statistics
@@ -36,14 +37,6 @@ show_up_z = false
 # Output options
 save_pdf = true
 show_live = false
-
-"""Tangential sphere heading from body velocity direction and up frame basis vectors."""
-function tangential_sphere_heading(R_body_y, R_up_x, R_up_y, R_up_z)
-    R_up = hcat(R_up_x, R_up_y, R_up_z)
-    heading_vec = R_up' * R_body_y
-    heading = atan(heading_vec[1], heading_vec[2])
-    return heading
-end
 
 """Wind frame heading by projecting body x-axis onto wind-perpendicular plane."""
 function wind_frame_heading(R_body_x, wind_vel)
@@ -99,8 +92,9 @@ function run_simulation(cone_angle_deg; tether_len=tether_length)
         R_up_y[i, :] = y_vec / norm(y_vec)
         R_up_x[i, :] = cross(R_up_z[i, :], R_up_y[i, :])
 
-        heading[i] = tangential_sphere_heading(
-            R_body_y[i, :], R_up_x[i, :], R_up_y[i, :], R_up_z[i, :])
+        R_body = hcat(R_body_x[i, :], R_body_y[i, :], R_body_z[i, :])
+        heading[i] = calc_heading(R_body, calc_elevation(kite_pos[i, :]),
+                                  azimuth_east(kite_pos[i, :]); respos=false)
     end
 
     wind_vel = [1.0, 0.0, 0.0]

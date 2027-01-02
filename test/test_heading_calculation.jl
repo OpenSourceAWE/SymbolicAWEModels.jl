@@ -2,22 +2,13 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 
 """
-Test tangential sphere heading calculation.
+Test the heading and the course of a wing.
 
-Verifies that `calc_heading` correctly projects the body x-axis
-onto the tangent plane of the tether sphere and returns the
-angle from the elevation direction (x_t) toward azimuthal (y_t).
+Both are KiteUtils' `calc_heading` and `calc_course` at the wing's position from its base,
+and stay finite, derivatives included, straight above it.
 
-Also places a body through `place!` from a near-vertical CAD
-pose and verifies it lands on the transform's heading, where the
-tether frame the pose sits in is degenerate.
-
-Tests run with both origin and non-origin base positions to
-verify heading is computed relative to the sphere center.
-
-Usage:
-  jl test/test_heading_calculation.jl
-  jl test/test_heading_calculation.jl special
+Also places a body through `place!` from a near-vertical CAD pose, where the tether frame
+the pose sits in is degenerate, and verifies it lands on the transform's heading.
 """
 
 using Pkg
@@ -29,115 +20,29 @@ using Test
 using LinearAlgebra
 using KiteUtils
 using SymbolicAWEModels
-using SymbolicAWEModels: smooth_normalize, calc_heading,
-    quaternion_to_rotation_matrix
+using SymbolicAWEModels: ForwardDiff, quaternion_to_rotation_matrix, wing_scalar_kinematics
 using SymbolicAWEModels.KiteGeometry: calc_R_t_to_w
 
-# `Settings` reads through the process-wide data path; leave it as found.
-prev_data_path = get_data_path()
-set_data_path(joinpath(dirname(@__DIR__), "data", "2plate_kite"))
-set = Settings("system.yaml")
-set_data_path(prev_data_path)
-
-# Support selective test execution via command-line args
-const test_patterns = isempty(ARGS) ? String[] : ARGS
-
-println("Running heading calculation tests...")
-if !isempty(test_patterns)
-    println("Filtering tests matching: ", test_patterns)
+"""The heading and course [rad] of a wing at `rel_pos` [m] from its base, with the attitude
+`R_b_to_w` and the velocity `vel` [m/s]."""
+function heading_and_course(rel_pos, R_b_to_w, vel)
+    (; heading, course) = wing_scalar_kinematics(; rel_pos,
+        R_t_to_w=calc_R_t_to_w(rel_pos), R_v_to_w=Matrix(1.0I, 3, 3), R_b_to_w, vel,
+        acc=zeros(3), omega_b=zeros(3), alpha_b=zeros(3), va_b=[1.0, 0.0, 0.0],
+        twist_offset=0.0)
+    return [heading, course]
 end
 
-function should_run_test(test_name::String)
-    isempty(test_patterns) && return true
-    return any(p -> occursin(lowercase(p),
-        lowercase(test_name)), test_patterns)
-end
+"""KiteUtils' heading [rad] of the attitude `R_b_to_w` at `rel_pos` [m] from the base."""
+kite_utils_heading(R_b_to_w, rel_pos) = KiteUtils.calc_heading(R_b_to_w,
+    calc_elevation(rel_pos), azimuth_east(rel_pos); respos=false)
 
-function test_circular_path(base_pos, label)
-    @testset "Circular Path ($label)" begin
-        elevation = deg2rad(45)
-        radius = 100.0
-        circle_radius = 20.0
-        center = base_pos + [radius * cos(elevation), 0.0,
-                  radius * sin(elevation)]
+"""The attitude with its nose along `nose` and its z axis along `radial`, unit vectors."""
+facing(nose, radial) = hcat(-nose, cross(radial, -nose), radial)
 
-        n_points = 36
-        angles = range(0, 2π, length=n_points + 1)[1:end-1]
-
-        for angle in angles
-            wing_pos = center + circle_radius *
-                [cos(angle), 0.0, sin(angle)]
-            rel_pos = wing_pos - base_pos
-            R_t_to_w = calc_R_t_to_w(rel_pos)
-
-            tangent = [-sin(angle), 0.0, cos(angle)]
-            e_x = smooth_normalize(tangent)
-
-            e_x_t = R_t_to_w' * e_x
-            expected = atan(e_x_t[2], e_x_t[1])
-
-            R_b_to_w = hcat(e_x, zeros(3), zeros(3))
-            @test calc_heading(R_b_to_w, rel_pos) ≈
-                expected atol = 1e-10
-        end
-    end
-end
-
-function test_horizontal_circle(base_pos, label)
-    @testset "Horizontal Circle ($label)" begin
-        elevation = deg2rad(45)
-        radius = 100.0
-        n_points = 24
-        azimuths = range(0, 2π,
-            length=n_points + 1)[1:end-1]
-
-        for azimuth in azimuths
-            wing_pos = base_pos + radius * [
-                cos(elevation) * cos(azimuth),
-                cos(elevation) * sin(azimuth),
-                sin(elevation)]
-            rel_pos = wing_pos - base_pos
-
-            tangent = [-sin(azimuth), cos(azimuth), 0.0]
-            e_x = smooth_normalize(tangent)
-
-            R_b_to_w = hcat(e_x, zeros(3), zeros(3))
-            heading_val = calc_heading(R_b_to_w, rel_pos)
-
-            @test abs(heading_val) > π / 4
-        end
-    end
-end
-
-function test_special_cases(base_pos, label)
-    @testset "Special Cases ($label)" begin
-        rel_pos = [70.0, 70.0, 70.0]
-        R_t_to_w = calc_R_t_to_w(rel_pos)
-
-        # e_x along x_t (elevation dir) → heading = 0
-        e_x = R_t_to_w[:, 1]
-        R_b_to_w = hcat(e_x, zeros(3), zeros(3))
-        @test calc_heading(R_b_to_w, rel_pos) ≈
-            0.0 atol=1e-10
-
-        # e_x along y_t (azimuthal) → heading = π/2
-        e_x = R_t_to_w[:, 2]
-        R_b_to_w = hcat(e_x, zeros(3), zeros(3))
-        @test calc_heading(R_b_to_w, rel_pos) ≈
-            π/2 atol=1e-10
-
-        # Roundtrip: construct e_x at known heading angles
-        for h in [0, π/6, π/4, π/3, π/2, 2π/3, π,
-                  -π/6, -π/4]
-            e_x_w = R_t_to_w * [cos(h), sin(h), 0.0]
-            R_b_to_w = hcat(e_x_w, zeros(3), zeros(3))
-            @test calc_heading(R_b_to_w, rel_pos) ≈
-                h atol=1e-10
-        end
-    end
-end
-
-function heading_after_reinit(base_pos, dx, target_heading)
+"""The heading [rad] `place!` gives a body authored `dx` [m] beside the vertical through
+`base_pos`, for a transform that asks for `target_heading`."""
+function placed_heading(set, base_pos, dx, target_heading)
     cad_pos = base_pos + [dx, 0.0, 51.0]
     kite = Body(; name=:kite, pos_ENU=cad_pos, extra_mass=1.0,
                 extra_inertia_KA=Matrix(Diagonal(ones(3))))
@@ -154,58 +59,61 @@ function heading_after_reinit(base_pos, dx, target_heading)
     place!(sys, transforms)
 
     placed = sys.bodies[:kite]
-    return calc_heading(
-        quaternion_to_rotation_matrix(placed.Q_KA2ENU),
-        placed.pos_ENU - sys.points[:ground].pos_ENU)
+    return kite_utils_heading(quaternion_to_rotation_matrix(placed.Q_KA2ENU),
+                              placed.pos_ENU - sys.points[:ground].pos_ENU)
 end
 
-function test_near_vertical_placement(base_pos, label)
-    @testset "Near-Vertical Placement ($label)" begin
-        target_heading = deg2rad(30)
-        for dx in [0.0, 1e-3, -1e-3, 1e-2, -1e-2]
-            @test heading_after_reinit(
-                base_pos, dx, target_heading) ≈
-                target_heading atol=1e-10
+@testset "Heading and course" begin
+    @testset "are KiteUtils' at any position, attitude and velocity" begin
+        vel = [12.0, -7.0, 5.0]
+        quaternions = normalize.(([1.0, 2.0, 3.0, 4.0], [3.0, -1.0, 0.5, 2.0]))
+        for elevation in deg2rad.(-70:35:70), azimuth in deg2rad.(-170:40:170),
+            quaternion in quaternions
+
+            rel_pos = 100 .* [cos(elevation) * cos(azimuth), cos(elevation) * sin(azimuth),
+                              sin(elevation)]
+            R_b_to_w = quaternion_to_rotation_matrix(quaternion)
+            course = KiteUtils.calc_course(vel, elevation, azimuth; respos=false)
+            difference = heading_and_course(rel_pos, R_b_to_w, vel) -
+                         [kite_utils_heading(R_b_to_w, rel_pos), course]
+            @test rem2pi.(difference, RoundNearest) ≈ zeros(2) atol=1e-10
         end
     end
-end
 
-base_positions = [
-    (zeros(3), "origin base"),
-    ([10.0, -5.0, 3.0], "non-origin base"),
-]
+    @testset "are 0° towards zenith and +90° to the right from the ground station" begin
+        rel_pos = [80.0, 0.0, 60.0]
+        radial = normalize(rel_pos)
+        zenith = [-0.6, 0.0, 0.8]
+        right = [0.0, -1.0, 0.0]
+        for (direction, angle) in ((zenith, 0), (right, π / 2), (-right, -π / 2))
+            @test heading_and_course(rel_pos, facing(direction, radial), 20 .* direction) ≈
+                  [angle, angle] atol=1e-10
+        end
+    end
 
-if should_run_test("circular")
-@testset "Heading - Circular Path" begin
-    for (bp, label) in base_positions
-        test_circular_path(bp, label)
+    @testset "are finite with their derivatives straight above the base" begin
+        nose = [cos(0.3), sin(0.3), 0.0]
+        R_b_to_w = facing(nose, [0.0, 0.0, 1.0])
+        vel = 20 .* nose
+        angles(state) = heading_and_course(state[1:3], reshape(state[4:12], 3, 3),
+                                           state[13:15])
+        above = [[0.0, 0.0, 100.0]; vec(R_b_to_w); vel]
+        beside = [[1e-5, 0.0, 100.0]; vec(R_b_to_w); vel]
+        @test angles(above) ≈ angles(beside) atol=1e-6
+        @test all(isfinite, ForwardDiff.jacobian(angles, above))
     end
 end
-end
 
-if should_run_test("horizontal")
-@testset "Heading - Horizontal Circle" begin
-    for (bp, label) in base_positions
-        test_horizontal_circle(bp, label)
+@testset "A body authored near-vertically is placed at its transform's heading" begin
+    # `Settings` reads through the process-wide data path; leave it as found.
+    prev_data_path = get_data_path()
+    set_data_path(joinpath(dirname(@__DIR__), "data", "2plate_kite"))
+    set = Settings("system.yaml")
+    set_data_path(prev_data_path)
+
+    target_heading = deg2rad(30)
+    for base_pos in (zeros(3), [10.0, -5.0, 3.0]), dx in (0.0, 1e-3, -1e-3, 1e-2, -1e-2)
+        @test placed_heading(set, base_pos, dx, target_heading) ≈ target_heading atol=1e-10
     end
 end
-end
-
-if should_run_test("special")
-@testset "Heading - Special Cases" begin
-    for (bp, label) in base_positions
-        test_special_cases(bp, label)
-    end
-end
-end
-
-if should_run_test("vertical")
-@testset "Heading - Near-Vertical Placement" begin
-    for (bp, label) in base_positions
-        test_near_vertical_placement(bp, label)
-    end
-end
-end
-
-println("\n=== All Heading Tests Passed ===\n")
 nothing

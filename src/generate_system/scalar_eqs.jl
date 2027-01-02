@@ -80,7 +80,6 @@ function scalar_eqs!(
 
         scalars = wing_scalar_kinematics(;
             rel_pos,
-            e_x = e_x[:, wing_idx],
             R_t_to_w = R_t_to_w[:, :, wing_idx],
             R_v_to_w = R_v_to_w[:, :, wing_idx],
             R_b_to_w = R_b_to_w[:, :, body_idx],
