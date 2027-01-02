@@ -445,7 +445,8 @@ function wing_scalar_kinematics(; rel_pos, R_t_to_w, R_v_to_w, R_b_to_w, vel, ac
     # In this frame the kite is at elevation and azimuth zero, also straight above its base.
     R_w_to_kite = hcat(R_t_to_w[:, 3], R_t_to_w[:, 2], -R_t_to_w[:, 1])'
     return (;
-        heading = KiteUtils.calc_heading(R_w_to_kite * R_b_to_w, 0, 0; respos=false),
+        heading = KiteUtils.calc_heading(R_w_to_kite * collect(R_b_to_w), 0, 0;
+                                         respos=false),
         turn_rate = R_v_to_w' * (R_b_to_w * omega_b),
         turn_acc = R_v_to_w' * (R_b_to_w * alpha_b),
         distance,
@@ -457,7 +458,7 @@ function wing_scalar_kinematics(; rel_pos, R_t_to_w, R_v_to_w, R_b_to_w, vel, ac
         azimuth = KiteUtils.azimuth_east(rel_pos),
         azimuth_vel = dot(vel, R_t_to_w[:, 2]) / ground_radius,
         azimuth_acc = dot(acc, R_t_to_w[:, 2]) / ground_radius,
-        course = KiteUtils.calc_course(R_w_to_kite * vel, 0, 0; respos=false),
+        course = KiteUtils.calc_course(R_w_to_kite * collect(vel), 0, 0; respos=false),
         angle_of_attack = calc_angle_of_attack(va_b) + twist_offset)
 end
 
