@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## SymbolicAWEModels v0.21.1 2027-01-02
 
 ### Changed
 
