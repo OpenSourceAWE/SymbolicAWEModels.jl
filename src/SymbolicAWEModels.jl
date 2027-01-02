@@ -36,6 +36,7 @@ using KiteGeometry: Wing  # VortexStepMethod exports a `Wing` too
 using KiteGeometry: quaternion_to_rotation_matrix, rotation_matrix_to_quaternion
 using AtmosphericModels
 using KiteUtils
+using KiteUtils: calc_heading  # KiteGeometry exports a `calc_heading` too
 using VortexStepMethod
 using DataInterpolations: CubicSpline, LinearInterpolation
 using OrderedCollections: OrderedDict
@@ -44,7 +45,6 @@ using ForwardDiff
 # ===== Imports (for extending functions) ===== #
 
 import KiteUtils: init!, next_step!, update_sys_state!, SysState
-import KiteGeometry: calc_heading
 import ModelingToolkit: t_nounits as t, D_nounits as D
 import ModelingToolkit: SciMLBase
 import ModelingToolkit.SciMLBase: successful_retcode, init
@@ -54,7 +54,7 @@ import ModelingToolkit.SciMLBase.FunctionWrappersWrappers.FunctionWrappers: Func
 
 # --- KiteUtils ---
 export update_from_sysstate!, get_data_path, set_data_path, se
-export position_slots
+export position_slots, calc_heading
 export SysState, SysLog, Settings, AbstractKiteModel
 export Logger, log!, save_log, load_log
 export load_settings

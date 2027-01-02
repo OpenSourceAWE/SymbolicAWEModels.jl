@@ -402,7 +402,7 @@ its own job on Ubuntu with Julia 1.13.
 | `test_pressure_aero` | [`AeroPressure`](@ref) | Surface-traction scatter onto points |
 | `test_flap_aero`, `test_flap_beam` | [`AeroPressure`](@ref) | Flap deflection δ into the polars |
 | `test_yaml_bodies` | — | YAML `bodies` / `tubes` loading |
-| `test_heading_calculation` | — | Kite heading from tether geometry |
+| `test_heading_calculation` | — | Kite heading and course, as KiteUtils defines them |
 | `test_section_alignment` | [`WingModel`](@ref) | VSM section ↔ structural point mapping |
 | `test_profile_law` | — | Atmospheric wind profile verification |
 | `test_analytic_jacobian` | [`KernelBackend`](@ref) | Composed Jacobian vs global forward mode |
