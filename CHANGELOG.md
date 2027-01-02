@@ -4,8 +4,13 @@
 
 ### Changed
 
-- KiteUtils 0.15 is allowed beside 0.14.
 - A wing's heading and course are KiteUtils' `calc_heading` and `calc_course`, with unchanged values. KiteUtils 0.14, whose functions have the opposite sign, is no longer allowed. The `calc_heading` this package exports is KiteUtils' too: for `calc_heading(sam)`, read `sam.wings[1].heading`.
+
+## SymbolicAWEModels v0.21.1 2027-01-02
+
+### Changed
+
+- KiteUtils 0.15 is allowed beside 0.14.
 
 ### Fixed
 
