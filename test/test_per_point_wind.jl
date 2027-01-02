@@ -1,12 +1,16 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: LGPL-3.0-only
 
-# test_per_point_wind.jl - Wind set per point (PerPointWind)
+# test_per_point_wind.jl - Wind set per point (PerPointWind, TurbulentWind)
 #
 # Verifies:
 # 1. A uniform per-point wind reproduces the height profile of a constant law
 # 2. A segment's tether drag flies in the mean of its two endpoints' winds
 # 3. A wind written between steps reaches that step's own point
+# 4. TurbulentWind without turbulence is the profile, upwind elevation included
+# 5. TurbulentWind samples the field at each step's start time and positions
+# 6. The turbulent wind is AtmosphericModels' own ENU wind, tilted by the elevation
+# 7. TurbulentWind samples each wing at its own position
 
 using Pkg
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
@@ -17,9 +21,11 @@ end
 
 using Test
 using SymbolicAWEModels
-using SymbolicAWEModels: KVec3
+using SymbolicAWEModels: KVec3, SVec3, turbulent_wind
 using KiteUtils
 using LinearAlgebra
+using VortexStepMethod
+using AtmosphericModels: AtmosphericModel, calc_turbulent_wind, set_windfield_path!
 
 # Two free points on a stiff vertical segment: both carry point drag (area,
 # drag_coeff) and the segment carries tether drag, so every wind consumer is live.
@@ -106,6 +112,24 @@ function stepped_state(set, yaml_path, wind_mode; steps = 40, dt = 0.05,
            [run_value(sam, :points, i, :vel_w) for i in points]
 end
 
+"""
+Switch `set` to a small turbulent field, 10° upwind elevation, and return it.
+"""
+function turbulent_settings!(set)
+    set.use_wind_vec = false
+    set.upwind_elevation = 10.0
+    set.use_turbulence = 1.0
+    set.grid = [200, 100, 100, 6]
+    set.grid_step = 2.0
+    set.height_step = 2.0
+    set.v_wind_gnds = [10.0]
+    set.rel_turbs = [0.5]
+    set.i_ref = 0.14
+    set.avg_height = 200.0
+    set.h_ref = 6.0
+    return set
+end
+
 @testset "Per-point wind tests" begin
     tmpdir = mktempdir()
     yaml_path = joinpath(tmpdir, "per_point_wind_geometry.yaml")
@@ -168,6 +192,116 @@ end
         _, reversed = stepped_state(set, yaml_path, PerPointWind();
                                     steps = 20, winds = reverse(windward))
         @test reversed[2][1] > reversed[1][1]
+    end
+
+    # ========================================================================
+    # TurbulentWind with the turbulence off flies in the profile wind
+    # ========================================================================
+    @testset "Turbulent wind without turbulence is the profile, elevation included" begin
+        tilted = Settings("system.yaml")
+        tilted.use_wind_vec = false
+        tilted.upwind_elevation = 10.0
+        profile_pos, profile_vel = stepped_state(tilted, yaml_path, ProfileWind())
+        turbulent_pos, turbulent_vel =
+            stepped_state(tilted, yaml_path, TurbulentWind())
+
+        for k in eachindex(profile_pos)
+            @test turbulent_pos[k] ≈ profile_pos[k] rtol=1e-6
+            @test turbulent_vel[k] ≈ profile_vel[k] rtol=1e-6
+        end
+        # The elevated wind pushed the points down, so the tilt was compared.
+        @test profile_vel[1][3] < -0.1
+    end
+
+    # ========================================================================
+    # TurbulentWind samples the field at the start of every step
+    # ========================================================================
+    @testset "Turbulent wind is sampled at each step's start and held" begin
+        set_windfield_path!(mktempdir())
+        try
+            turbulent = turbulent_settings!(Settings("system.yaml"))
+            sys, transforms = load_authoring(yaml_path;
+                name = "per_point_wind_test", set = turbulent)
+            sam = SymbolicAWEModel(turbulent, sys; transforms, wind_mode = TurbulentWind())
+            test_init!(sam; prn=false)
+            point_values(quantity) = [run_value(sam, :points, i, quantity)
+                                      for i in eachindex(sys.points)]
+            initial_winds = point_values(:wind_vec)
+            @test !(initial_winds[1] ≈ initial_winds[2])
+
+            for _ in 1:5
+                expected = turbulent_wind(sam.am, point_values(:pos_w), sam.integrator.t)
+                next_step!(sam; dt = 0.05, vsm_interval = 0)
+                @test point_values(:wind_vec) ≈ expected rtol=1e-12
+            end
+            @test !(point_values(:wind_vec)[1] ≈ initial_winds[1])
+        finally
+            set_windfield_path!("")
+        end
+    end
+
+    # ========================================================================
+    # The wind-aligned field is turned into ENU along the mean wind
+    # ========================================================================
+    @testset "Turbulent wind blows along the ground wind, elevation included" begin
+        set_windfield_path!(mktempdir())
+        try
+            turbulent = turbulent_settings!(Settings("system.yaml"))
+            turbulent.upwind_dir = -60.0
+            am = AtmosphericModel(turbulent)
+            positions = [SVec3(3.0, -7.0, 20.0), SVec3(-40.0, 11.0, 63.0)]
+            tilted = turbulent_wind(am, positions, 0.3)
+            turbulent.upwind_elevation = 0.0
+            level = turbulent_wind(am, positions, 0.3)
+            for (pos, wind) in zip(positions, level)
+                @test wind ≈ calc_turbulent_wind(am, pos, 0.3; interpolate = true,
+                    upwind_dir = deg2rad(turbulent.upwind_dir))[1] rtol=1e-12
+            end
+            @test norm.(tilted) ≈ norm.(level) rtol=1e-12
+            @test !(tilted ≈ level)
+
+            # 1e-9 still reads the field, exactly 0 takes the height profile.
+            turbulent.upwind_elevation = 10.0
+            for use_turbulence in (1e-9, 0.0)
+                turbulent.use_turbulence = use_turbulence
+                for wind in turbulent_wind(am, positions, 0.3)
+                    @test wind ≈ turbulent.wind_vec rtol=1e-6
+                end
+            end
+        finally
+            set_windfield_path!("")
+        end
+    end
+
+    # ========================================================================
+    # TurbulentWind samples each wing at the wing's own position
+    # ========================================================================
+    @testset "Turbulent wind reaches points and wings alike" begin
+        set_windfield_path!(mktempdir())
+        try
+            kite_path = joinpath(pkgdir(SymbolicAWEModels), "data", "2plate_kite")
+            set_data_path(kite_path)
+            turbulent = turbulent_settings!(Settings("system.yaml"))
+            vsm_set = VortexStepMethod.VSMSettings(
+                joinpath(kite_path, "vsm_settings.yaml"); data_prefix=false)
+            sys, transforms = load_authoring(
+                joinpath(kite_path, "particle_structural_geometry.yaml");
+                name = "per_point_wind_kite", set = turbulent)
+            sam = SymbolicAWEModel(turbulent, sys; transforms, vsm_set,
+                                   wind_mode = TurbulentWind())
+            @test !isempty(sys.wings)
+
+            SymbolicAWEModels.update_turbulent_wind!(sam, 0.3)
+            for (collection, items) in (:points => sys.points, :wings => sys.wings),
+                i in eachindex(items)
+
+                pos = run_value(sam, collection, i, :pos_w)
+                @test run_value(sam, collection, i, :wind_vec) ≈
+                      only(turbulent_wind(sam.am, [pos], 0.3)) rtol=1e-12
+            end
+        finally
+            set_windfield_path!("")
+        end
     end
 
     set_data_path(data_path_before)
