@@ -4,7 +4,8 @@
 
 ### Changed
 
-- A wing's heading and course are KiteUtils' `calc_heading` and `calc_course`, with unchanged values. KiteUtils 0.14, whose functions have the opposite sign, is no longer allowed. The `calc_heading` this package exports is KiteUtils' too: for `calc_heading(sam)`, read `sam.wings[1].heading`.
+- BREAKING: The `calc_heading` this package exports is KiteUtils', which takes the kite's elevation and azimuth. For `calc_heading(sam)`, read `sam.wings[1].heading`; for `calc_heading(R_b_to_w, pos)`, call `calc_heading(R_b_to_w, calc_elevation(pos), azimuth_east(pos); respos=false)` with KiteUtils loaded.
+- A wing's heading and course are KiteUtils' `calc_heading` and `calc_course`, with unchanged values. KiteUtils 0.14, whose functions have the opposite sign, is no longer allowed.
 
 ## SymbolicAWEModels v0.21.1 2027-01-02
 

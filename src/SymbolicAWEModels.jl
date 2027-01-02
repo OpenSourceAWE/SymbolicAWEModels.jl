@@ -54,7 +54,7 @@ import ModelingToolkit.SciMLBase.FunctionWrappersWrappers.FunctionWrappers: Func
 
 # --- KiteUtils ---
 export update_from_sysstate!, get_data_path, set_data_path, se
-export position_slots
+export position_slots, calc_heading
 export SysState, SysLog, Settings, AbstractKiteModel
 export Logger, log!, save_log, load_log
 export load_settings

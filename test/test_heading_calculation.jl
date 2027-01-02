@@ -20,7 +20,8 @@ using Test
 using LinearAlgebra
 using KiteUtils
 using SymbolicAWEModels
-using SymbolicAWEModels: ForwardDiff, quaternion_to_rotation_matrix, wing_scalar_kinematics
+using SymbolicAWEModels: ForwardDiff, Symbolics, quaternion_to_rotation_matrix,
+                         wing_scalar_kinematics
 using SymbolicAWEModels.KiteGeometry: calc_R_t_to_w
 
 """The heading and course [rad] of a wing at `rel_pos` [m] from its base, with the attitude
@@ -100,7 +101,14 @@ end
         above = [[0.0, 0.0, 100.0]; vec(R_b_to_w); vel]
         beside = [[1e-5, 0.0, 100.0]; vec(R_b_to_w); vel]
         @test angles(above) ≈ angles(beside) atol=1e-6
-        @test all(isfinite, ForwardDiff.jacobian(angles, above))
+        derivatives = ForwardDiff.jacobian(angles, above)
+        @test all(isfinite, derivatives)
+
+        state = Symbolics.variables(:state, 1:length(above))
+        symbolic_derivatives = Symbolics.jacobian(angles(state), state)
+        evaluate = Symbolics.build_function(symbolic_derivatives, state;
+                                            expression=Val(false))[1]
+        @test evaluate(above) ≈ derivatives atol=1e-10
     end
 end
 
