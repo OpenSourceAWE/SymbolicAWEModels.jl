@@ -6,6 +6,10 @@
 
 - KiteUtils 0.15 is allowed beside 0.14.
 
+### Fixed
+
+- A wing's `course`, in a run and in the `SysState`, is 0° for a kite flying towards zenith and +90° for one flying to the right as seen from the ground station, as KiteUtils 0.15 defines it (0.14 has +90° to the left) and as `heading` already was. It was half a turn off, so code that adds π to the course itself should stop doing so; the course in a log written before this keeps the old zero.
+
 ## SymbolicAWEModels v0.21.0 2026-12-30
 
 ### Added
