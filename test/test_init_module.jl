@@ -12,7 +12,7 @@ files_under(folder) = sort([relpath(joinpath(root, file), folder)
     cd(folder) do
         mkpath("examples")
         write(joinpath("examples", "menu.jl"), "mine")
-        redirect_stdout(() -> init_module(; add_pkg=false), devnull)
+        init_module(; add_pkg=false)
     end
     @test files_under(joinpath(folder, "data")) == files_under(joinpath(REPO, "data"))
     @test files_under(joinpath(folder, "examples")) ==

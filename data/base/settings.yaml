@@ -12,8 +12,8 @@ system:
 
 solver:
     solver: "FBDF"
-    abs_tol: 0.01          # absolute tolerance of the DAE solver [m, m/s]
-    rel_tol: 0.01          # relative tolerance of the DAE solver [-]
+    abs_tol: 1.0e-4        # absolute tolerance of the DAE solver [m, m/s]
+    rel_tol: 1.0e-4        # relative tolerance of the DAE solver [-]
     relaxation: 0.4        # relaxation factor of inner linear Newton solver, needed for quasi-steady solver
 
 kite:

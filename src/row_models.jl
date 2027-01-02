@@ -8,7 +8,7 @@ const COLUMNS = YAML.load(SymAWECasADi.schema_text("structure_columns"))["column
 const TUBE_LAWS = (:timoshenko, :elastic, :timoshenko_energy, :elastic_energy)
 
 """The columns a row model of `block` holds, in order."""
-model_column_names(block) = sort!(Symbol.(collect(keys(delete!(copy(COLUMNS[block]), "model")))))
+model_column_names(block) = sort!(Symbol.(setdiff(keys(COLUMNS[block]), ["model"])))
 
 """What the docstring of a row model says of the columns of `block`."""
 function column_list(block)

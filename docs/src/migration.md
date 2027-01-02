@@ -18,8 +18,14 @@ end
 # now
 system = build_system("system.yaml")
 model = Model(system; vortex=VortexSettings(system))
-states = simulate!(model, nothing, nothing, fill(-20.0, 1, 100))
+model.system.winches["winch"].torque = -20.0
+start!(model)
+for _ in 1:100
+    step!(model)
+end
 ```
+
+[`simulate!`](@ref) flies all steps in one call, as `sim!` did. Like `sim!`, it adds the torques it is given to those that hold the winches.
 
 ## Names
 
@@ -36,6 +42,7 @@ states = simulate!(model, nothing, nothing, fill(-20.0, 1, 100))
 | `winch_force`, `tether_length`, `unstretched_length` | `evaluate(model, x, nothing, "winch_force")`, `"stretched_length"`, `"x.tether_len"` |
 | `calc_steady_torque` | the field `"holding_torque"` of [`evaluate`](@ref) |
 | `Logger`, `log!`, `SysState(sam)` | [`keep_log!`](@ref), [`save_log`](@ref), [`load_log`](@ref); `keep_log!(model, SysLog)` with KiteUtils loaded |
+| `save_log(logger, sys, name)` | `syslog.metadata["topology"] = KiteGeometry.to_json(definition)`, then `save_log(path, syslog)` |
 | `update_from_sysstate!` | `start!(model, x)` |
 | `TimoshenkoTubeModel`, `ElasticTubeModel` | `TubeModel{:timoshenko}`, `TubeModel{:elastic}` |
 | `ForceLaws`, `StrainEnergy` | `TubeModel{:timoshenko}`, `TubeModel{:timoshenko_energy}` |
@@ -51,7 +58,9 @@ states = simulate!(model, nothing, nothing, fill(-20.0, 1, 100))
 - **The interface of KiteUtils.** `init!` and `next_step!` of KiteUtils have no method for a [`Model`](@ref), which is not an `AbstractKiteModel`.
 - **The search path for data.** Files are named by their own path, and a project file names the others beside it, so `set_data_path` has no effect on [`build_system`](@ref).
 
-## What gives other numbers
+## What to check
 
 - **A wing without an `aero_mode`** is now `continuous`. It was `AeroDirect` for a wing of points and `AeroLinearized` for a rigid one: name the mode to keep it.
-- **The solvers differ**, for the motion and for the circulation, so a flight does not repeat to the last digit. symawe-casadi lists [how the two compare](https://github.com/1-Bart-1/symawe-casadi/blob/main/docs/features.md).
+- **`using KiteUtils`** beside this package makes `save_log` and `load_log` ambiguous, since both export them. Import the names you need: `using KiteUtils: Settings`.
+- **The stations of a wing** must be listed from +y to -y.
+- **The solvers differ**, for the motion and for the circulation, so a flight does not repeat to the last digit. A tolerance of 0.01, which earlier settings files have, is loose for the new one: on the 2-plate kite it puts the winch force 0.4 % off after 5 s, where 1e-4 is within 0.001 %. symawe-casadi lists [how the two compare](https://github.com/1-Bart-1/symawe-casadi/blob/main/docs/features.md).

@@ -38,7 +38,7 @@ end
 DocMeta.setdocmeta!(SymbolicAWEModels, :DocTestSetup, :(using SymbolicAWEModels); recursive=true)
 
 makedocs(;
-    modules=[SymbolicAWEModels, SymAWECasADi],
+    modules=[SymbolicAWEModels],
     authors="Uwe Fechner <fechner@aenarete.eu>, Bart van de Lint <bart@vandelint.net> and contributors",
     repo="https://github.com/OpenSourceAWE/SymbolicAWEModels.jl/blob/{commit}{path}#{line}",
     sitename="SymbolicAWEModels.jl",

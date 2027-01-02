@@ -17,7 +17,6 @@ params:                   # read by examples/saddle_form.jl; all required
   # simulation
   v_wind: 0.0             # wind speed [m/s]
   g_earth: 0.0            # acceleration of gravity [m/s²]
-  l_tether: 10.0          # tether length [m]
   n_steps: 100            # number of time steps, each 1/sample_freq of settings.yaml [-]
 
 # Nodes are in order; the order is the index (1..N)

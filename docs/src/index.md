@@ -26,7 +26,8 @@ Nothing is compiled per kite, so there is no long first run and no model cache.
 ## A pendulum
 
 ```julia
-using SymbolicAWEModels, KiteUtils
+using SymbolicAWEModels
+using KiteUtils: Settings
 using KiteGeometry: Point, line_segment
 
 data = joinpath(pkgdir(SymbolicAWEModels), "data", "base")

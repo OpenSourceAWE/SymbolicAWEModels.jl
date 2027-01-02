@@ -43,7 +43,8 @@ end
 end
 
 @testset "a wing of points is one of particles" begin
-    @test wing_spec(WingModel(; dynamics_type="PARTICLE_DYNAMICS")).particle
+    @test wing_spec(WingModel(; dynamics_type="PARTICLE_DYNAMICS", origin_idx=1,
+                              z_ref_points=(1, 2), y_ref_points=(3, 4))).particle
     @test !wing_spec(WingModel(; dynamics_type="RIGID_DYNAMICS")).particle
     @test !wing_spec(WingModel()).particle
 end

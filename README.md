@@ -33,8 +33,9 @@ This copies the data and the examples, and adds the packages that the examples u
 ### Minimal example: a pendulum
 
 ```julia
-using SymbolicAWEModels, KiteUtils, GLMakie, MakieControlPlots
+using SymbolicAWEModels, GLMakie, MakieControlPlots
 using KiteGeometry: KiteGeometry, line_segment
+using KiteUtils: Settings
 
 set = Settings(abspath("data/base/system.yaml"))
 points = [KiteGeometry.Point(; name=:anchor, pos_ENU=[0, 0, 0], fixed=true),

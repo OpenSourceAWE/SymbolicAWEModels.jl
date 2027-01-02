@@ -9,8 +9,9 @@
 #
 # Twenty segments join a fixed point to a mass of 1 kg, 50 m away. What a row does not say comes from a settings file of KiteUtils.
 
-using SymbolicAWEModels, KiteUtils, CairoMakie, MakieControlPlots
+using SymbolicAWEModels, CairoMakie, MakieControlPlots
 using KiteGeometry: KiteGeometry, Point, Tether, Winch, Pulley, line_segment
+using KiteUtils: Settings
 
 data = joinpath(pkgdir(SymbolicAWEModels), "data", "base")
 set = Settings(joinpath(data, "system.yaml"))
@@ -61,7 +62,7 @@ model = Model(system)
 
 # The torques [N m] given to `simulate!` come on top of the torque that holds the winch. This one reels the tether in:
 
-states = simulate!(model, nothing, nothing, fill(-20.0, 1, 200), 0.05)
+states = simulate!(model, nothing, nothing, fill(-2.0, 1, 100), 0.05)
 plot_flight(model, states; outputs=["x.tether_len", "winch_force"], point="p20", dt=0.05)
 
 # ## A pulley

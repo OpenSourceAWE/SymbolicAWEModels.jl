@@ -34,12 +34,12 @@ end
 tether = Model(build_system(system_definition("tether", set; points, segments), settings))
 swing = simulate!(tether, nothing, nothing, zeros(0, 80))
 
-# 2. A winch reels it in with a torque of 20 N m.
+# 2. A winch reels it in with 2 N m more than holds it.
 tethers = [Tether(; name=:main, segments=[segment.name for segment in segments])]
 winches = [Winch(; name=:winch, tethers=[:main], winch_point=:anchor)]
 winch = Model(build_system(system_definition("winch", set; points, segments, tethers,
                                              winches), settings))
-reeled = simulate!(winch, nothing, nothing, fill(-20.0, 1, 80))
+reeled = simulate!(winch, nothing, nothing, fill(-2.0, 1, 80))
 
 # 3. A rope runs from the mass over a pulley at the tether's end to a point that is held.
 push!(points, Point(; name=:hung, pos_ENU=along(55), extra_mass=0.1),
@@ -48,13 +48,13 @@ push!(segments, dyneema(:to_hung, (:p20, :hung)), dyneema(:to_held, (:p20, :held
 pulleys = [Pulley(; name=:pulley, segments=(:to_hung, :to_held))]
 pulley = Model(build_system(system_definition("pulley", set; points, segments, tethers,
                                               winches, pulleys), settings))
-hoisted = simulate!(pulley, nothing, nothing, fill(-10.0, 1, 80))
+hoisted = simulate!(pulley, nothing, nothing, fill(-1.0, 1, 80))
 
-# 4. A rigid wing of three stations takes its panels and polars from the files of the kite of
-#    two plates.
+# 4. A rigid wing of three stations takes its panels and polars from the files of the kite
+#    of two plates.
 middle = along(56)
 stations = SpanwiseStation[]
-for (name, y) in ((:right, -1.0), (:center, 0.0), (:left, 1.0))
+for (name, y) in ((:left, 1.0), (:center, 0.0), (:right, -1.0))
     edges = (Symbol(:le_, name), Symbol(:te_, name))
     for (edge, x) in zip(edges, (-0.5, 0.5))
         push!(points, Point(; name=edge, pos_ENU=middle + [x, y, 0], body=:wing,

@@ -25,7 +25,6 @@ WinchModel
 WingModel
 BodyModel
 TubeModel
-KiteGeometry.wing_spec(::WingModel)
 ```
 
 ## Flying
