@@ -31,9 +31,9 @@ match_type = "literal"
 severity = "off"
 
 [[diagnostic.patterns]]
-pattern = "inference/method-error"
+pattern = "^call/(no-method|ambiguous-method|keyword/unsupported)$"
 match_by = "code"
-match_type = "literal"
+match_type = "regex"
 severity = "off"
 path = "src/linearize.jl"
 
