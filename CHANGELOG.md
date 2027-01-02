@@ -6,9 +6,15 @@
 
 - The bridle's moment on a twisting station of a rigid wing counts the part of the chord along the twist axis, which dihedral or sweep gives a section; it was left out. On the 2-plate kite, whose tip chords lie 7° off square to their axis, the tip stations' bridle moment moves by 0.2 to 8.5 % and their settled twist by up to 0.06°. An `AeroPlate` station whose `chord` is not square to its `y_airf` twists its chord by the full rotation too; one whose `chord` is square to it is unchanged.
 
+## SymbolicAWEModels v0.21.1 2027-01-02
+
 ### Changed
 
 - KiteUtils 0.15 is allowed beside 0.14.
+
+### Fixed
+
+- A wing's `course`, in a run and in the `SysState`, is 0° for a kite flying towards zenith and +90° for one flying to the right as seen from the ground station, as KiteUtils 0.15 defines it (0.14 has +90° to the left) and as `heading` already was. It was half a turn off, so code that adds π to the course itself should stop doing so; the course in a log written before this keeps the old zero.
 
 ## SymbolicAWEModels v0.21.0 2026-12-30
 

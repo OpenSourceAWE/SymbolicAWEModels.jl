@@ -434,8 +434,10 @@ attack, carrying the mid-span twist of a wing that has stations.
 
 Returns `(; heading, turn_rate, turn_acc, distance, distance_vel, distance_acc,
 elevation, elevation_vel, elevation_acc, azimuth, azimuth_vel, azimuth_acc, course,
-angle_of_attack)`. `turn_rate`/`turn_acc` are the wing's spin and spin rate on
-the view axes `R_v_to_w`.
+angle_of_attack)`. `heading` is the direction of the nose, `-e_x`, and `course` that of
+`vel`, both [rad]: zero towards zenith and positive to the right as seen from the ground
+station. `turn_rate`/`turn_acc` are the wing's spin and spin rate on the view axes
+`R_v_to_w`.
 """
 function wing_scalar_kinematics(; rel_pos, e_x, R_t_to_w, R_v_to_w, R_b_to_w, vel,
                                 acc, omega_b, alpha_b, va_b, twist_offset)
@@ -454,7 +456,7 @@ function wing_scalar_kinematics(; rel_pos, e_x, R_t_to_w, R_v_to_w, R_b_to_w, ve
         azimuth = KiteUtils.azimuth_east(rel_pos),
         azimuth_vel = dot(vel, R_t_to_w[:, 2]) / ground_radius,
         azimuth_acc = dot(acc, R_t_to_w[:, 2]) / ground_radius,
-        course = atan(vel ⋅ R_t_to_w[:, 2], vel ⋅ R_t_to_w[:, 1]),
+        course = atan(vel ⋅ -R_t_to_w[:, 2], vel ⋅ -R_t_to_w[:, 1]),
         angle_of_attack = calc_angle_of_attack(va_b) + twist_offset)
 end
 
